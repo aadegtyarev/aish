@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Suggestions know skills: `aish skills <name>`, and `@name` / `@-name` at the start of a `?` line.
+  `?h` and `aish help` list the `@` forms.
+
 ## [0.4.7] - 2026-11-29
 
 ### Added
