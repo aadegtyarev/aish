@@ -126,11 +126,24 @@ fn in_proc_pid(p: &Path) -> bool {
         .is_some_and(|c| c == "self" || c == "thread-self" || c.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// `/proc/<pid>/mounts` and `mountinfo`: harmless (`/proc/mounts` resolves there).
+fn proc_mounts(p: &Path) -> bool {
+    let r: Vec<_> = p
+        .strip_prefix("/proc")
+        .iter()
+        .flat_map(|r| r.iter())
+        .collect();
+    r.len() == 2 && in_proc_pid(p) && (r[1] == "mounts" || r[1] == "mountinfo")
+}
+
 /// `w` passes through another process's files on the way: `/proc/<pid>/root/x`
 /// and `/dev/fd/../../<pid>/cwd/x` resolve to paths outside /proc.
 fn via_proc_pid(w: &str, cwd: &str) -> bool {
-    Path::new(cwd)
-        .join(expand_tilde(w))
+    let joined = Path::new(cwd).join(expand_tilde(w));
+    if std::fs::canonicalize(&joined).is_ok_and(|r| proc_mounts(&r)) {
+        return false;
+    }
+    joined
         .ancestors()
         .any(|p| in_proc_pid(p) || std::fs::canonicalize(p).is_ok_and(|r| in_proc_pid(&r)))
 }
@@ -1502,6 +1515,30 @@ mod tests {
             assert!(plan(&c, &[], cwd).is_none(), "accepted: {c}");
         }
         assert!(plan("cat /proc/cpuinfo", &[], cwd).is_some());
+    }
+
+    #[test]
+    fn only_the_mount_files_of_a_process_are_readable() {
+        let pid = std::process::id();
+        for c in [
+            "cat /proc/mounts".to_owned(),
+            "cat /proc/self/mountinfo".to_owned(),
+            format!("cat /proc/{pid}/mounts"),
+        ] {
+            assert!(plan(&c, &[], "/tmp").is_some(), "refused: {c}");
+        }
+        for c in [
+            "cat /proc/self/environ".to_owned(),
+            "cat /proc/self/cmdline".to_owned(),
+            "cat /proc/self/maps".to_owned(),
+            "cat /proc/self/mem".to_owned(),
+            format!("cat /proc/{pid}/root/etc/hostname"),
+            format!("cat /proc/{pid}/mounts/../environ"),
+            format!("ls /proc/{pid}/cwd"),
+            format!("ls /proc/{pid}/fd"),
+        ] {
+            assert!(plan(&c, &[], "/tmp").is_none(), "accepted: {c}");
+        }
     }
 }
 
