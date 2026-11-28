@@ -12,6 +12,10 @@ use crate::blocks::{Block, BlockTracker};
 use crate::editor::resolve::Resolver;
 use crate::task::Task;
 
+/// Editor action bound to the ask key (see `keys.ask`): Ctrl-Q at the prompt
+/// puts a `? ` in front of the line, or takes it away again.
+pub const ASK_TOGGLE: &str = "ask-toggle";
+
 /// Shared services handed to modules.
 pub struct Env {
     pub llm: Arc<crate::llm::Llm>,

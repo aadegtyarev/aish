@@ -183,7 +183,7 @@ impl Controller {
         // polls it next to stdin and calls `poll_plugins` (no lock taken here).
         let mut keys = Keymap::emacs();
         if let Some(k) = ask {
-            keys.bind_action(k.editor_key(), crate::modules::model::ASK_TOGGLE);
+            keys.bind_action(k.editor_key(), module::ASK_TOGGLE);
         }
         let mut b = Editor::builder()
             .theme(Theme::from_env())

@@ -15,7 +15,7 @@ use crate::llm::render::{fit_line, Renderer};
 use crate::llm::suggest::{LsCache, ModelSuggest};
 use crate::llm::{agent, find};
 use crate::llm::{ask, compact, Llm};
-use crate::module::{Env, Module};
+use crate::module::{Env, Module, ASK_TOGGLE};
 use crate::task::Task;
 
 /// Paints the prefix in the accent color and the rest as plain text.
@@ -43,10 +43,6 @@ impl Plugin for Accent {
         }
     }
 }
-
-/// Editor action bound to the ask key (see `keys.ask`): Ctrl-Q at the prompt
-/// puts a `? ` in front of the line, or takes it away again.
-pub const ASK_TOGGLE: &str = "ask-toggle";
 
 struct AskToggle(char);
 
