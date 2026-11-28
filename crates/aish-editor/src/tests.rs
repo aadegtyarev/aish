@@ -2,7 +2,7 @@
 
 use crate::completion::{Candidates, CompletionSource, Outcome, Reply, Request};
 use crate::plugins::{
-    CompletionPager, HistorySearch, HistorySuggest, Intercept, SharedHistory, SyntaxHighlight,
+    CompletionPager, HistorySearch, HistorySuggest, SharedHistory, SyntaxHighlight,
 };
 use crate::*;
 
@@ -114,12 +114,28 @@ fn paste_is_verbatim() {
     assert_eq!(e.text(), "a\nb");
 }
 
+/// A host that claims lines: `SubmitAction::Intercept` becomes `Event::Intercepted`.
+struct Claim(fn(&str) -> bool);
+
+impl Plugin for Claim {
+    fn name(&self) -> &'static str {
+        "claim"
+    }
+    fn on_submit(&mut self, _ctx: &mut Ctx, line: &str) -> SubmitAction {
+        if (self.0)(line) {
+            SubmitAction::Intercept
+        } else {
+            SubmitAction::Submit
+        }
+    }
+}
+
 #[test]
-fn intercept_plugin_claims_lines() {
+fn intercept_action_claims_lines() {
     let h = SharedHistory::new(Box::new(MemHistory::default()));
     let mut e = Editor::builder()
         .with(HistorySuggest::new(h))
-        .with(Intercept::new(|l| l.starts_with("? ")))
+        .with(Claim(|l| l.starts_with("? ")))
         .build();
     assert_eq!(
         feed(&mut e, "? hi\r"),

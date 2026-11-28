@@ -33,7 +33,7 @@ fn main() -> std::io::Result<()> {
   `bind_action(Key, "history-search")` for actions plugins register.
 * `Theme`: SGR strings per element, 16-color defaults, `Theme::from_env()` honors `NO_COLOR`.
 * `Plugin` trait: optional hooks `on_key`, `on_action`, `suggest`, `highlight`,
-  `decorate`, `on_submit`, `on_buffer_change`, `on_delivery`; `Intercept` plugin
-  lets the host claim lines instead of submitting them.
+  `decorate`, `on_submit`, `on_buffer_change`, `on_delivery`; `on_submit` may
+  return `SubmitAction::Intercept` to claim a line (reported as `Event::Intercepted`).
 
 License: MIT.
