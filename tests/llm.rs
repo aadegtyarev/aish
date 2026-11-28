@@ -3171,12 +3171,12 @@ fn token_edge_cases() {
     p.expect("ANSWER-OK").unwrap();
     p.expect("E> ").unwrap();
     settle();
-    p.send("? @deplyo now\r").unwrap();
-    p.expect("◆ no skill deplyo").unwrap();
+    p.send("? @nosuch now\r").unwrap();
+    p.expect("◆ no skill nosuch").unwrap();
     p.expect("ANSWER-OK").unwrap();
     let b = chat_bodies(&m);
     assert!(b[0].contains("@-moz-document rule?"), "{}", b[0]);
-    assert!(b[1].contains("@deplyo now"), "{}", b[1]);
+    assert!(b[1].contains("@nosuch now"), "{}", b[1]);
 }
 
 #[test]
