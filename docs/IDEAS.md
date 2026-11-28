@@ -13,60 +13,67 @@ the laptop's configured models over a forwarded unix socket (keys never leave
 the laptop; only configured models, no general proxy). `aish get`/`aish put` for
 files and "open this URL on the laptop" over the same channel.
 
-## Skills: small, composable, cheap in context
+## Skills: tiny notes, loaded on demand
 
-Skills are short notes the model can pull in for a task (how to use a
-project's deploy script, how this machine's backups work, house style for
-commit messages). Built for local models with small context windows first.
+Skills are short notes for a task (how a project's deploy script works, how
+this machine's backups run, house style for commit messages). aish has its own
+format and folder; other harnesses' skills are not read.
 
-**Format, hard limits.** One file per skill, plain Markdown with a tiny header:
+**Format.** `~/.config/aish/skills/<name>.md`, name `[a-z0-9-]`, at most 32
+characters. No header: the first non-empty line says when to use the skill (it
+is the catalog line), the rest is the body.
 
-```markdown
----
-name: deploy-staging          # kebab-case, unique
-when: deploying, staging, release to test   # trigger words, ≤ 12
----
-Body: imperative steps and facts. No prose, no examples unless essential.
+```
+deploy.md
+deploy this site: staging, prod, rollback
+./deploy.sh staging, only after the tests pass
+prod only from main; ask me first
+rollback: ./deploy.sh rollback <tag>
 ```
 
-- Body ≤ 1 500 characters (~400 tokens); header `when` ≤ 120 characters.
-  aish refuses to load a skill over the limit and says which one.
-- Surface: a skill may mention commands but cannot grant anything. Running
-  them goes through the normal permission rules. No includes, no templating,
-  no code.
+**Settings** (`skills: off` turns everything off):
 
-**Discovery and trust.** `~/.config/aish/skills/*.md` (personal) and
-`.aish/skills/*.md` in the current repo. A file that passes the format check
-(header, limits) is trusted: a skill is only text within hard limits and
-grants nothing, so users can write and share their own freely. `aish skills`
-lists them with sizes; `aish skills new <name>` opens a stub.
+```yaml
+skills:
+  auto: off     # on: the model sees the catalog and loads skills itself
+  desc: 120     # catalog line limit, characters
+  body: 2000    # body limit, characters
+  pick: 0       # > 0: the catalog shows only the N best matches in full
+```
 
-**Import.** `aish skills import <github url>` (a file, a directory or a whole
-repo of skills): fetch over HTTPS, validate every file against the format,
-show the list (`name — when · size`) and install on Enter into
-`~/.config/aish/skills/<source>/`. `aish skills update` re-fetches imported
-sources; `aish skills rm <name|source>` removes them.
+A skill over a limit is never loaded or listed. `aish skills` says which
+one and why (`deploy: body 2400/2000`). `@deploy` on such a skill prints the
+same line instead of loading it.
 
-**Loading into context.** Never all bodies at once.
+**Manual loading (always on).** `? @deploy roll out the release` attaches the
+body to the question. The question is kept in the conversation with the body,
+so follow-up questions still see it. Works with models without tools.
 
-1. Every turn the model sees only an index: `name — when` per skill, capped
-   (for example the 20 best matches, ≤ 600 characters in total).
-2. Ranking for the index is local and cheap: word overlap between the
-   question, cwd/git context and `when` (+ name), no embeddings needed.
-   Embeddings only if a local embedding model is configured.
-3. Bodies arrive in one of two ways. The top 1–2 matches above a threshold
-   are attached directly, within a budget relative to the model's
-   `context_window` (for example ≤ 10 %). The model can also call
-   `read_skill(name)` for others. The dim line `◆ deploy-staging` shows what
-   was loaded.
-4. Small-context models (`context_window` < 16k) get the index only plus at
-   most one auto-attached body.
+**Automatic loading (`auto: on`).** The last user message carries the catalog,
+one `name: line` per skill, in the dynamic context. The prompt prefix stays
+stable for the cache. The model calls `skill(name)` and gets the body. A dim row
+`◆ deploy` shows it. A second load in the same conversation answers "already
+loaded above". Without skills, there is no catalog and no tool.
 
-**First skill: how to write skills.** Ships built-in and is used by
-`aish skills new`. It covers the format, the limits, one fact per line,
-imperative mood, triggers that are words users actually type, and splitting
-instead of growing. The model can draft a skill from the current conversation
-("save this as a skill"); the user reviews it before it is written.
+**Picking (`pick: N`).** Catalog lines are ranked by word overlap between the
+question plus cwd and the skill's name plus line. Words are lowercased and cut
+to 5 characters, so Russian word forms match. The N best get full lines; the
+rest are listed by name only (`more: backup, vpn`). Vectors over a local
+embedding model (`match: <model>`) are a later option, if words pick badly.
 
-Open questions: versioning when a skill goes stale; conflicts between two
-skills with the same name from different sources.
+**Commands.**
+
+- `aish skills`: one row per skill: name, sizes, a ✗ and the reason when a
+  limit is broken, and the catalog size in characters.
+- `aish skills <name>`: open the skill in the editor; a missing one starts
+  from a stub.
+
+**Writing skills with the model.** `@new-skill` is built in and only loaded by
+hand. Its body is the form, the current limits and how to write: imperative,
+one fact per line, a catalog line with the words users actually type. It also
+gives the model `skill_save(name, text)` for the rest of the conversation.
+That call checks the limits and refuses secrets, like `memory`, then writes the
+file. The dim row `◆ saved deploy (430 chars)` shows the result.
+
+Not planned: import, project skills, auto-attaching bodies, other harnesses'
+folders.
