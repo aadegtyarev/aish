@@ -235,7 +235,7 @@ pub struct Config {
     /// `memory: <chars>|off` — limit of the model's notes (default 2000).
     #[serde(default)]
     pub memory: Setting<usize>,
-    /// `skills: off` or `{auto, desc, body, pick}` (docs/UX.md).
+    /// `skills: off` or `{auto, desc, body, pick, keep, match}` (docs/UX.md).
     #[serde(default)]
     pub skills: Setting<SkillsCfg>,
     /// `system: {append|replace}` — changes the base system prompt.
@@ -278,6 +278,9 @@ pub struct SkillsCfg {
     pub pick: usize,
     /// How many questions a skill the model loaded itself stays (at least 1).
     pub keep: usize,
+    /// `provider/alias` of an embedding model: `pick` ranks by similarity.
+    #[serde(rename = "match")]
+    pub matcher: Option<String>,
 }
 
 impl Default for SkillsCfg {
@@ -288,6 +291,7 @@ impl Default for SkillsCfg {
             body: 2000,
             pick: 0,
             keep: 2,
+            matcher: None,
         }
     }
 }
@@ -575,6 +579,10 @@ impl Config {
         if let Setting::Value(k) = &self.skills {
             if k.keep < 1 {
                 bail!("skills.keep: must be at least 1");
+            }
+            if let Some(m) = &k.matcher {
+                self.resolve_ref(m, &Setting::Unset)
+                    .map_err(|e| anyhow!("skills.match: {e}"))?;
             }
             if matches!(&k.auto, Setting::Value(v) if v != "on") {
                 bail!("skills.auto: must be on or off");
@@ -1017,6 +1025,7 @@ roles:
         assert!(p("compact: {at: 20%, size: 30%}").is_err());
         assert!(p("compact: {at: lots}").is_err());
         assert!(p("compact: {model: nope}").is_err());
+        assert!(p("skills: {match: nope}").is_err());
     }
 
     #[test]

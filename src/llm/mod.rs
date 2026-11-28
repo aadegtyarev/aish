@@ -101,6 +101,8 @@ pub struct Llm {
     pub auto_skills: Mutex<(usize, HashMap<String, usize>)>,
     /// The skill files, read once per question (`skills::loaded`, `skills::refresh`).
     skills: Mutex<Option<Arc<skills::Loaded>>>,
+    /// Skill row embeddings (`"url model"`, text), kept for the session.
+    embeds: Mutex<HashMap<(String, String), Vec<f32>>>,
     /// Context windows asked from the server (`url model` -> `n_ctx`, if it said).
     windows: Mutex<HashMap<String, Option<u64>>>,
 }
@@ -131,6 +133,7 @@ impl Llm {
             pinned: Mutex::default(),
             auto_skills: Mutex::default(),
             skills: Mutex::default(),
+            embeds: Mutex::default(),
             windows: Mutex::default(),
         })
     }

@@ -10,7 +10,7 @@ mod chat;
 pub mod mock;
 mod responses;
 mod server;
-pub use server::{fetch_n_ctx, model_loading};
+pub use server::{embed, fetch_n_ctx, model_loading};
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};

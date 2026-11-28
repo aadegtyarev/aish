@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::mask::mask;
 use super::Llm;
-use crate::config::SkillsCfg;
+use crate::config::{Setting, SkillsCfg};
 
 /// Built in; only loaded by hand (`@new-skill`). `{desc}` and `{body}` are the limits.
 pub const NEW_SKILL: &str = "Help the user write a skill: a short note for one task, kept in a file. \
@@ -122,26 +122,68 @@ fn words(s: &str) -> HashSet<String> {
         .collect()
 }
 
-/// `name: line` rows; with `pick > 0` only the `pick` best matches for `query`
-/// in full, the rest as `more: a, b`.
-pub fn catalog(ok: &[&Skill], query: &str, pick: usize) -> String {
+/// `name: line` rows; with `pick > 0` only the `pick` best by `score` in
+/// full (`score` is one number per row, higher is better), the rest as
+/// `more: a, b`.
+pub fn catalog(ok: &[&Skill], score: &[f32], pick: usize) -> String {
     let row = |s: &&Skill| format!("{}: {}", s.name, s.line);
     if pick == 0 || ok.len() <= pick {
         return ok.iter().map(row).collect::<Vec<_>>().join("\n");
     }
-    let q = words(query);
-    let mut r = ok.to_vec();
-    r.sort_by_key(|s| {
-        std::cmp::Reverse(
-            words(&format!("{} {}", s.name, s.line))
-                .intersection(&q)
-                .count(),
-        )
-    });
-    let more: Vec<&str> = r[pick..].iter().map(|s| s.name.as_str()).collect();
-    let mut rows: Vec<String> = r[..pick].iter().map(row).collect();
+    let mut r: Vec<_> = ok.iter().zip(score).collect();
+    r.sort_by(|a, b| b.1.total_cmp(a.1));
+    let more: Vec<&str> = r[pick..].iter().map(|(s, _)| s.name.as_str()).collect();
+    let mut rows: Vec<String> = r[..pick].iter().map(|(s, _)| row(s)).collect();
     rows.push(format!("more: {}", more.join(", ")));
     rows.join("\n")
+}
+
+/// Shared words (cut to 5 characters) of each row and the query.
+fn overlap(ok: &[&Skill], query: &str) -> Vec<f32> {
+    let q = words(query);
+    let n = |s: &&Skill| {
+        words(&format!("{} {}", s.name, s.line))
+            .intersection(&q)
+            .count()
+    };
+    ok.iter().map(|s| n(s) as f32).collect()
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    dot / (norm(a) * norm(b)).max(f32::EPSILON)
+}
+
+/// Cosine similarity of the question and each row, by the `skills.match`
+/// embedding model; rows are embedded once per session. `None` on any failure.
+fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>> {
+    let cfg = llm.config()?;
+    let t = llm.make_target(&cfg.resolve_ref(model, &Setting::Unset).ok()?);
+    let key = |s: &str| (format!("{} {}", t.ep.url, t.ep.model), s.to_owned());
+    let rows: Vec<String> = ok
+        .iter()
+        .map(|s| format!("{}: {}", s.name, s.line))
+        .collect();
+    let mut cache = llm.embeds.lock().ok()?;
+    let mut ask: Vec<String> = rows
+        .iter()
+        .filter(|r| !cache.contains_key(&key(r)))
+        .cloned()
+        .collect();
+    ask.push(match t.local {
+        true => q.to_owned(),
+        false => mask(q),
+    });
+    let Some(mut got) = aish_llm::embed(&t.ep, &ask) else {
+        tracing::debug!("skills.match: no embeddings, using word overlap");
+        return None;
+    };
+    let qv = got.pop()?;
+    for (r, v) in ask.into_iter().zip(got) {
+        cache.insert(key(&r), v);
+    }
+    Some(rows.iter().map(|r| cosine(&qv, &cache[&key(r)])).collect())
 }
 
 /// The catalog for the dynamic context (`auto: on` and a valid skill only).
@@ -151,13 +193,18 @@ pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
     };
     let (c, all) = &*l;
     let ok: Vec<&Skill> = all.iter().filter(|s| s.err.is_none()).collect();
-    match ok.is_empty() {
-        true => String::new(),
-        false => format!(
-            "skills (when the task matches one, call skill first: it holds the steps to follow):\n{}\n",
-            catalog(&ok, &format!("{q} {cwd}"), c.pick)
-        ),
+    if ok.is_empty() {
+        return String::new();
     }
+    let score = match &c.matcher {
+        Some(m) if c.pick > 0 && ok.len() > c.pick => by_vectors(llm, m, &ok, q),
+        _ => None,
+    };
+    let score = score.unwrap_or_else(|| overlap(&ok, &format!("{q} {cwd}")));
+    format!(
+        "skills (when the task matches one, call skill first: it holds the steps to follow):\n{}\n",
+        catalog(&ok, &score, c.pick)
+    )
 }
 
 /// The pinned skills for the system prompt (empty when none).
@@ -404,10 +451,10 @@ mod tests {
             sk("vpn", "when: connect the office vpn"),
         ];
         let ok: Vec<&Skill> = all.iter().collect();
-        let full = catalog(&ok, "", 0);
+        let full = catalog(&ok, &[], 0);
         assert_eq!(full.lines().count(), 3);
         assert!(full.starts_with("backup: nightly"));
-        let c = catalog(&ok, "Deploying the site /srv", 1);
+        let c = catalog(&ok, &overlap(&ok, "Deploying the site /srv"), 1);
         assert_eq!(c, "deploy: deploy this site: staging\nmore: backup, vpn");
         // words are cut to 5 characters: "бэкапы" matches "бэкап"
         let ru = [
@@ -415,7 +462,21 @@ mod tests {
             sk("b", "when: деплой сайта"),
         ];
         let ok: Vec<&Skill> = ru.iter().collect();
-        assert!(catalog(&ok, "сделай бэкапы", 1).starts_with("a: "));
-        assert_eq!(catalog(&ok, "x", 2).lines().count(), 2);
+        assert!(catalog(&ok, &overlap(&ok, "сделай бэкапы"), 1).starts_with("a: "));
+        assert_eq!(catalog(&ok, &overlap(&ok, "x"), 2).lines().count(), 2);
+    }
+
+    #[test]
+    fn cosine_ranks_by_direction_not_length() {
+        let all = [sk("a", "when: x"), sk("b", "when: y"), sk("c", "when: z")];
+        let ok: Vec<&Skill> = all.iter().collect();
+        let q = [1.0, 0.0];
+        let score: Vec<f32> = [[0.0, 3.0], [9.0, 1.0], [-1.0, 0.0]]
+            .iter()
+            .map(|v| cosine(&q, v))
+            .collect();
+        assert!(score[1] > score[0] && score[0] > score[2]);
+        assert_eq!(cosine(&q, &[0.0, 0.0]), 0.0);
+        assert_eq!(catalog(&ok, &score, 1), "b: y\nmore: a, c");
     }
 }

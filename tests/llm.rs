@@ -2909,6 +2909,72 @@ fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
     );
 }
 
+/// `skills.match` with a mock `/embeddings` (`status`): the vector of the
+/// question and of the `backup` row is [1,0], every other text is [0,1].
+fn embed_catalog(status: u16) -> (Mock, String) {
+    let home = TempDir::new().unwrap();
+    let m = Mock::start(move |r, c| {
+        if r.path.ends_with("/models") {
+            mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        } else if r.path.ends_with("/embeddings") && status != 200 {
+            mock::json(c, status, "{}");
+        } else if r.path.ends_with("/embeddings") {
+            let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            assert_eq!(v["model"], "emb");
+            let rows: Vec<_> = v["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let t = t.as_str().unwrap();
+                    let hit = t.starts_with("backup:") || t == "deploy the site";
+                    let e = if hit { [1.0, 0.0] } else { [0.0, 1.0] };
+                    serde_json::json!({"index": i, "embedding": e})
+                })
+                .collect();
+            mock::json(c, 200, &serde_json::json!({"data": rows}).to_string());
+        } else {
+            mock::chat_stream(c, &["ANSWER-OK\n"], Duration::ZERO);
+        }
+    });
+    let cfg = mock_config(&m.url()).replace("{m: {id: test}}", "{m: {id: test}, e: {id: emb}}");
+    write_config(
+        home.path(),
+        &(cfg + "skills: {auto: on, pick: 1, match: mock/e}\n"),
+    );
+    let dir = home.path().join(".config/aish/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, t) in [
+        ("backup", "when: nightly copies"),
+        ("deploy", "when: deploy this site"),
+        ("vpn", "when: office tunnel"),
+    ] {
+        std::fs::write(dir.join(format!("{n}.md")), t).unwrap();
+    }
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    ask(&mut p, "? deploy the site");
+    let b = chat_bodies(&m).remove(0);
+    (m, b)
+}
+
+#[test]
+fn skills_match_ranks_by_vectors_not_by_words() {
+    let (m, b) = embed_catalog(200);
+    assert!(b.contains("backup: nightly copies"), "{b}");
+    assert!(b.contains("more: deploy, vpn"), "{b}");
+    assert!(m.requests().iter().any(|r| r.path.ends_with("/embeddings")));
+}
+
+#[test]
+fn skills_match_falls_back_to_words_when_the_endpoint_fails() {
+    let (_m, b) = embed_catalog(500);
+    assert!(b.contains("deploy: deploy this site"), "{b}");
+    assert!(b.contains("more: backup, vpn"), "{b}");
+}
+
 #[test]
 fn a_skill_over_its_limit_is_not_loaded() {
     let big = format!("when: big one\n{}\n", "x".repeat(3000));

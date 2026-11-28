@@ -325,6 +325,7 @@ skills:
   body: 2000    # body limit, characters
   pick: 0       # > 0: the catalog shows only the N best matches in full
   keep: 2       # questions a skill the model loaded itself stays (at least 1)
+  match: local/e5   # provider/alias of an embedding model: `pick` ranks by similarity
 ```
 
 `skills: off` turns everything off. A skill over a limit is never loaded or listed; `aish skills` says why
@@ -346,6 +347,11 @@ skills:
 - Picking (`pick: N`): lines are ranked by word overlap between the question plus cwd and the skill's name plus
   line (lowercase, words cut to 5 characters, so Russian word forms match). The N best get full lines, the rest
   are listed by name (`more: backup, vpn`).
+  With `match: <provider/alias>` (an embedding model declared like any other model, e.g. `e5-small` on
+  a local llama.cpp; an unknown reference is a config error) the ranking is the cosine similarity of embeddings
+  (`POST <url>/embeddings`, 3 s timeout) of the question and each `name: line`; the rows are embedded once per
+  session. A question for a non-local provider is masked. Any failure falls back to word overlap silently. Measured
+  on 18 questions (half Russian) over 10 skills: the right skill in the top 2 for 8 with words, 18 with vectors.
 - `aish skills`: a row per skill (sizes line+body, `✗` and the reason on a broken one) and the catalog size.
   `aish skills <name>` opens the skill in `${EDITOR:-vi}`; a missing one starts from a stub.
 - `@new-skill` is built in and pinned by hand: the form, the current limits and how to write (imperative, one

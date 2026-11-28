@@ -644,7 +644,7 @@ fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
         v.push(Ln("◆ new-skill".into(), " built in".into()));
     }
     let ok: Vec<_> = all.iter().filter(|s| s.err.is_none()).collect();
-    let n = chars(&super::skills::catalog(&ok, "", 0));
+    let n = chars(&super::skills::catalog(&ok, &[], 0));
     let auto = if c.auto_on() { "auto" } else { "manual" };
     v.push(Ln::dim(format!("catalog {n} chars · {auto}")));
     v

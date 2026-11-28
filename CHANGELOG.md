@@ -9,6 +9,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `skills.match: <provider/alias>`: an embedding model ranks the skill catalog (`pick`) by cosine similarity instead of word overlap; any failure falls back to words.
+
 ## [0.4.8] - 2026-11-29
 
 ### Added

@@ -95,6 +95,7 @@ roles:
 #   body: 2000    # body limit, characters
 #   pick: 0       # > 0: the catalog shows only the N best matches in full
 #   keep: 2       # questions a skill the model loaded itself stays (at least 1)
+#   match: local/e5   # provider/alias of an embedding model (/embeddings): `pick` ranks by vectors, not words
 
 # The system prompt: add your rules, or replace the base text (a text or a file).
 # The reply language, tool guides and memory are still added.

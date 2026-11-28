@@ -11,6 +11,31 @@ fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Opti
     serde_json::from_str(&r.into_string().ok()?).ok()
 }
 
+/// `POST <url>/embeddings` (OpenAI format): one vector per input, in order;
+/// any failure (or a wrong count) is `None`.
+pub fn embed(ep: &Endpoint, input: &[String]) -> Option<Vec<Vec<f32>>> {
+    let url = format!("{}/embeddings", ep.url.trim_end_matches('/'));
+    let body = serde_json::json!({"model": ep.model, "input": input}).to_string();
+    let req = ureq::post(&url).set("Content-Type", "application/json");
+    let r = authorize(req.timeout(Duration::from_secs(3)), &ep.key)
+        .send_string(&body)
+        .ok()?;
+    let v: Value = serde_json::from_str(&r.into_string().ok()?).ok()?;
+    let mut rows: Vec<_> = v["data"].as_array()?.iter().collect();
+    rows.sort_by_key(|d| d["index"].as_u64());
+    let vecs: Vec<Vec<f32>> = rows
+        .iter()
+        .map(|d| {
+            d["embedding"]
+                .as_array()?
+                .iter()
+                .map(|x| Some(x.as_f64()? as f32))
+                .collect()
+        })
+        .collect::<Option<_>>()?;
+    (vecs.len() == input.len()).then_some(vecs)
+}
+
 /// `n_ctx` from a llama.cpp `/props` answer.
 fn parse_props(v: &Value) -> Option<u64> {
     v["default_generation_settings"]["n_ctx"]

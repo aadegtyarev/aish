@@ -155,7 +155,7 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
   refused. `aish memory` puts `${EDITOR:-vi} ~/.config/aish/memory.md` in the line.
 - Skills: short notes in `~/.config/aish/skills/<name>.md` (first line `when: free disk space: df, du, what fills the disk`; the rest: the body).
   `? @deploy roll out` pins one (its body rides in every request until `? @-deploy` or `?n`; `@all`, `@-all` too); with `skills: {auto: on}` the model sees a catalog and loads
-  skills itself (`◆ deploy`). `aish skills` lists them with sizes and limit errors, `aish skills <name>` edits one,
+  skills itself (`◆ deploy`). `skills.match` ranks a long catalog by embeddings. `aish skills` lists them with sizes and limit errors, `aish skills <name>` edits one,
   `? @new-skill ...` has the model write one with you. See docs/UX.md.
 - `system: {append: <text|file>}` adds your rules to the system prompt, `system: {replace: <text|file>}` swaps its
   base text (the reply language, tool guides and memory are still added).
