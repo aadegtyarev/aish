@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-11-29
+
 ### Added
 
 - Skills: short notes in `~/.config/aish/skills/<name>.md`. `? @name text` pins the body into the system prompt until `@-name` (`@all`, `@-all`; `?n` drops them);
@@ -302,7 +304,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/aadegtyarev/aish/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/aadegtyarev/aish/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/aadegtyarev/aish/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/aadegtyarev/aish/compare/v0.4.3...v0.4.4
