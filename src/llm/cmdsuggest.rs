@@ -25,6 +25,10 @@ pub struct State {
     pub coach: Coach,
     /// Switchable tools and whether each is on.
     pub tools: Vec<(String, bool)>,
+    /// Skills: name, catalog line or error, valid (read only when the line
+    /// mentions skills).
+    pub skills: Vec<(String, String, bool)>,
+    pub pinned: Vec<String>,
 }
 
 /// `--save` as the last word of `ai run ...` / `ai tools ...`.
@@ -74,6 +78,7 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 other,
                 ("config", "open the config"),
                 ("memory", "edit the model's memory"),
+                ("skills", "list skills, edit one"),
                 ("init", "set up launch and models"),
                 ("help", "list commands"),
             ];
@@ -163,6 +168,13 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
             let _ = state;
             save_flag(part)
         }
+        ["skills", part] => {
+            let (n, d, _) = st
+                .skills
+                .iter()
+                .find(|s| s.0.starts_with(part) && s.0 != *part)?;
+            Some((n[part.len()..].to_owned(), format!("· {d}")))
+        }
         ["profile", part] => {
             let pick = st
                 .profiles
@@ -176,6 +188,53 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
         }
         _ => None,
     }
+}
+
+/// `? @par` / `? @-par`: a skill to load or unload, in a leading token only.
+fn compute_at(st: &State, line: &str, p: char) -> Option<(String, String)> {
+    let r = line
+        .strip_prefix(p)?
+        .trim_start_matches(|c: char| c.is_ascii_digit());
+    let mut toks: Vec<&str> = r.strip_prefix(' ')?.split(' ').collect();
+    let part = toks.pop()?.strip_prefix('@')?;
+    if !toks.iter().all(|t| t.starts_with('@')) {
+        return None;
+    }
+    let pinned = |n: &str| st.pinned.iter().any(|x| x == n);
+    let (names, un): (Vec<(&str, &str)>, bool) = match part.strip_prefix('-') {
+        Some(_) => {
+            let v = st
+                .pinned
+                .iter()
+                .map(|n| (n.as_str(), "unload"))
+                .chain([("all", "unload")]);
+            (v.collect(), true)
+        }
+        None => {
+            let v = st
+                .skills
+                .iter()
+                .filter(|s| s.2)
+                .map(|s| (s.0.as_str(), s.1.as_str()));
+            let v = v.chain([
+                ("all", "every skill"),
+                ("new-skill", "write a skill with the model"),
+            ]);
+            (v.collect(), false)
+        }
+    };
+    let part = part.strip_prefix('-').unwrap_or(part);
+    let mut v: Vec<_> = names
+        .into_iter()
+        .filter(|(n, _)| n.starts_with(part) && *n != part)
+        .collect();
+    v.dedup_by_key(|(n, _)| *n);
+    // not yet pinned first
+    if !un {
+        v.sort_by_key(|(n, _)| pinned(n));
+    }
+    let (n, d) = v.first()?;
+    Some((n[part.len()..].to_owned(), format!("· {d}")))
 }
 
 /// A model reference for `role`: the likely switch target first (not the
@@ -264,7 +323,32 @@ impl CmdSuggest {
                 .iter()
                 .map(|n| ((*n).to_owned(), self.llm.tool_on(n)))
                 .collect(),
+            skills: Vec::new(),
+            pinned: self
+                .llm
+                .pinned
+                .lock()
+                .map(|p| p.iter().cloned().collect())
+                .unwrap_or_default(),
         }
+    }
+
+    /// The state, with the skills read only when the line is about them.
+    fn state_for(&self, line: &str) -> State {
+        let mut st = self.state();
+        if line.contains('@') || line.contains(" skills ") {
+            let all = super::skills::load(&self.llm)
+                .map(|(_, v)| v)
+                .unwrap_or_default();
+            st.skills = all
+                .into_iter()
+                .map(|s| match s.err {
+                    Some(e) => (s.name, e, false),
+                    None => (s.name, s.line, true),
+                })
+                .collect();
+        }
+        st
     }
 
     fn update(&mut self, line: &str) {
@@ -273,7 +357,9 @@ impl CmdSuggest {
             .next()
             .is_some_and(|f| f == "aish" || self.llm.command().as_deref() == Some(f));
         self.cur = if ours && line.contains(' ') {
-            compute(&self.state(), line)
+            compute(&self.state_for(line), line)
+        } else if line.starts_with(self.llm.prefix()) && line.contains('@') {
+            compute_at(&self.state_for(line), line, self.llm.prefix())
         } else {
             None
         };
@@ -332,7 +418,44 @@ mod tests {
                 ("files".into(), true),
                 ("web".into(), false),
             ],
+            skills: vec![
+                ("backup".into(), "back up the NAS".into(), true),
+                ("big".into(), "body 3000/2000".into(), false),
+                ("deploy".into(), "deploy this site".into(), true),
+                ("deps".into(), "update deps".into(), true),
+            ],
+            pinned: vec!["deploy".into()],
         }
+    }
+
+    #[test]
+    fn skills_in_commands_and_question_lines() {
+        let s = st(true);
+        assert_eq!(c(&s, "ai sk").unwrap().0, "ills");
+        // `ai skills`: any skill, the error as the description
+        assert_eq!(
+            c(&s, "ai skills bi").unwrap(),
+            ("g".into(), "· body 3000/2000".into())
+        );
+        assert_eq!(c(&s, "ai skills ba").unwrap().0, "ckup");
+        let q = |l: &str| compute_at(&s, l, '?');
+        // valid names only, leading tokens only, a pinned one after the others
+        assert_eq!(
+            q("? @ba").unwrap(),
+            ("ckup".into(), "· back up the NAS".into())
+        );
+        assert_eq!(q("? @bi"), None);
+        assert_eq!(q("?3 @a").unwrap(), ("ll".into(), "· every skill".into()));
+        assert_eq!(q("? @n").unwrap().1, "· write a skill with the model");
+        assert_eq!(q("? @de").unwrap().0, "ps");
+        assert_eq!(q("? @deploy @ba").unwrap().0, "ckup");
+        assert_eq!(q("? hi @ba"), None);
+        assert_eq!(q("? @backup now @ba"), None);
+        // unload: pinned names and `all`
+        assert_eq!(q("? @-d").unwrap(), ("eploy".into(), "· unload".into()));
+        assert_eq!(q("? @-b"), None);
+        assert_eq!(q("? @-a").unwrap().0, "ll");
+        assert_eq!(q("ls @ba"), None);
     }
 
     #[test]

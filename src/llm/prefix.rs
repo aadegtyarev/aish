@@ -63,6 +63,8 @@ pub fn forms(p: char) -> Vec<(String, &'static str)> {
         (format!("{p}n"), "new conversation"),
         (format!("{p}c"), "compact conversation"),
         (format!("{p}h"), "this help"),
+        (format!("{p} @name text"), "load a skill (until @-name)"),
+        (format!("{p} @-name"), "unload a skill; @-all: all"),
     ]
 }
 
