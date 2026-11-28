@@ -3,6 +3,10 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    # The bash 5.3 tests take as long as everything else: run them in parallel.
+    strategy:
+      matrix:
+        part: [--no53, bash53]
     steps:
       - uses: actions/checkout@v5
       # target dirs (incl. cargo registry and advisory db) are what check.sh mounts into docker.
@@ -11,7 +15,9 @@ jobs:
           path: |
             target
             target-sid
-          key: check-${{ hashFiles('Cargo.lock', 'build/Dockerfile*') }}
-          restore-keys: check-
+          key: check${{ matrix.part }}-${{ hashFiles('Cargo.lock', 'build/Dockerfile*') }}
+          restore-keys: |
+            check${{ matrix.part }}-
+            check-
       # The same script as local: fmt, clippy, tests on bash 5.2 and 5.3, deny, machete, typos, shellcheck, actionlint.
-      - run: ./check.sh
+      - run: ./check.sh ${{ matrix.part }}

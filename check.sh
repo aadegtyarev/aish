@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Every local (and CI) check, in docker. ./check.sh [--quick] | bench
+# Every local (and CI) check, in docker. ./check.sh [--quick | --no53 | bash53] | bench
 #   --quick: fmt, clippy and bash 5.2 tests only.  bench: PTY startup/echo latency vs plain bash.
+#   --no53 / bash53: everything but the bash 5.3 tests / only them (CI runs the two in parallel).
 set -euo pipefail
 cd "$(dirname "$0")"
 user=(); docker info 2>/dev/null | grep -q rootless || user=(-u "$(id -u):$(id -g)")
@@ -18,11 +19,16 @@ if [ "${1:-}" = bench ]; then
   exit
 fi
 
+if [ "${1:-}" = bash53 ]; then
+  step "test (bash 5.3)" env AISH_BASH53=1 ./dev.sh test --workspace
+  exit
+fi
+
 step fmt ./dev.sh fmt --all --check
 step clippy ./dev.sh clippy --workspace --all-targets -- -D warnings
 step "test (bash 5.2)" ./dev.sh test --workspace
 [ "${1:-}" = --quick ] && exit
-step "test (bash 5.3)" env AISH_BASH53=1 ./dev.sh test --workspace
+[ "${1:-}" = --no53 ] || step "test (bash 5.3)" env AISH_BASH53=1 ./dev.sh test --workspace
 step deny tools cargo deny check
 step machete tools cargo machete
 step typos tools typos
