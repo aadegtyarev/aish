@@ -20,6 +20,7 @@ pub mod mask;
 pub mod opts;
 pub mod prefix;
 pub mod render;
+pub mod skills;
 pub mod status;
 pub mod suggest;
 pub mod wait;
@@ -92,6 +93,12 @@ pub struct Llm {
     prefix: std::sync::OnceLock<char>,
     /// The summary at the head of the memory was made from unmasked text.
     pub summary_raw: AtomicBool,
+    /// Skills pinned by hand (`@name`): their bodies ride in every system
+    /// prompt until `@-name`. `new-skill` allows `skill_save`.
+    pub pinned: Mutex<std::collections::BTreeSet<String>>,
+    /// Skills the model loaded itself: the question counter and `name -> the
+    /// question it was loaded in` (see `skills::expire`).
+    pub auto_skills: Mutex<(usize, HashMap<String, usize>)>,
     /// Context windows asked from the server (`url model` -> `n_ctx`, if it said).
     windows: Mutex<HashMap<String, Option<u64>>>,
 }
@@ -119,6 +126,8 @@ impl Llm {
             job_notices: Mutex::default(),
             prefix: std::sync::OnceLock::new(),
             summary_raw: AtomicBool::new(false),
+            pinned: Mutex::default(),
+            auto_skills: Mutex::default(),
             windows: Mutex::default(),
         })
     }
@@ -146,6 +155,12 @@ impl Llm {
         };
         if let Ok(mut c) = self.convo.lock() {
             c.clear();
+            if let Ok(mut p) = self.pinned.lock() {
+                p.clear();
+            }
+            if let Ok(mut a) = self.auto_skills.lock() {
+                *a = Default::default();
+            }
             self.summary_raw
                 .store(false, std::sync::atomic::Ordering::SeqCst);
         }
@@ -212,6 +227,11 @@ impl Llm {
     /// `memory.md` next to the config.
     pub fn memory_path(&self) -> Option<PathBuf> {
         Some(self.path.as_ref()?.with_file_name("memory.md"))
+    }
+
+    /// The skills folder next to the config.
+    pub fn skills_dir(&self) -> Option<PathBuf> {
+        Some(self.path.as_ref()?.with_file_name("skills"))
     }
 
     pub fn config_exists(&self) -> bool {

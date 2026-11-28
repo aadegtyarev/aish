@@ -239,6 +239,19 @@ fn aish_command(
             Some(t) => t.finish(Some(cmd::memory_command(llm))),
             None => return false,
         },
+        Cmd::Skills(Some(n)) => {
+            let Some(t) = task.take() else { return false };
+            match cmd::skill_command(llm, &n) {
+                Some(c) => t.finish(Some(c)),
+                None => {
+                    write_rows(
+                        &t,
+                        &[cmd::Ln::dim("name: a-z, 0-9, -, up to 32 characters")],
+                    );
+                    t.finish(None)
+                }
+            }
+        }
         Cmd::Find(q) => {
             let Some(t) = task.take() else { return false };
             let tracker = tracker.clone();

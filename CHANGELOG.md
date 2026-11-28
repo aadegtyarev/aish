@@ -9,6 +9,13 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Skills: short notes in `~/.config/aish/skills/<name>.md`. `? @name text` pins the body into the system prompt until `@-name` (`@all`, `@-all`; `?n` drops them);
+  `skills: {auto: on}` shows the model a catalog and a `skill` tool; `pick: N` narrows the catalog by word
+  overlap; a skill the model loads expires after `keep` questions. `aish skills` lists them with limit errors, `aish skills <name>` edits one, `@new-skill` has the model
+  write one (`skill_save`, secrets refused). `skills: off` disables it.
+
 ### Fixed
 
 - A llama.cpp server in router mode reported no context window, so aish assumed

@@ -235,6 +235,9 @@ pub struct Config {
     /// `memory: <chars>|off` — limit of the model's notes (default 2000).
     #[serde(default)]
     pub memory: Setting<usize>,
+    /// `skills: off` or `{auto, desc, body, pick}` (docs/UX.md).
+    #[serde(default)]
+    pub skills: Setting<SkillsCfg>,
     /// `system: {append|replace}` — changes the base system prompt.
     #[serde(default)]
     pub system: Option<PromptEdit>,
@@ -248,6 +251,50 @@ impl Config {
             Setting::Value(n) => Some(n),
             Setting::Unset => Some(2000),
         }
+    }
+}
+
+impl Config {
+    /// The skills settings; `None` when `skills: off`.
+    pub fn skills(&self) -> Option<SkillsCfg> {
+        match &self.skills {
+            Setting::Off => None,
+            Setting::Value(c) => Some(c.clone()),
+            Setting::Unset => Some(SkillsCfg::default()),
+        }
+    }
+}
+
+/// `skills:` section. `auto: on` lets the model see the catalog and load skills.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SkillsCfg {
+    pub auto: Setting<String>,
+    /// Catalog line limit, characters.
+    pub desc: usize,
+    /// Body limit, characters.
+    pub body: usize,
+    /// `> 0`: the catalog shows only the N best matches in full.
+    pub pick: usize,
+    /// How many questions a skill the model loaded itself stays (at least 1).
+    pub keep: usize,
+}
+
+impl Default for SkillsCfg {
+    fn default() -> Self {
+        SkillsCfg {
+            auto: Setting::Off,
+            desc: 120,
+            body: 2000,
+            pick: 0,
+            keep: 2,
+        }
+    }
+}
+
+impl SkillsCfg {
+    pub fn auto_on(&self) -> bool {
+        matches!(&self.auto, Setting::Value(v) if v == "on")
     }
 }
 
@@ -524,6 +571,9 @@ impl Config {
         for r in &self.run.judge {
             self.resolve_ref(r, &Setting::Unset)
                 .map_err(|e| anyhow!("run.judge: {e}"))?;
+        }
+        if matches!(&self.skills, Setting::Value(k) if k.keep < 1) {
+            bail!("skills.keep: must be at least 1");
         }
         for name in SWITCHABLE_TOOLS {
             if let Some(Setting::Value(v)) = self.tools.get(name) {
@@ -883,6 +933,28 @@ roles:
         assert!(Config::parse("system: x").is_err());
         assert_eq!(Config::parse("memory: off").unwrap().memory_limit(), None);
         assert_eq!(Config::parse("{}").unwrap().memory_limit(), Some(2000));
+        assert_eq!(
+            Config::parse("{}").unwrap().skills(),
+            Some(SkillsCfg::default())
+        );
+        assert!(!SkillsCfg::default().auto_on());
+        assert_eq!(Config::parse("skills: off").unwrap().skills(), None);
+        let k = Config::parse("skills: {auto: on, desc: 50, pick: 3}")
+            .unwrap()
+            .skills()
+            .unwrap();
+        assert!(k.auto_on() && (k.desc, k.body, k.pick) == (50, 2000, 3));
+        assert!(Config::parse("skills: {desc: lots}").is_err());
+        assert!(Config::parse("skills: {keep: 0}").is_err());
+        assert_eq!(
+            Config::parse("skills: {keep: 1}")
+                .unwrap()
+                .skills()
+                .unwrap()
+                .keep,
+            1
+        );
+        assert_eq!(k.keep, 2);
         assert_eq!(
             Config::parse("run: {mode: off}").unwrap().run_mode(),
             RunMode::Off

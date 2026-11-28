@@ -2777,3 +2777,288 @@ fn coach_fix_and_off_give_no_ghost_and_save_works() {
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 }
+
+/// A mock that records the requests and answers `ANSWER-OK`.
+fn skills_setup(cfg: &str, files: &[(&str, &str)]) -> (TempDir, Mock, Session) {
+    let home = TempDir::new().unwrap();
+    let m = Mock::start(|r, c| {
+        if r.path.ends_with("/models") {
+            mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        } else {
+            mock::chat_stream(c, &["ANSWER-OK\n"], Duration::ZERO);
+        }
+    });
+    write_config(home.path(), &(mock_config(&m.url()) + cfg));
+    let dir = home.path().join(".config/aish/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, t) in files {
+        std::fs::write(dir.join(format!("{n}.md")), t).unwrap();
+    }
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    (home, m, p)
+}
+
+const DEPLOY: &str = "deploy this site: staging, prod\n./deploy.sh staging\nprod only from main\n";
+
+/// The system prompt of each question's request carries the pinned bodies.
+fn pinned(b: &str) -> bool {
+    b.contains("Loaded skills") && b.contains("prod only from main")
+}
+
+fn ask(p: &mut Session, line: &str) {
+    p.send(format!("{line}\r")).unwrap();
+    p.expect("ANSWER-OK")
+        .unwrap_or_else(|e| panic!("{line}: {e:?}"));
+    p.expect("E> ").unwrap();
+    settle();
+}
+
+#[test]
+fn a_pinned_skill_rides_in_every_request_until_unloaded() {
+    let (_h, m, mut p) = skills_setup("", &[("deploy", DEPLOY)]);
+    ask(&mut p, "? @deploy roll out");
+    ask(&mut p, "? @nope again");
+    // survives compaction
+    p.send("?c\r").unwrap();
+    p.expect("compacted").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    ask(&mut p, "? after compact");
+    let b = chat_bodies(&m);
+    assert!(
+        b[0].contains("roll out") && b.iter().all(|x| pinned(x)),
+        "{b:?}"
+    );
+    // the body is not in the stored question, and an unknown @word is plain text
+    assert_eq!(b[1].matches("prod only from main").count(), 1, "{}", b[1]);
+    assert!(b[1].contains("@nope again"));
+    // auto is off: no catalog, no tool
+    assert!(
+        !b[0].contains("skills (load") && !b[0].contains("\"skill\""),
+        "{}",
+        b[0]
+    );
+    // an unload-only line sends nothing
+    let n = m.requests().len();
+    p.send("? @-deploy\r").unwrap();
+    p.expect("◆ unloaded deploy").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    assert_eq!(m.requests().len(), n);
+    ask(&mut p, "? once more");
+    assert!(!pinned(chat_bodies(&m).last().unwrap()));
+}
+
+#[test]
+fn all_and_mixed_lines() {
+    let (_h, m, mut p) = skills_setup(
+        "",
+        &[
+            ("deploy", DEPLOY),
+            ("backup", "back up the NAS\nrsync -a /srv nas:\n"),
+        ],
+    );
+    p.send("? @all\r").unwrap();
+    p.expect("◆ loaded backup, deploy").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    ask(&mut p, "? @-deploy @-zzz now go");
+    let b = chat_bodies(&m);
+    assert_eq!(b.len(), 1);
+    assert!(
+        b[0].contains("rsync -a /srv nas:") && !b[0].contains("prod only from main"),
+        "{}",
+        b[0]
+    );
+    assert!(b[0].contains("Question: now go"), "{}", b[0]);
+    p.send("? @-all\r").unwrap();
+    p.expect("◆ unloaded backup").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? @-all\r").unwrap();
+    p.expect("◆ no skills loaded").unwrap();
+    p.expect("E> ").unwrap();
+    assert_eq!(chat_bodies(&m).len(), 1);
+}
+
+#[test]
+fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
+    let big = format!("big one\n{}\n", "x".repeat(3000));
+    let (_h, m, mut p) = skills_setup("skills: {auto: on}\n", &[("deploy", DEPLOY), ("big", &big)]);
+    p.send("? hello\r").unwrap();
+    p.expect("ANSWER-OK").unwrap();
+    let b = &chat_bodies(&m)[0];
+    assert!(b.contains("deploy: deploy this site: staging, prod"), "{b}");
+    assert!(b.contains("\"skill\"") && !b.contains("skill_save"), "{b}");
+    // a skill over its limit is not listed
+    assert!(!b.contains("big: "), "{b}");
+
+    let (_h, m, mut p) = skills_setup("skills: {auto: on}\n", &[("big", &big)]);
+    p.send("? hello\r").unwrap();
+    p.expect("ANSWER-OK").unwrap();
+    let b = &chat_bodies(&m)[0];
+    assert!(
+        !b.contains("skills (load") && !b.contains("\"skill\""),
+        "{b}"
+    );
+}
+
+#[test]
+fn a_skill_over_its_limit_is_not_loaded() {
+    let big = format!("big one\n{}\n", "x".repeat(3000));
+    let (_h, m, mut p) = skills_setup("", &[("big", &big)]);
+    p.send("? @big\r").unwrap();
+    p.expect("big: body 3000/2000").unwrap();
+    p.expect("E> ").unwrap();
+    assert!(chat_bodies(&m).is_empty());
+}
+
+#[test]
+fn skill_save_writes_the_file_after_new_skill() {
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = Mock::start(move |r, c| {
+        if r.path.ends_with("/models") {
+            return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        }
+        if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            let long = format!(r#"{{"name":"big","text":"{}"}}"#, "x".repeat(130));
+            let ok = r#"{"name":"deploy","text":"deploy this site\n./deploy.sh staging\n"}"#;
+            mock::chat_calls_stream(
+                c,
+                "",
+                &[("c1", "skill_save", &long), ("c2", "skill_save", ok)],
+            );
+        } else {
+            mock::chat_stream(c, &["saved-all\n"], Duration::ZERO);
+        }
+    });
+    let home = TempDir::new().unwrap();
+    write_config(home.path(), &mock_config(&m.url()));
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? @new-skill deploy notes\r").unwrap();
+    p.expect("◆ saved deploy (37 chars)").unwrap();
+    p.expect("saved-all").unwrap();
+    let b = chat_bodies(&m);
+    assert!(
+        b[0].contains("skill_save") && b[0].contains("at most 120 characters"),
+        "{}",
+        b[0]
+    );
+    assert!(b[1].contains("line 130/120"), "{}", b[1]);
+    let dir = home.path().join(".config/aish/skills");
+    let f = dir.join("deploy.md");
+    assert_eq!(
+        std::fs::read_to_string(&f).unwrap(),
+        "deploy this site\n./deploy.sh staging\n"
+    );
+    assert!(!dir.join("big.md").exists());
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(f).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn skill_save_is_offered_exactly_while_new_skill_is_pinned() {
+    let (_h, m, mut p) = skills_setup("skills: {auto: on}\n", &[("deploy", DEPLOY)]);
+    ask(&mut p, "? hello");
+    ask(&mut p, "? @new-skill hi");
+    p.send("?n\r").unwrap();
+    p.expect("new conversation").unwrap();
+    settle();
+    ask(&mut p, "? after new");
+    ask(&mut p, "? @new-skill again");
+    ask(&mut p, "? @-new-skill done");
+    let has: Vec<bool> = chat_bodies(&m)
+        .iter()
+        .map(|b| b.contains("skill_save"))
+        .collect();
+    assert_eq!(has, [false, true, false, true, false]);
+}
+
+#[test]
+fn n_drops_pinned_skills() {
+    let (_h, m, mut p) = skills_setup("", &[("deploy", DEPLOY)]);
+    p.send("? @deploy\r").unwrap();
+    p.expect("◆ loaded deploy").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("?n\r").unwrap();
+    p.expect("new conversation").unwrap();
+    settle();
+    ask(&mut p, "? hi");
+    assert!(!pinned(&chat_bodies(&m)[0]));
+}
+
+/// Answers `load...` questions by calling `skill(deploy)`, the rest with text.
+fn loading_setup(keep: usize) -> (TempDir, Mock, Session) {
+    let home = TempDir::new().unwrap();
+    let m = Mock::start(|r, c| {
+        if r.path.ends_with("/models") {
+            return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        }
+        let tail = &r.body[r.body.rfind("Question: ").unwrap_or(0)..];
+        if tail.starts_with("Question: load") && !tail.contains("tool_call_id") {
+            mock::chat_calls_stream(c, "", &[("c1", "skill", r#"{"name":"deploy"}"#)]);
+        } else {
+            mock::chat_stream(c, &["ANSWER-OK\n"], Duration::ZERO);
+        }
+    });
+    write_config(
+        home.path(),
+        &(mock_config(&m.url()) + &format!("skills: {{auto: on, keep: {keep}}}\n")),
+    );
+    let dir = home.path().join(".config/aish/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("deploy.md"), DEPLOY).unwrap();
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    (home, m, p)
+}
+
+const STUB: &str = "unloaded; call skill again if needed";
+
+#[test]
+fn a_skill_the_model_loaded_expires_after_keep_questions() {
+    let (_h, m, mut p) = loading_setup(2);
+    ask(&mut p, "? load it");
+    ask(&mut p, "? load it too");
+    ask(&mut p, "? third");
+    ask(&mut p, "? load it again");
+    let b = chat_bodies(&m);
+    // b: q1 call, q1 answer, q2 call, q2 answer, q3, q4 call, q4 answer
+    assert_eq!(b.len(), 7, "{b:?}");
+    assert!(
+        b[2].contains("prod only from main"),
+        "visible on the next question"
+    );
+    assert!(b[3].contains("already loaded above"), "{}", b[3]);
+    assert!(
+        b[4].contains(STUB) && !b[4].contains("prod only from main"),
+        "{}",
+        b[4]
+    );
+    assert!(
+        b[6].contains("[skill deploy]") && b[6].contains("prod only from main"),
+        "reloaded"
+    );
+}
+
+#[test]
+fn keep_one_stubs_on_the_very_next_question() {
+    let (_h, m, mut p) = loading_setup(1);
+    ask(&mut p, "? load it");
+    ask(&mut p, "? next");
+    let b = chat_bodies(&m);
+    assert!(
+        b[2].contains(STUB) && !b[2].contains("prod only from main"),
+        "{}",
+        b[2]
+    );
+}

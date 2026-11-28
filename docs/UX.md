@@ -88,7 +88,7 @@ Letters right after the prefix, no space (`? n` with a space is a question):
 
 | Line | Does |
 |---|---|
-| `?n` | new conversation: the memory is cleared, `◇ new conversation` |
+| `?n` | new conversation: the memory and pinned skills are cleared, `◇ new conversation` |
 | `?c` | compact now: the conversation is summarised and replaced by the summary, `◇ compacted 12.4k → 1.1k tokens` |
 | `?h` | the forms above in six short rows (also at the end of `aish help`) |
 
@@ -302,6 +302,55 @@ notes from the prompt. The `memory` tool replaces the whole file (empty text cle
 is refused with `now N, limit M` so the model rewrites it shorter, and text that looks like a secret is refused.
 Each write leaves a `memory (N chars)` row. Edit the file yourself with `aish memory` (puts
 `${EDITOR:-vi} <path>` in the input line). The overlay (Ctrl-Q) reads the notes but cannot change them.
+
+## Skills
+
+Skills are short notes for a task (how a deploy script works, house style for commits). aish has its own format
+and folder; other harnesses' skills are not read. A skill is `~/.config/aish/skills/<name>.md`, the name is
+`[a-z0-9-]`, at most 32 characters. No header: the first non-empty line says when to use the skill (the catalog
+line), the rest is the body.
+
+```
+deploy.md
+deploy this site: staging, prod, rollback
+./deploy.sh staging, only after the tests pass
+prod only from main; ask me first
+```
+
+```yaml
+skills:
+  auto: off     # on: the model sees the catalog and loads skills itself
+  desc: 120     # catalog line limit, characters
+  body: 2000    # body limit, characters
+  pick: 0       # > 0: the catalog shows only the N best matches in full
+  keep: 2       # questions a skill the model loaded itself stays (at least 1)
+  keep: 2       # questions a skill the model loaded itself stays (at least 1)
+```
+
+`skills: off` turns everything off. A skill over a limit is never loaded or listed; `aish skills` says why
+(`✗` and `body 2400/2000`) and `@deploy` on it prints the same line.
+
+- Manual (always on): `? @deploy roll out the release` pins the skill: its body goes into the system prompt of
+  every request, after the memory, until you unload it. A pinned skill is never compacted away; `@-deploy`
+  removes it (several per line: `@-deploy @-backup`; `@-all` removes all) and `?n`, a clean start, drops them all. `@all` pins every
+  valid skill. Tokens mix with text (`? @-deploy @backup back up /srv`); a line of only tokens sends nothing and
+  prints `◆ loaded deploy`, `◆ unloaded deploy, backup` or `◆ no skills loaded`. It works without tools. An
+  unknown `@word` is plain text; a skill over a limit gives its dim line and is not pinned. `all` and `new-skill`
+  are reserved names. `aish skills` marks pinned skills with `◆`, `aish status` lists them.
+- Automatic (`auto: on`): the last user message carries the catalog, one `name: line` per skill, so the prompt
+  prefix stays cache-stable. The model calls `skill(name)` and gets the body as an ordinary tool result (dim row
+  `◆ deploy`). It stays for `keep` questions (default 2, counting the one it was loaded in); then the stored
+  body becomes `[skill deploy unloaded; call skill again if needed]`. A call while the body is still there
+  answers "already loaded above"; compaction may drop it earlier, and `@-name` does not touch it. Without a valid skill there is no catalog and no tool.
+- Picking (`pick: N`): lines are ranked by word overlap between the question plus cwd and the skill's name plus
+  line (lowercase, words cut to 5 characters, so Russian word forms match). The N best get full lines, the rest
+  are listed by name (`more: backup, vpn`).
+- `aish skills`: a row per skill (sizes line+body, `✗` and the reason on a broken one) and the catalog size.
+  `aish skills <name>` opens the skill in `${EDITOR:-vi}`; a missing one starts from a stub.
+- `@new-skill` is built in and pinned by hand: the form, the current limits and how to write (imperative, one
+  fact per line, a catalog line with the words you type). While it is pinned the model also has
+  `skill_save(name, text)`: the limits are checked, secrets are refused (like `memory`), then the file is
+  written (`◆ saved deploy (430 chars)`).
 
 ## System prompt
 

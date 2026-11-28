@@ -86,6 +86,16 @@ roles:
 # characters, or off (no tool, nothing in the prompt).
 # memory: 2000
 
+# Skills: short notes in ~/.config/aish/skills/<name>.md (edit with `aish skills <name>`).
+# `? @name text` pins one by hand (`@-name` unpins); `auto: on` lets the model see the catalog and load
+# skills itself; `pick: N` shows only the N best matches in full. `skills: off` turns it all off.
+# skills:
+#   auto: off     # on | off
+#   desc: 120     # catalog line limit, characters
+#   body: 2000    # body limit, characters
+#   pick: 0       # > 0: the catalog shows only the N best matches in full
+#   keep: 2       # questions a skill the model loaded itself stays (at least 1)
+
 # The system prompt: add your rules, or replace the base text (a text or a file).
 # The reply language, tool guides and memory are still added.
 # system: {append: "Answer briefly. My servers are in ~/.ssh/config."}

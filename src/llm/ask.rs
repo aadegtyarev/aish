@@ -8,6 +8,7 @@ use super::agent;
 use super::context;
 use super::mask::mask;
 use super::render::Renderer;
+use super::skills;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::task::Task;
@@ -126,12 +127,19 @@ pub fn spawn(
             "" => "Explain what went wrong or what the last output means, briefly.",
             q => q,
         };
+        let q = match skills::attach(&llm, q) {
+            Some((rest, rows)) => {
+                rows.iter().for_each(|r| agent::note_only(task, r));
+                rest?
+            }
+            None => q.to_owned(),
+        };
         let mut ctx = context::build(&tracker, p.blocks, target.window);
         let jobs = llm.jobs.lock().map(|j| j.describe()).unwrap_or_default();
         if !jobs.starts_with("no ") {
             ctx.push_str(&format!("background jobs:\n{jobs}\n"));
         }
-        run_turn(&llm, &tracker, &target, task, ctx, q.to_owned(), false)
+        run_turn(&llm, &tracker, &target, task, ctx, q, false)
     });
 }
 
@@ -149,6 +157,7 @@ fn run_turn(
     if !super::compact::before_turn(llm, t, task) {
         return None;
     }
+    skills::expire(llm);
     let history = llm.convo.lock().map(|c| c.clone()).unwrap_or_default();
     // a narrow phone screen wraps wide tables into noise
     let screen = if task.cols < 80 {
@@ -165,7 +174,12 @@ fn run_turn(
     } else {
         ""
     };
-    let msg = format!("Context:\n{screen}{ctx}\nQuestion: {q}{nudge}");
+    let sk = if t.tools && !overlay {
+        skills::context(llm, &q, ctx.lines().next().unwrap_or_default())
+    } else {
+        String::new()
+    };
+    let msg = format!("Context:\n{screen}{ctx}{sk}\nQuestion: {q}{nudge}");
     let mut turn = agent::start_turn(history, msg, q);
     turn.overlay = overlay;
     agent::drive(llm, tracker, t, turn, task)

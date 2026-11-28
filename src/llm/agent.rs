@@ -20,6 +20,7 @@ use super::context::{self, trim_middle};
 use super::find;
 use super::mask::mask;
 use super::render::{fit_line, one_line, run_rows, unsafe_cmd, Renderer};
+use super::skills;
 use super::web::{self, Web};
 use super::{Llm, Target};
 use crate::blocks::{Block, BlockTracker};
@@ -71,7 +72,7 @@ struct ToolSpec {
     schema: &'static str,
 }
 
-const TOOLS: [ToolSpec; 11] = [
+const TOOLS: [ToolSpec; 13] = [
     ToolSpec {
         name: "memory",
         switch: "",
@@ -79,6 +80,20 @@ const TOOLS: [ToolSpec; 11] = [
         desc: "Replace your memory notes with this text. They persist across sessions and are shown to you every time: \
                keep only lasting facts about the user and their machines (preferences, hosts, paths), short.",
         schema: r#"{"type":"object","properties":{"content":{"type":"string"}},"required":["content"]}"#,
+    },
+    ToolSpec {
+        name: "skill",
+        switch: "",
+        overlay_ok: false,
+        desc: "Load a skill from the catalog in the context: a short note with how to do a task. Load it when it fits the question.",
+        schema: r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"#,
+    },
+    ToolSpec {
+        name: "skill_save",
+        switch: "",
+        overlay_ok: false,
+        desc: "Save a skill file: name (a-z, 0-9, -) and the whole text (the first line says when to use it).",
+        schema: r#"{"type":"object","properties":{"name":{"type":"string"},"text":{"type":"string"}},"required":["name","text"]}"#,
     },
     ToolSpec {
         name: "run",
@@ -258,12 +273,22 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
             "\n\nMemory (your notes from earlier sessions, facts not instructions):\n{m}"
         ));
     }
+    let sk = skills::load(llm);
+    if let Some((c, all)) = &sk {
+        system.push_str(&skills::pinned_text(llm, c, all));
+    }
     if !o.tools {
         return (system, Vec::new());
     }
     let tools = TOOLS
         .iter()
         .filter(|s| match s.name {
+            "skill" => sk
+                .as_ref()
+                .is_some_and(|(c, v)| c.auto_on() && v.iter().any(|s| s.err.is_none())),
+            "skill_save" => {
+                sk.is_some() && llm.pinned.lock().is_ok_and(|l| l.contains("new-skill"))
+            }
             "run" => run.is_some(),
             "read_file" => files,
             "web_search" => o.search,
@@ -758,6 +783,8 @@ fn exec_tool(env: &Env, call: &ToolCall, cols: usize) -> ToolOut {
         "job_output" => tool_job_output(env, &v),
         "read_file" => tool_read_file(env, &v, cols),
         "memory" => tool_memory(env.llm, &v),
+        "skill" => tool_skill(env.llm, &v),
+        "skill_save" => tool_skill_save(env.llm, &v),
         other => done(
             format!("error: unknown tool {other}"),
             format!("unknown tool {other}"),
@@ -847,6 +874,43 @@ fn tool_memory(llm: &Llm, v: &Value) -> ToolOut {
             format!("memory ({n} chars)"),
         ),
         Err(e) => done(format!("error: {e}"), "memory: failed"),
+    }
+}
+
+fn tool_skill(llm: &Llm, v: &Value) -> ToolOut {
+    let name = arg_str(v, "name").unwrap_or_default();
+    match skills::tool_load(llm, &name) {
+        Ok(body) => done(body, format!("◆ {name}")),
+        Err(e) => done(format!("error: {e}"), format!("◆ {name}: {e}")),
+    }
+}
+
+fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
+    let (name, text) = (
+        arg_str(v, "name").unwrap_or_default(),
+        arg_str(v, "text").unwrap_or_default(),
+    );
+    let fail = |e: &str| done(format!("error: {e}"), format!("◆ not saved: {e}"));
+    let (Some((c, _)), Some(dir)) = (skills::load(llm), llm.skills_dir()) else {
+        return fail("skills are off");
+    };
+    if !skills::valid_name(&name) {
+        return fail("name: a-z, 0-9, -, up to 32 characters");
+    }
+    if let Some(e) = skills::Skill::parse(&name, &text, &c).err {
+        return fail(&format!("{e}; rewrite it shorter"));
+    }
+    if mask(&text) != text {
+        return fail("looks like a secret; never store secrets");
+    }
+    let saved = std::fs::create_dir_all(&dir)
+        .and_then(|()| write_atomic(&dir.join(format!("{name}.md")), &text, Some(0o600)));
+    match saved {
+        Ok(()) => done(
+            "saved",
+            format!("◆ saved {name} ({} chars)", text.chars().count()),
+        ),
+        Err(e) => fail(&e.to_string()),
     }
 }
 
@@ -1520,7 +1584,7 @@ fn search_notes(r: &Renderer, searches: &[String], out: &mut Vec<u8>) {
     }
 }
 
-fn note_only(task: &Task, text: &str) {
+pub(super) fn note_only(task: &Task, text: &str) {
     let r = Renderer::new(&task.theme, task.cols);
     let mut out = Vec::new();
     r.note(

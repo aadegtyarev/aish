@@ -228,6 +228,9 @@ pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), 
     let after = est_tokens(&new);
     let mut c = llm.convo.lock().map_err(|_| Error::Api("memory".into()))?;
     *c = new;
+    if let Ok(mut a) = llm.auto_skills.lock() {
+        a.1.clear(); // the loaded bodies are gone with the old turns
+    }
     llm.summary_raw.store(all_local, SeqCst);
     Ok((before, after))
 }

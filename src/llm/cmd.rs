@@ -11,7 +11,7 @@ use crate::config::{Coach, Config, RunMode, Setting};
 
 pub const SUBS: &[&str] = &[
     "status", "chat", "complete", "model", "models", "profile", "on", "off", "config", "memory",
-    "init", "help", "run", "coach", "tools", "find",
+    "init", "help", "run", "coach", "tools", "find", "skills",
 ];
 
 /// `aish` or `aish <subcommand, or a one-letter typo of one> ...`; anything
@@ -94,6 +94,8 @@ pub enum Cmd {
     Suggest(bool),
     Config,
     Memory,
+    /// `skills [name]`
+    Skills(Option<String>),
     Init,
     /// `run [ask|judge|off] [--save]`
     Run(Option<String>, bool),
@@ -115,6 +117,7 @@ pub fn parse(line: &str) -> Cmd {
         (Some("off"), ..) => Cmd::Suggest(false),
         (Some("config"), ..) => Cmd::Config,
         (Some("memory"), ..) => Cmd::Memory,
+        (Some("skills"), n, _) => Cmd::Skills(n.map(Into::into)),
         (Some("init"), ..) => Cmd::Init,
         (Some("models"), ..) => Cmd::Models,
         (Some("find"), ..) => Cmd::Find(w[2..].join(" ")),
@@ -206,6 +209,7 @@ const HELP: &[(&str, &str)] = &[
     ("on | off", "suggestions"),
     ("config", "open the config"),
     ("memory", "edit the model's memory"),
+    ("skills [name]", "list skills, edit one"),
     ("init", "set up launch"),
     ("help", "this help"),
 ];
@@ -576,7 +580,10 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
             v.extend(help_lines(width, llm.prefix()));
             v
         }
-        Cmd::Status | Cmd::Config | Cmd::Memory | Cmd::Init | Cmd::Find(_) => Vec::new(),
+        Cmd::Skills(None) => skills_lines(llm),
+        Cmd::Status | Cmd::Config | Cmd::Memory | Cmd::Skills(_) | Cmd::Init | Cmd::Find(_) => {
+            Vec::new()
+        }
     }
 }
 
@@ -588,6 +595,44 @@ pub fn config_command(llm: &Llm) -> String {
 /// Same for the model's memory file.
 pub fn memory_command(llm: &Llm) -> String {
     editor_command(llm.memory_path().as_ref())
+}
+
+/// The editor command for a skill; a missing one starts from a stub. `None`:
+/// no such name or no folder.
+pub fn skill_command(llm: &Llm, name: &str) -> Option<String> {
+    let path = llm.skills_dir()?.join(format!("{name}.md"));
+    if !super::skills::valid_name(name) {
+        return None;
+    }
+    crate::fsio::write_new(&path, super::skills::STUB).ok()?;
+    Some(editor_command(Some(&path)))
+}
+
+/// One row per skill: sizes (line+body); a broken limit gets a ✗ and its reason
+/// on a second row; then
+/// the catalog size.
+fn skills_lines(llm: &Llm) -> Vec<Ln> {
+    let Some((c, all)) = super::skills::load(llm) else {
+        return vec![Ln::dim("skills: off")];
+    };
+    if all.is_empty() {
+        return vec![Ln::dim("no skills · aish skills <name> makes one")];
+    }
+    let mut v = Vec::new();
+    for s in &all {
+        match &s.err {
+            Some(e) => v.extend([Ln(s.name.clone(), " ✗".into()), Ln::dim(format!("  {e}"))]),
+            None => v.push(Ln(
+                s.name.clone(),
+                format!(" {}+{}", chars(&s.line), chars(&s.body)),
+            )),
+        }
+    }
+    let ok: Vec<_> = all.iter().filter(|s| s.err.is_none()).collect();
+    let n = chars(&super::skills::catalog(&ok, "", 0));
+    let auto = if c.auto_on() { "auto" } else { "manual" };
+    v.push(Ln::dim(format!("catalog {n} chars · {auto}")));
+    v
 }
 
 fn editor_command(path: Option<&PathBuf>) -> String {
@@ -645,6 +690,14 @@ pub fn status_lines(llm: &Arc<Llm>) -> Vec<String> {
     }
     let on = llm.suggest_on.load(Ordering::Relaxed);
     v.push(format!("suggestions: {}", if on { "on" } else { "off" }));
+    let pins: Vec<String> = llm
+        .pinned
+        .lock()
+        .map(|p| p.iter().cloned().collect())
+        .unwrap_or_default();
+    if !pins.is_empty() {
+        v.push(format!("skills: ◆ {}", pins.join(", ")));
+    }
     v
 }
 
@@ -688,8 +741,33 @@ mod tests {
     }
 
     #[test]
+    fn skill_command_makes_a_stub_and_refuses_bad_names() {
+        let d = tempfile::TempDir::new().unwrap();
+        let llm = Llm {
+            path: Some(d.path().join("config.yaml")),
+            ..Arc::try_unwrap(Llm::new()).ok().unwrap()
+        };
+        let c = skill_command(&llm, "deploy").unwrap();
+        assert!(
+            c.starts_with("${EDITOR:-vi} ") && c.contains("skills/deploy.md"),
+            "{c}"
+        );
+        let f = d.path().join("skills/deploy.md");
+        std::fs::write(&f, "mine\n").unwrap();
+        skill_command(&llm, "deploy").unwrap();
+        assert_eq!(std::fs::read_to_string(f).unwrap(), "mine\n");
+        assert!(skill_command(&llm, "../x").is_none() && skill_command(&llm, "A").is_none());
+    }
+
+    #[test]
     fn parsing() {
         assert_eq!(parse("aish"), Cmd::Help);
+        assert_eq!(parse("aish skills"), Cmd::Skills(None));
+        assert_eq!(
+            parse("ai skills deploy"),
+            Cmd::Skills(Some("deploy".into()))
+        );
+        assert!(is_aish_line("aish skills") && is_aish_line("aish skils"));
         assert_eq!(parse("ai status"), Cmd::Status);
         assert_eq!(parse("ai modls"), Cmd::Unknown("modls".into()));
         assert_eq!(parse("ai тест"), Cmd::Unknown("тест".into()));
