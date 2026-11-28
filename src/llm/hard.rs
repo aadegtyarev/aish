@@ -58,10 +58,29 @@ fn base(name: &str) -> &str {
 
 fn is_assignment(t: &str) -> bool {
     t.split_once('=').is_some_and(|(k, _)| {
+        let k = k.strip_suffix('+').unwrap_or(k);
         !k.is_empty()
             && !k.starts_with(|c: char| c.is_ascii_digit())
             && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     })
+}
+
+/// Does the assignment `t` (`VAR=x`, `VAR+=x`) change how later code runs
+/// (PROMPT_COMMAND, PS1, BASH_ENV ...) or what history re-runs?
+fn risky_var(t: &str) -> bool {
+    let var = t.split(['=', '+']).next().unwrap_or("");
+    var.starts_with("PS")
+        || matches!(
+            var,
+            "PROMPT_COMMAND"
+                | "BASH_ENV"
+                | "ENV"
+                | "PATH"
+                | "IFS"
+                | "histchars"
+                | "HISTCONTROL"
+                | "HISTIGNORE"
+        )
 }
 
 /// Options of wrapper programs that take the next word as their value.
@@ -258,21 +277,8 @@ fn stage(words: &[W], depth: usize) -> Stage {
             }
             Some(f) if is_assignment(&f.text) => {
                 // (PROMPT_COMMAND, PS1, BASH_ENV ... run code later)
-                let var = f.text.split('=').next().unwrap_or("");
-                if var.starts_with("PS")
-                    || matches!(
-                        var,
-                        "PROMPT_COMMAND"
-                            | "BASH_ENV"
-                            | "ENV"
-                            | "PATH"
-                            | "IFS"
-                            | "histchars"
-                            | "HISTCONTROL"
-                            | "HISTIGNORE"
-                    )
-                {
-                    return hard(var);
+                if risky_var(&f.text) {
+                    return hard(&f.text);
                 }
                 w = &w[1..];
             }
@@ -307,6 +313,8 @@ fn stage(words: &[W], depth: usize) -> Stage {
                     skip_value = takes_value(prog, t);
                 } else if !(prog == "env" && is_assignment(t)) {
                     break;
+                } else if risky_var(t) {
+                    return hard(prog);
                 }
                 j += 1;
             }
@@ -744,6 +752,39 @@ mod tests {
             assert!(on_hard_list(c), "should be hard: {c:?}");
         }
         assert!(!on_hard_list("git log --oneline"));
+    }
+
+    #[test]
+    fn assignments_that_run_code_later_ask() {
+        let vars = [
+            "PS1",
+            "PS2",
+            "PS4",
+            "PROMPT_COMMAND",
+            "BASH_ENV",
+            "ENV",
+            "PATH",
+            "IFS",
+            "histchars",
+            "HISTCONTROL",
+            "HISTIGNORE",
+        ];
+        for v in vars {
+            for form in [
+                format!("{v}=x true"),
+                format!("true; {v}=x"),
+                format!("{v}+=x true"),
+                format!("export {v}=x"),
+                format!("declare -x {v}=x"),
+                format!("env {v}=x true"),
+                format!("env -i {v}=x true"),
+                format!("command env {v}=x true"),
+            ] {
+                assert!(on_hard_list(&form), "should be hard: {form:?}");
+            }
+        }
+        assert!(!on_hard_list("FOO=1 true"));
+        assert!(!on_hard_list("env FOO=1 true"));
     }
 
     #[test]
