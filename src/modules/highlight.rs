@@ -8,8 +8,8 @@ use aish_editor::plugins::SyntaxHighlight;
 use aish_editor::Plugin;
 
 use crate::blocks::BlockTracker;
-use crate::editor::resolve::{scan_path, Resolver};
 use crate::module::{Env, Module};
+use crate::resolve::{scan_path, Resolver};
 
 #[derive(Default)]
 pub struct HighlightModule {

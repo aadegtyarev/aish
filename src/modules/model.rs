@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 
 use crate::blocks::BlockTracker;
-use crate::editor::overlay::toggle_prefix;
 use crate::llm::cmd::{self, is_aish_line, is_short_line, Cmd};
+use crate::llm::prefix::toggle_prefix;
 use crate::llm::prefix::{self, is_model_line, Form};
 use crate::llm::render::{fit_line, Renderer};
 use crate::llm::suggest::{LsCache, ModelSuggest};

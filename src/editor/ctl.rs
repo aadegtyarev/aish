@@ -20,11 +20,11 @@ use aish_editor::plugins::SharedHistory;
 use aish_editor::{CursorReportFilter, Editor, Event, Keymap, MemHistory, Theme};
 
 use super::overlay::{self, AskKey, AskReq, Detector, Gate};
-use super::resolve::Resolver;
 use super::scan::Scan;
 use crate::blocks::{Block, BlockTracker};
 use crate::llm::Llm;
 use crate::module::{self, Env, Module};
+use crate::resolve::Resolver;
 use crate::task::{TaskMaker, TaskShared};
 
 /// Output silence after OSC 133;B before we take over the input line.

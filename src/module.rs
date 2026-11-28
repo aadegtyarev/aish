@@ -9,7 +9,7 @@ use aish_editor::plugins::SharedHistory;
 use aish_editor::Plugin;
 
 use crate::blocks::{Block, BlockTracker};
-use crate::editor::resolve::Resolver;
+use crate::resolve::Resolver;
 use crate::task::Task;
 
 /// Editor action bound to the ask key (see `keys.ask`): Ctrl-Q at the prompt

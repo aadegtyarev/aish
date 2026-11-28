@@ -13,6 +13,7 @@ mod module;
 mod modules;
 mod osc;
 mod pty;
+mod resolve;
 mod shell;
 mod task;
 mod term;
