@@ -9,9 +9,24 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-11-29
+
 ### Added
 
 - `skills.match: <provider/alias>`: an embedding model ranks the skill catalog (`pick`) by cosine similarity instead of word overlap; any failure falls back to words.
+
+### Changed
+
+- The model saves to memory on "keep in mind", "from now on" and stated preferences, not only on "remember".
+- The model may read `/proc/mounts` and `/proc/<pid>/mountinfo`.
+
+### Fixed
+
+- More commands from the model always ask you first: lines bash would history-expand (`!(`, `[!`,
+  `${!`, `$!` at a line start), `for`/`select` over variables like `PROMPT_COMMAND`, code stored in a
+  variable's value, `fc`, `history`, `complete`, `function`, and prefix variables such as `GIT_PAGER`,
+  `LD_PRELOAD`, `EDITOR`. Harmless lines like `echo "hi!"` and `${!v}` no longer ask.
+- `?N` without text no longer sends its default question to the language coach.
 
 ## [0.4.8] - 2026-11-29
 
@@ -315,7 +330,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/aadegtyarev/aish/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/aadegtyarev/aish/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/aadegtyarev/aish/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/aadegtyarev/aish/compare/v0.4.5...v0.4.6
