@@ -165,7 +165,7 @@ impl Llm {
             let n_ctx = match known {
                 Some(n) => n,
                 None => {
-                    let n = aish_llm::fetch_n_ctx(&t.ep.url, &t.ep.key);
+                    let n = aish_llm::fetch_n_ctx(&t.ep);
                     if let Ok(mut w) = self.windows.lock() {
                         w.insert(key, n);
                     }
@@ -176,7 +176,7 @@ impl Llm {
                 return n;
             }
         }
-        compact::default_window(t.local)
+        compact::default_window()
     }
 
     /// The window as far as it is known without asking the server.
@@ -189,7 +189,7 @@ impl Llm {
                     .ok()
                     .and_then(|w| w.get(&key).copied().flatten())
             })
-            .unwrap_or_else(|| compact::default_window(t.local))
+            .unwrap_or_else(compact::default_window)
     }
 
     /// The model that writes summaries: `compact.model`, else `chat`.

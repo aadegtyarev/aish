@@ -2083,7 +2083,7 @@ fn status_shows_the_context_window() {
 fn llama_props_gives_the_window() {
     let home = TempDir::new().unwrap();
     let m = Mock::start(|r, c| {
-        if r.path.ends_with("/props") {
+        if r.path.ends_with("/props?model=test") {
             mock::json(c, 200, r#"{"default_generation_settings":{"n_ctx":16384}}"#);
         } else {
             mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);

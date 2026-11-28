@@ -9,6 +9,12 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- A llama.cpp server in router mode reported no context window, so aish assumed
+  8192 and compacted the conversation far too early. aish now asks `/props` for
+  the model by name. An unknown window is now assumed to be 32768 everywhere.
+
 ## [0.4.6] - 2026-11-28
 
 ### Added

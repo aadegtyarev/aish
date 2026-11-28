@@ -110,8 +110,8 @@ compact:
 ```
 
 The window is the model's `context_window` from the config (at least 2048); unset and the
-provider is a local llama.cpp, `n_ctx` from `GET <base>/props` (asked once per
-model, ignored if absent); else 8192. `aish status` shows it (`ctx 32k`). The
+provider is a local llama.cpp, `n_ctx` from `GET <base>/props?model=<id>` (asked
+once per model, ignored if absent); else 32768. `aish status` shows it (`ctx 32k`). The
 summary request is masked like every other request: a non-local provider gets
 masked text. If compaction fails, the oldest turns are dropped instead, with one
 dim line (`◇ not compacted · dropped old turns`).

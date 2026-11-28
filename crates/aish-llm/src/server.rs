@@ -6,10 +6,8 @@ use serde_json::Value;
 
 use crate::{authorize, Endpoint};
 
-fn get_json(url: &str, key: &Option<String>, timeout: Duration) -> Option<Value> {
-    let r = authorize(ureq::get(url).timeout(timeout), key)
-        .call()
-        .ok()?;
+fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Option<Value> {
+    let r = authorize(req.timeout(timeout), key).call().ok()?;
     serde_json::from_str(&r.into_string().ok()?).ok()
 }
 
@@ -29,20 +27,18 @@ fn props_url(url: &str) -> String {
     format!("{u}/props")
 }
 
-/// Ask a llama.cpp server for its context size; any failure is `None`.
-pub fn fetch_n_ctx(url: &str, key: &Option<String>) -> Option<u64> {
-    parse_props(&get_json(
-        &props_url(url),
-        key,
-        Duration::from_millis(1500),
-    )?)
+/// Ask a llama.cpp server for the model's context size; any failure is `None`.
+/// `?model=` makes a router answer for that model (it says 0 without it).
+pub fn fetch_n_ctx(ep: &Endpoint) -> Option<u64> {
+    let req = ureq::get(&props_url(&ep.url)).query("model", &ep.model);
+    parse_props(&get_json(req, &ep.key, Duration::from_millis(1500))?)
 }
 
 /// llama.cpp router mode: is the target model `unloaded`/`loading`? None when
 /// the server does not say (the field is absent, or it cannot be asked).
 pub fn model_loading(ep: &Endpoint) -> Option<bool> {
     let url = format!("{}/models", ep.url.trim_end_matches('/'));
-    let v = get_json(&url, &ep.key, Duration::from_secs(2))?;
+    let v = get_json(ureq::get(&url), &ep.key, Duration::from_secs(2))?;
     let m = v["data"]
         .as_array()?
         .iter()
