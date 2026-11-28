@@ -475,28 +475,45 @@ pub fn on_hard_list(cmd: &str) -> bool {
 }
 
 /// Typed lines run with history expansion: `!sudo`, `!!`, `!-1`, `!?x` and a
-/// leading `^a^b` re-run old lines. Not in single quotes or after a backslash.
+/// leading `^a^b` re-run old lines. Bash skips `!` in single quotes, in
+/// `$'..'`, after a backslash, in a comment, in `${!v}`, `$!`, a `[!a]` glob and
+/// before a closing `"`; the check mirrors that (verified on bash 5.2 and 5.3).
 fn history_expands(cmd: &str) -> bool {
-    let (mut sq, mut dq, mut esc) = (false, false, false);
-    let mut cs = cmd.chars().peekable();
     if cmd.lines().any(|l| l.starts_with('^')) {
         return true;
     }
+    let (mut sq, mut dq, mut esc, mut ansi) = (false, false, false, false);
+    let (mut p1, mut p2) = (' ', ' ');
+    let mut cs = cmd.chars().peekable();
     while let Some(c) = cs.next() {
+        let skipped = p1 == '\\'
+            || (p1 == '[' && p2.is_whitespace())
+            || (p1 == '$' && p2 != '$')
+            || (p1 == '{' && p2 == '$');
         match c {
             _ if esc => esc = false,
-            '\\' if !sq => esc = true,
-            '\'' if !dq => sq = !sq,
+            '\\' if !sq || ansi => esc = true,
+            '\'' if !dq => {
+                ansi = !sq && p1 == '$';
+                sq = !sq;
+            }
             '"' if !sq => dq = !dq,
+            '#' if !sq && !dq && (p1.is_whitespace() || ";|(<>".contains(p1)) => {
+                cs.by_ref().find(|&n| n == '\n');
+                p1 = '\n';
+                continue;
+            }
             '!' if !sq
+                && !skipped
                 && cs
                     .peek()
-                    .is_some_and(|n| !n.is_whitespace() && !"=(".contains(*n)) =>
+                    .is_some_and(|&n| !n.is_whitespace() && n != '=' && !(dq && n == '"')) =>
             {
                 return true
             }
             _ => {}
         }
+        (p1, p2) = (c, p1);
     }
     false
 }
@@ -785,6 +802,166 @@ mod tests {
         }
         assert!(!on_hard_list("FOO=1 true"));
         assert!(!on_hard_list("env FOO=1 true"));
+    }
+
+    /// Lines checked against real bash (5.2 and 5.3, `bash -i`, `-H` vs `+H`):
+    /// does history expansion change the line? 5.2 also expands `!(`, `!;`,
+    /// `!)`, `!|`, `!<`, `!>`, so `expands` is "expands in either". Heredoc
+    /// bodies and `$'\''!x` stay literal in bash too, but are not worth the
+    /// code: `accepted`.
+    #[test]
+    fn history_expansion_matches_bash() {
+        let expands = [
+            "echo a&#!x",
+            "echo a{#!x",
+            "echo #\n!x",
+            "echo \"a #!x\"",
+            "echo a\n# !x\n!x",
+            "echo $'\\n'!x",
+            "echo [ !x",
+            "echo a[!x",
+            "!x",
+            "!!",
+            "echo \"!x\"",
+            "echo \"hi !x\"",
+            "echo !(a)",
+            "echo !\"x\"",
+            "echo !\"",
+            "echo $(echo !x)",
+            "echo `echo !x`",
+            "echo \"$(echo !x)\"",
+            "echo a#!x",
+            "echo !-1",
+            "echo !?x",
+            "echo !#",
+            "echo !$",
+            "echo !*",
+            "echo !^",
+            "echo !:0",
+            "echo a!b",
+            "echo a;!x",
+            "true && !x",
+            "echo '\\'!x",
+            "echo \"\\\"!x\"",
+            "echo 'a'!x",
+            "echo \"a\"!x",
+            "echo $'a'!x",
+            "echo $\"!x\"",
+            "echo \"'\"!x",
+            "echo '\"'!x",
+            "echo \"a'b\" !x",
+            "echo a'b'!x",
+            "echo ${x:-!y}",
+            "echo ${x:-\"!y\"}",
+            "echo $((!1))",
+            "echo {a,!x}",
+            "echo a>!x",
+            "echo !{x}",
+            "echo !;",
+            "echo !)",
+            "echo !&",
+            "echo !|x",
+            "echo !<x",
+            "echo !>x",
+            "^a^b",
+            "echo x\n^a^b",
+            "echo \"a\n!x\"",
+            "echo a \\\n!x",
+            "echo a #\n!x",
+            "echo a # !x\n!x",
+            "echo !x # c",
+            "echo '#' !x",
+            "echo \"#\" !x",
+            "echo $'\\\\'!x",
+            "echo !!x",
+            "echo !x!",
+            "echo \"!\" !x",
+            "echo \"!(\"",
+            "echo '!' \"!x\"",
+            "echo !$'x'",
+            "echo !'x'",
+            "echo ${#!}",
+            "echo $$!x",
+            "echo !~",
+            "echo !%",
+            "echo !@",
+            "echo !-",
+            "echo !-x",
+            "echo !:",
+            "echo !?",
+            "echo !?x?",
+            "echo !x:p",
+            "echo !0",
+            "echo !9",
+            "echo !{",
+            "echo !}",
+            "echo !\\x",
+            "echo !'",
+            "echo !a'b",
+            "echo !a\"b",
+            "echo !,",
+            "echo !.",
+            "echo !/x",
+            "echo !+",
+            "echo !1x",
+            "echo !-0",
+            "echo ! !x",
+        ];
+        let literal = [
+            "echo a;# !x",
+            "echo a;#!x",
+            "echo a|#!x",
+            "echo a>#!x",
+            "echo \\\\\\!x",
+            "echo x${!",
+            "echo hi!",
+            "echo \"hi!\"",
+            "echo '!x'",
+            "echo $'!x'",
+            "echo $'a\\'!x'",
+            "v=1; echo ${!v}",
+            "echo ${!v}",
+            "echo ${!",
+            "echo !=",
+            "echo \\!x",
+            "echo \\\\!x",
+            "echo # !x",
+            "echo a #!x",
+            "[[ ! -f x ]]",
+            "if ! true; then :; fi",
+            "! true",
+            "echo !",
+            "echo a !",
+            "echo \"a\\!x\"",
+            "echo $((1!=2))",
+            "echo [!a]",
+            "ls [!a]*",
+            "echo ! x",
+            "echo ^a^b",
+            " ^a^b",
+            "echo 'a\n!x'",
+            "echo #!x",
+            "echo a\\\\!x",
+            "echo $'\\'' '!x'",
+            "echo \"!\"",
+            "echo \"a!\"",
+            "echo \"!=\"",
+            "echo ${!x*}",
+            "echo ${!x[@]}",
+            "echo $!",
+            "echo $!x",
+            "echo \"$!x\"",
+        ];
+        let accepted = [
+            "cat <<EOF\n!x\nEOF",
+            "cat <<'EOF'\n!x\nEOF",
+            "echo $'\\''!x",
+        ];
+        let missed: Vec<_> = expands.iter().filter(|c| !history_expands(c)).collect();
+        assert!(missed.is_empty(), "bash expands, we miss: {missed:?}");
+        let asked: Vec<_> = literal.iter().filter(|c| history_expands(c)).collect();
+        assert!(asked.is_empty(), "bash keeps it, we ask: {asked:?}");
+        assert!(accepted.iter().all(|c| history_expands(c)));
     }
 
     #[test]
