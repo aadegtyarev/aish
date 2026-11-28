@@ -256,7 +256,7 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
     } else if o.tools {
         system.push_str(&agent_guide(run, files));
         if limit.is_some() {
-            system.push_str(" To remember something for later sessions, rewrite your notes with memory; never just say you will remember.");
+            system.push_str(" When the user says remember, keep in mind or from now on, or states a preference about your answers or a fact about their machines, save it with memory in that turn; never just say you will remember.");
         }
     } else {
         system.push_str("\n\n");
@@ -2040,7 +2040,7 @@ mod tests {
             sys.find("NAS: 10.0.0.5").unwrap(),
         );
         assert!(
-            sys.contains("rewrite your notes with memory") && e < m && sys.ends_with("10.0.0.5")
+            sys.contains("save it with memory in that turn") && e < m && sys.ends_with("10.0.0.5")
         );
         std::fs::write(&cfg, "memory: off\nsystem: {replace: BASE}\n").unwrap();
         let llm = Llm {

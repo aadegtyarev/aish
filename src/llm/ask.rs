@@ -178,10 +178,19 @@ fn run_turn(
     } else {
         String::new()
     };
-    let nudge = match (t.tools && !overlay, sk.is_empty()) {
-        (true, true) => "\n(For a question, get the facts with your tools, then answer; otherwise just reply.)",
-        (true, false) => "\n(If a skill fits, load it first. For a question, get the facts with your tools, then answer; otherwise just reply.)",
-        _ => "",
+    let nudge = if t.tools && !overlay {
+        let skill = if sk.is_empty() {
+            ""
+        } else {
+            "If a skill fits, load it first. "
+        };
+        let mem = match llm.config().and_then(|c| c.memory_limit()) {
+            Some(_) => " for something to remember, save it with memory;",
+            None => "",
+        };
+        format!("\n({skill}For a question, get the facts with your tools, then answer;{mem} otherwise just reply.)")
+    } else {
+        String::new()
     };
     let msg = format!("Context:\n{screen}{ctx}{sk}\nQuestion: {q}{nudge}");
     let mut turn = agent::start_turn(history, msg, q);
