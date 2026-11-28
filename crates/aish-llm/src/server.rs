@@ -1,4 +1,5 @@
-//! Questions to the model server itself (llama.cpp): context size and load state.
+//! Questions to the model server itself: context size and load state
+//! (llama.cpp), and the OpenAI-format embeddings call.
 
 use std::time::Duration;
 

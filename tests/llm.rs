@@ -2932,7 +2932,7 @@ fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
 
 /// `skills.match` with a mock `/embeddings` (`status`): the vector of the
 /// question and of the `backup` row is [1,0], every other text is [0,1].
-fn embed_catalog(status: u16) -> (Mock, String) {
+fn embed_setup(status: u16) -> (Mock, Session, TempDir) {
     let home = TempDir::new().unwrap();
     let m = Mock::start(move |r, c| {
         if r.path.ends_with("/models") {
@@ -2976,9 +2976,69 @@ fn embed_catalog(status: u16) -> (Mock, String) {
     let mut p = spawn(base(&home));
     p.expect("E> ").unwrap();
     settle();
+    (m, p, home)
+}
+
+fn embed_catalog(status: u16) -> (Mock, String) {
+    let (m, mut p, _home) = embed_setup(status);
     ask(&mut p, "? deploy the site");
     let b = chat_bodies(&m).remove(0);
     (m, b)
+}
+
+#[test]
+fn skills_match_embeds_the_rows_once_per_session() {
+    let (m, mut p, _home) = embed_setup(200);
+    ask(&mut p, "? deploy the site");
+    ask(&mut p, "? deploy the site");
+    let n: Vec<usize> = m
+        .requests()
+        .iter()
+        .filter(|r| r.path.ends_with("/embeddings"))
+        .map(|r| {
+            serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["input"]
+                .as_array()
+                .unwrap()
+                .len()
+        })
+        .collect();
+    assert_eq!(n, [4, 1]);
+}
+
+#[test]
+fn skills_match_skips_a_dead_endpoint_for_a_while() {
+    let (m, mut p, _home) = embed_setup(500);
+    ask(&mut p, "? deploy the site");
+    ask(&mut p, "? deploy the site");
+    let n = m
+        .requests()
+        .iter()
+        .filter(|r| r.path.ends_with("/embeddings"))
+        .count();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn the_nudge_offers_memory_only_while_memory_is_on() {
+    let clause = "for something to remember, save it with memory;";
+    for (cfg, on) in [("", true), ("memory: off\n", false)] {
+        let (_h, m, mut p) = skills_setup(cfg, &[]);
+        ask(&mut p, "? hello");
+        let b = &chat_bodies(&m)[0];
+        assert_eq!(b.contains(clause), on, "{cfg}: {b}");
+    }
+}
+
+#[test]
+fn a_skill_edited_between_questions_is_what_the_next_one_uses() {
+    let (h, m, mut p) = skills_setup("skills: {auto: on}\n", &[("deploy", DEPLOY)]);
+    ask(&mut p, "? one");
+    let f = h.path().join(".config/aish/skills/deploy.md");
+    std::fs::write(f, "when: ship it elsewhere\nx\n").unwrap();
+    ask(&mut p, "? two");
+    let b = chat_bodies(&m);
+    assert!(b[0].contains("deploy this site") && !b[0].contains("ship it elsewhere"));
+    assert!(b[1].contains("ship it elsewhere") && !b[1].contains("deploy this site"));
 }
 
 #[test]

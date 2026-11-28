@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::mask::mask;
 use super::Llm;
@@ -160,7 +161,11 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>> {
     let cfg = llm.config()?;
     let t = llm.make_target(&cfg.resolve_ref(model, &Setting::Unset).ok()?);
-    let key = |s: &str| (format!("{} {}", t.ep.url, t.ep.model), s.to_owned());
+    if llm.is_down("embed", &t.label, Instant::now()) {
+        return None;
+    }
+    let model = format!("{} {}", t.ep.url, t.ep.model);
+    let key = |s: &str| (model.clone(), s.to_owned());
     let rows: Vec<String> = ok
         .iter()
         .map(|s| format!("{}: {}", s.name, s.line))
@@ -177,13 +182,20 @@ fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>
     });
     let Some(mut got) = aish_llm::embed(&t.ep, &ask) else {
         tracing::debug!("skills.match: no embeddings, using word overlap");
+        llm.mark_failed("embed", &t.label);
         return None;
     };
     let qv = got.pop()?;
     for (r, v) in ask.into_iter().zip(got) {
         cache.insert(key(&r), v);
     }
-    Some(rows.iter().map(|r| cosine(&qv, &cache[&key(r)])).collect())
+    let sane = rows.iter().all(|r| cache[&key(r)].len() == qv.len());
+    let score: Vec<f32> = rows.iter().map(|r| cosine(&qv, &cache[&key(r)])).collect();
+    if !sane || !score.iter().all(|x| x.is_finite()) {
+        cache.retain(|(m, _), _| *m != model);
+        return None;
+    }
+    Some(score)
 }
 
 /// The catalog for the dynamic context (`auto: on` and a valid skill only).
