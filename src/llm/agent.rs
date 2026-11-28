@@ -1101,7 +1101,7 @@ pub fn drive(
         offer,
         fix: Fix::start(
             llm,
-            if turn.overlay || turn.msgs.len() > 1 {
+            if turn.overlay || turn.msgs.len() > 1 || turn.q == super::ask::DEFAULT_Q {
                 ""
             } else {
                 &turn.q

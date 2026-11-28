@@ -125,7 +125,7 @@ pub fn spawn(
     run_task(task, move |task| {
         skills::refresh(&llm);
         let q = match p.question.as_str() {
-            "" => "Explain what went wrong or what the last output means, briefly.",
+            "" => DEFAULT_Q,
             q => q,
         };
         let q = match skills::attach(&llm, q, target.tools) {
@@ -143,6 +143,9 @@ pub fn spawn(
         run_turn(&llm, &tracker, &target, task, ctx, q, false)
     });
 }
+
+/// What an empty `?n` asks; the user typed nothing, so the coach skips it.
+pub const DEFAULT_Q: &str = "Explain what went wrong or what the last output means, briefly.";
 
 /// One question: compact if needed, start the turn with `ctx`, drive it.
 fn run_turn(

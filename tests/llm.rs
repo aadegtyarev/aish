@@ -2742,6 +2742,27 @@ fn coach_correction_comes_after_a_slow_answer_and_is_not_shown_when_pointless() 
 }
 
 #[test]
+fn coach_does_not_see_the_default_question_of_an_empty_n_blocks() {
+    let home = TempDir::new().unwrap();
+    let m = coach_mock();
+    write_config(
+        home.path(),
+        &format!("{}coach: fix\n", mock_config(&m.url())),
+    );
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send_line("?2").unwrap();
+    p.expect("Sure thing.").unwrap();
+    p.expect("E> ").unwrap();
+    let rs = m.requests();
+    assert!(rs
+        .iter()
+        .any(|r| r.body.contains("Explain what went wrong")));
+    assert!(!rs.iter().any(|r| r.body.contains("Correct the spelling")));
+}
+
+#[test]
 fn coach_fix_and_off_give_no_ghost_and_save_works() {
     let home = TempDir::new().unwrap();
     let m = coach_mock();
