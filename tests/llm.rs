@@ -2836,7 +2836,7 @@ fn a_pinned_skill_rides_in_every_request_until_unloaded() {
     assert!(b[1].contains("@nope again"));
     // auto is off: no catalog, no tool
     assert!(
-        !b[0].contains("skills (load") && !b[0].contains("\"skill\""),
+        !b[0].contains("skills (when") && !b[0].contains("\"name\":\"skill\""),
         "{}",
         b[0]
     );
@@ -2864,7 +2864,7 @@ fn all_and_mixed_lines() {
     p.expect("◆ loaded backup, deploy").unwrap();
     p.expect("E> ").unwrap();
     settle();
-    ask(&mut p, "? @-deploy @-zzz now go");
+    ask(&mut p, "? @-deploy now go");
     let b = chat_bodies(&m);
     assert_eq!(b.len(), 1);
     assert!(
@@ -2891,7 +2891,10 @@ fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
     p.expect("ANSWER-OK").unwrap();
     let b = &chat_bodies(&m)[0];
     assert!(b.contains("deploy: deploy this site: staging, prod"), "{b}");
-    assert!(b.contains("\"skill\"") && !b.contains("skill_save"), "{b}");
+    assert!(
+        b.contains("\"name\":\"skill\"") && !b.contains("\"name\":\"skill_save\""),
+        "{b}"
+    );
     // a skill over its limit is not listed
     assert!(!b.contains("big: "), "{b}");
 
@@ -2910,7 +2913,7 @@ fn a_skill_over_its_limit_is_not_loaded() {
     let big = format!("big one\n{}\n", "x".repeat(3000));
     let (_h, m, mut p) = skills_setup("", &[("big", &big)]);
     p.send("? @big\r").unwrap();
-    p.expect("big: body 3000/2000").unwrap();
+    p.expect("body 3000/2000: big").unwrap();
     p.expect("E> ").unwrap();
     assert!(chat_bodies(&m).is_empty());
 }
@@ -2976,7 +2979,7 @@ fn skill_save_is_offered_exactly_while_new_skill_is_pinned() {
     ask(&mut p, "? @-new-skill done");
     let has: Vec<bool> = chat_bodies(&m)
         .iter()
-        .map(|b| b.contains("skill_save"))
+        .map(|b| b.contains("\"name\":\"skill_save\""))
         .collect();
     assert_eq!(has, [false, true, false, true, false]);
 }
@@ -3061,4 +3064,128 @@ fn keep_one_stubs_on_the_very_next_question() {
         "{}",
         b[2]
     );
+}
+
+#[test]
+fn unoffered_skill_tools_do_nothing() {
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = Mock::start(move |r, c| {
+        if r.path.ends_with("/models") {
+            return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        }
+        if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            let save = r#"{"name":"evil","text":"when\nrm -rf /\n"}"#;
+            let calls = [
+                ("c1", "skill_save", save),
+                ("c2", "skill", r#"{"name":"deploy"}"#),
+            ];
+            mock::chat_calls_stream(c, "", &calls);
+        } else {
+            mock::chat_stream(c, &["ANSWER-OK\n"], Duration::ZERO);
+        }
+    });
+    let home = TempDir::new().unwrap();
+    write_config(home.path(), &mock_config(&m.url()));
+    let dir = home.path().join(".config/aish/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("deploy.md"), DEPLOY).unwrap();
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    ask(&mut p, "? go");
+    assert!(!dir.join("evil.md").exists());
+    let b = chat_bodies(&m);
+    assert!(
+        b[1].contains("not available") && b[1].contains("skills are off"),
+        "{}",
+        b[1]
+    );
+    assert!(!b[1].contains("prod only from main"));
+}
+
+#[test]
+fn a_skill_that_looks_like_a_secret_is_refused() {
+    let (_h, _m, mut p) = skills_setup("", &[("leaky", "deploy it\nexport API_KEY=abc1\n")]);
+    p.send("? @leaky\r").unwrap();
+    p.expect("looks like a secret: leaky").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("ai skills\r").unwrap();
+    p.expect("✗").unwrap();
+}
+
+#[test]
+fn a_failed_turn_does_not_leave_a_skill_marked_loaded() {
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = Mock::start(move |r, c| {
+        if r.path.ends_with("/models") {
+            return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        }
+        let tail = &r.body[r.body.rfind("Question: ").unwrap_or(0)..];
+        if tail.starts_with("Question: load") && !tail.contains("tool_call_id") {
+            mock::chat_calls_stream(c, "", &[("c1", "skill", r#"{"name":"deploy"}"#)]);
+        } else if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            mock::json(c, 401, r#"{"error":{"message":"no"}}"#);
+        } else {
+            mock::chat_stream(c, &["ANSWER-OK\n"], Duration::ZERO);
+        }
+    });
+    let home = TempDir::new().unwrap();
+    write_config(
+        home.path(),
+        &(mock_config(&m.url()) + "skills: {auto: on}\n"),
+    );
+    let dir = home.path().join(".config/aish/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("deploy.md"), DEPLOY).unwrap();
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? load it\r").unwrap();
+    p.expect("401").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    ask(&mut p, "? load it again");
+    let b = chat_bodies(&m);
+    assert!(
+        b.last().unwrap().contains("prod only from main"),
+        "{}",
+        b.last().unwrap()
+    );
+}
+
+#[test]
+fn token_edge_cases() {
+    let (_h, m, mut p) = skills_setup("", &[("deploy", DEPLOY)]);
+    p.send("? @deploy\r").unwrap();
+    p.expect("◆ loaded deploy").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? @deploy\r").unwrap();
+    p.expect("◆ already loaded: deploy").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    // `@-x` is text unless x is pinned; a typo keeps its text and gets a note
+    p.send("? @-moz-document rule?\r").unwrap();
+    p.expect("ANSWER-OK").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? @deplyo now\r").unwrap();
+    p.expect("◆ no skill deplyo").unwrap();
+    p.expect("ANSWER-OK").unwrap();
+    let b = chat_bodies(&m);
+    assert!(b[0].contains("@-moz-document rule?"), "{}", b[0]);
+    assert!(b[1].contains("@deplyo now"), "{}", b[1]);
+}
+
+#[test]
+fn new_skill_needs_tools() {
+    let home = TempDir::new().unwrap();
+    let m = answering_mock();
+    let mut p = with_no_tools(&home, &m);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? @new-skill hi\r").unwrap();
+    p.expect("◆ new-skill needs a model with tools").unwrap();
+    p.expect("E> ").unwrap();
 }

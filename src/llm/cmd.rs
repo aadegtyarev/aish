@@ -580,7 +580,7 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
             v.extend(help_lines(width, llm.prefix()));
             v
         }
-        Cmd::Skills(None) => skills_lines(llm),
+        Cmd::Skills(None) => skills_lines(llm, width),
         Cmd::Status | Cmd::Config | Cmd::Memory | Cmd::Skills(_) | Cmd::Init | Cmd::Find(_) => {
             Vec::new()
         }
@@ -597,36 +597,51 @@ pub fn memory_command(llm: &Llm) -> String {
     editor_command(llm.memory_path().as_ref())
 }
 
-/// The editor command for a skill; a missing one starts from a stub. `None`:
-/// no such name or no folder.
-pub fn skill_command(llm: &Llm, name: &str) -> Option<String> {
-    let path = llm.skills_dir()?.join(format!("{name}.md"));
-    if !super::skills::valid_name(name) {
-        return None;
+/// The editor command for a skill; a missing one starts from a stub.
+pub fn skill_command(llm: &Llm, name: &str) -> Result<String, String> {
+    use super::skills::{reserved, valid_name, STUB};
+    let dir = llm.skills_dir().ok_or("no HOME")?;
+    if !valid_name(name) {
+        return Err("name: a-z, 0-9, -, up to 32 characters".into());
     }
-    crate::fsio::write_new(&path, super::skills::STUB).ok()?;
-    Some(editor_command(Some(&path)))
+    if reserved(name) {
+        return Err(format!("{name} is a reserved name"));
+    }
+    let path = dir.join(format!("{name}.md"));
+    crate::fsio::write_new(&path, STUB).map_err(|e| e.to_string())?;
+    Ok(editor_command(Some(&path)))
 }
 
 /// One row per skill: sizes (line+body); a broken limit gets a ✗ and its reason
-/// on a second row; then
-/// the catalog size.
-fn skills_lines(llm: &Llm) -> Vec<Ln> {
+/// on a second row; then the catalog size. Names are cut to leave the sizes.
+fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
     let Some((c, all)) = super::skills::load(llm) else {
         return vec![Ln::dim("skills: off")];
     };
     if all.is_empty() {
         return vec![Ln::dim("no skills · aish skills <name> makes one")];
     }
+    let pins = llm.pinned.lock().map(|p| p.clone()).unwrap_or_default();
+    let head = |n: &str, dim: &str| {
+        let mark = if pins.contains(n) { "◆ " } else { "" };
+        let room = w.saturating_sub(chars(dim) + chars(mark));
+        format!("{mark}{}", super::render::fit_line(n, room + 1))
+    };
     let mut v = Vec::new();
     for s in &all {
         match &s.err {
-            Some(e) => v.extend([Ln(s.name.clone(), " ✗".into()), Ln::dim(format!("  {e}"))]),
-            None => v.push(Ln(
-                s.name.clone(),
-                format!(" {}+{}", chars(&s.line), chars(&s.body)),
-            )),
+            Some(e) => v.extend([
+                Ln(head(&s.name, " ✗"), " ✗".into()),
+                Ln::dim(format!("  {e}")),
+            ]),
+            None => {
+                let d = format!(" {}+{}", chars(&s.line), chars(&s.body));
+                v.push(Ln(head(&s.name, &d), d));
+            }
         }
+    }
+    if pins.contains("new-skill") {
+        v.push(Ln("◆ new-skill".into(), " built in".into()));
     }
     let ok: Vec<_> = all.iter().filter(|s| s.err.is_none()).collect();
     let n = chars(&super::skills::catalog(&ok, "", 0));
@@ -756,7 +771,9 @@ mod tests {
         std::fs::write(&f, "mine\n").unwrap();
         skill_command(&llm, "deploy").unwrap();
         assert_eq!(std::fs::read_to_string(f).unwrap(), "mine\n");
-        assert!(skill_command(&llm, "../x").is_none() && skill_command(&llm, "A").is_none());
+        for bad in ["../x", "A", "all", "new-skill"] {
+            assert!(skill_command(&llm, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

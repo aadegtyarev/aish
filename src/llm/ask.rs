@@ -127,7 +127,7 @@ pub fn spawn(
             "" => "Explain what went wrong or what the last output means, briefly.",
             q => q,
         };
-        let q = match skills::attach(&llm, q) {
+        let q = match skills::attach(&llm, q, target.tools) {
             Some((rest, rows)) => {
                 rows.iter().for_each(|r| agent::note_only(task, r));
                 rest?
@@ -154,10 +154,10 @@ fn run_turn(
     overlay: bool,
 ) -> Option<String> {
     let _turn = llm.turn.lock().unwrap_or_else(|e| e.into_inner());
+    skills::expire(llm);
     if !super::compact::before_turn(llm, t, task) {
         return None;
     }
-    skills::expire(llm);
     let history = llm.convo.lock().map(|c| c.clone()).unwrap_or_default();
     // a narrow phone screen wraps wide tables into noise
     let screen = if task.cols < 80 {
@@ -169,15 +169,15 @@ fn run_turn(
         String::new()
     };
     // right next to the question small models follow it far more often
-    let nudge = if t.tools && !overlay {
-        "\n(For a question, get the facts with your tools, then answer; otherwise just reply.)"
-    } else {
-        ""
-    };
     let sk = if t.tools && !overlay {
         skills::context(llm, &q, ctx.lines().next().unwrap_or_default())
     } else {
         String::new()
+    };
+    let nudge = match (t.tools && !overlay, sk.is_empty()) {
+        (true, true) => "\n(For a question, get the facts with your tools, then answer; otherwise just reply.)",
+        (true, false) => "\n(If a skill fits, load it first. For a question, get the facts with your tools, then answer; otherwise just reply.)",
+        _ => "",
     };
     let msg = format!("Context:\n{screen}{ctx}{sk}\nQuestion: {q}{nudge}");
     let mut turn = agent::start_turn(history, msg, q);

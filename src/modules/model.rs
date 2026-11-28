@@ -242,12 +242,9 @@ fn aish_command(
         Cmd::Skills(Some(n)) => {
             let Some(t) = task.take() else { return false };
             match cmd::skill_command(llm, &n) {
-                Some(c) => t.finish(Some(c)),
-                None => {
-                    write_rows(
-                        &t,
-                        &[cmd::Ln::dim("name: a-z, 0-9, -, up to 32 characters")],
-                    );
+                Ok(c) => t.finish(Some(c)),
+                Err(e) => {
+                    write_rows(&t, &[cmd::Ln::dim(e)]);
                     t.finish(None)
                 }
             }

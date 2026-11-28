@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use super::mask::mask;
 use super::Llm;
 use crate::config::SkillsCfg;
 
@@ -26,6 +27,10 @@ pub struct Skill {
     pub err: Option<String>,
 }
 
+pub fn reserved(n: &str) -> bool {
+    matches!(n, "all" | "new-skill")
+}
+
 pub fn valid_name(n: &str) -> bool {
     (1..=32).contains(&n.len())
         && n.bytes()
@@ -38,7 +43,7 @@ impl Skill {
         let (line, body) = t.split_once('\n').unwrap_or((t, ""));
         let (line, body) = (line.trim().to_owned(), body.trim().to_owned());
         let (d, b) = (line.chars().count(), body.chars().count());
-        let err = if matches!(name, "all" | "new-skill") {
+        let err = if reserved(name) {
             Some("reserved name".into())
         } else if d == 0 {
             Some("empty".into())
@@ -46,6 +51,8 @@ impl Skill {
             Some(format!("line {d}/{}", c.desc))
         } else if b > c.body {
             Some(format!("body {b}/{}", c.body))
+        } else if mask(text) != text {
+            Some("looks like a secret".into())
         } else {
             None
         };
@@ -58,9 +65,16 @@ impl Skill {
     }
 }
 
-/// Every skill in the folder by name; `None` when `skills: off`.
+/// Every `.md` file in the folder by name (a bad name or an unreadable file
+/// is listed with its error); `None` when `skills: off`.
 pub fn load(llm: &Llm) -> Option<(SkillsCfg, Vec<Skill>)> {
     let cfg = llm.config()?.skills()?;
+    let bad = |n: &str, e: &str| Skill {
+        name: n.into(),
+        line: String::new(),
+        body: String::new(),
+        err: Some(e.into()),
+    };
     let mut v: Vec<Skill> = std::fs::read_dir(llm.skills_dir()?)
         .into_iter()
         .flatten()
@@ -68,8 +82,11 @@ pub fn load(llm: &Llm) -> Option<(SkillsCfg, Vec<Skill>)> {
         .filter_map(|e| {
             let p = e.path();
             let name = p.file_name()?.to_str()?.strip_suffix(".md")?.to_owned();
-            let text = std::fs::read_to_string(&p).ok()?;
-            valid_name(&name).then(|| Skill::parse(&name, &text, &cfg))
+            Some(match std::fs::read_to_string(&p) {
+                _ if !valid_name(&name) => bad(&name, "bad name"),
+                Ok(t) => Skill::parse(&name, &t, &cfg),
+                Err(_) => bad(&name, "unreadable"),
+            })
         })
         .collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
@@ -115,7 +132,7 @@ pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
     match ok.is_empty() {
         true => String::new(),
         false => format!(
-            "skills (load one with the skill tool when it fits):\n{}\n",
+            "skills (when the task matches one, call skill first: it holds the steps to follow):\n{}\n",
             catalog(&ok, &format!("{q} {cwd}"), c.pick)
         ),
     }
@@ -145,11 +162,14 @@ pub fn pinned_text(llm: &Llm, c: &SkillsCfg, all: &[Skill]) -> String {
     }
 }
 
-/// Leading `@name`, `@-name`, `@all`, `@-all` tokens of a question pin or
-/// unpin skills (an unknown `@word` ends them and stays text). Returns what is
-/// left of the question (`None`: nothing to send) and the dim rows to print;
-/// `None` when the line has no such token.
-pub fn attach(llm: &Llm, q: &str) -> Option<(Option<String>, Vec<String>)> {
+/// Leading `@name`, `@-name` (pinned) and `@all`, `@-all` tokens of a question
+/// pin or unpin skills. Returns what is left of the question (`None`: nothing
+/// to send) and the dim rows to print; `None` when there is nothing to do. An
+/// unknown leading `@name` stays in the question with a note.
+pub fn attach(llm: &Llm, q: &str, tools: bool) -> Option<(Option<String>, Vec<String>)> {
+    if !q.trim_start().starts_with('@') {
+        return None;
+    }
     let (_, all) = load(llm)?;
     let mut pins = llm.pinned.lock().ok()?;
     let (mut rest, mut on, mut off, mut notes, mut seen) = (q, vec![], vec![], vec![], false);
@@ -157,17 +177,18 @@ pub fn attach(llm: &Llm, q: &str) -> Option<(Option<String>, Vec<String>)> {
         let t = rest.trim_start();
         let (w, r) = t.split_once(char::is_whitespace).unwrap_or((t, ""));
         let Some(n) = w.strip_prefix('@') else { break };
-        if let Some(x) = n.strip_prefix('-').filter(|x| !x.is_empty()) {
+        if let Some(x) = n
+            .strip_prefix('-')
+            .filter(|x| *x == "all" || pins.contains(*x))
+        {
             let names: Vec<String> = if x == "all" {
                 pins.iter().cloned().collect()
             } else {
                 vec![x.into()]
             };
             for x in names {
-                match pins.remove(&x) {
-                    true => off.push(x),
-                    false => notes.push(format!("{x} not loaded")),
-                }
+                pins.remove(&x);
+                off.push(x);
             }
         } else if n == "all" || n == "new-skill" || all.iter().any(|s| s.name == n) {
             let names: Vec<&str> = match n {
@@ -184,18 +205,22 @@ pub fn attach(llm: &Llm, q: &str) -> Option<(Option<String>, Vec<String>)> {
                     .find(|s| s.name == x)
                     .filter(|_| x != "new-skill")
                 {
-                    Some(Skill { err: Some(e), .. }) => notes.push(format!("{x}: {e}")),
+                    Some(Skill { err: Some(e), .. }) => notes.push(format!("{e}: {x}")),
+                    None if !tools => notes.push("new-skill needs a model with tools".into()),
                     _ if pins.insert(x.into()) => on.push(x.to_owned()),
                     _ => {}
                 }
             }
         } else {
+            if valid_name(n) {
+                notes.push(format!("no skill {n}"));
+            }
             break;
         }
         rest = r;
         seen = true;
     }
-    if !seen {
+    if !seen && notes.is_empty() {
         return None;
     }
     let mut rows = Vec::new();
@@ -206,7 +231,11 @@ pub fn attach(llm: &Llm, q: &str) -> Option<(Option<String>, Vec<String>)> {
     }
     rows.extend(notes.into_iter().map(|n| format!("◆ {n}")));
     if rows.is_empty() {
-        rows.push("◆ no skills loaded".into());
+        let p: Vec<_> = pins.iter().cloned().collect();
+        rows.push(match p.is_empty() {
+            true => "◆ no skills loaded".into(),
+            false => format!("◆ already loaded: {}", p.join(", ")),
+        });
     }
     let q = rest.trim();
     Some(((!q.is_empty()).then(|| q.to_owned()), rows))
@@ -237,23 +266,36 @@ pub fn tool_load(llm: &Llm, name: &str) -> Result<String, String> {
     Ok(format!("[skill {name}]\n{}", s.body))
 }
 
-/// At the start of a question: count it, and replace the bodies the model
-/// loaded itself `keep` questions ago with a stub in the stored conversation.
+/// At the start of a question: count it, forget loads that never reached the
+/// stored conversation (a cancelled turn), and replace the bodies the model
+/// loaded `keep` questions ago with a stub there.
 pub fn expire(llm: &Llm) {
     let keep = llm.config().and_then(|c| c.skills()).map_or(2, |c| c.keep);
-    let Ok(mut a) = llm.auto_skills.lock() else {
+    let (Ok(mut a), Ok(mut convo)) = (llm.auto_skills.lock(), llm.convo.lock()) else {
         return;
     };
     a.0 += 1;
     let n = a.0;
+    let held: HashSet<String> = convo
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|p| match p {
+            aish_llm::Part::ToolResult { content, .. } => Some(
+                content
+                    .strip_prefix("[skill ")?
+                    .split_once("]\n")?
+                    .0
+                    .to_owned(),
+            ),
+            _ => None,
+        })
+        .collect();
+    a.1.retain(|k, _| held.contains(k));
     let old: Vec<String> =
         a.1.iter()
             .filter(|(_, &j)| n - j >= keep)
             .map(|(k, _)| k.clone())
             .collect();
-    let Ok(mut convo) = llm.convo.lock() else {
-        return;
-    };
     for name in old {
         a.1.remove(&name);
         let head = format!("[skill {name}]\n");
@@ -300,6 +342,10 @@ mod tests {
             Some("body 31/30")
         );
         assert_eq!(sk("a", " \n").err.as_deref(), Some("empty"));
+        assert_eq!(
+            sk("a", "x\nexport API_KEY=abc1").err.as_deref(),
+            Some("looks like a secret")
+        );
     }
 
     #[test]

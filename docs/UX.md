@@ -324,7 +324,6 @@ skills:
   body: 2000    # body limit, characters
   pick: 0       # > 0: the catalog shows only the N best matches in full
   keep: 2       # questions a skill the model loaded itself stays (at least 1)
-  keep: 2       # questions a skill the model loaded itself stays (at least 1)
 ```
 
 `skills: off` turns everything off. A skill over a limit is never loaded or listed; `aish skills` says why
@@ -334,9 +333,10 @@ skills:
   every request, after the memory, until you unload it. A pinned skill is never compacted away; `@-deploy`
   removes it (several per line: `@-deploy @-backup`; `@-all` removes all) and `?n`, a clean start, drops them all. `@all` pins every
   valid skill. Tokens mix with text (`? @-deploy @backup back up /srv`); a line of only tokens sends nothing and
-  prints `◆ loaded deploy`, `◆ unloaded deploy, backup` or `◆ no skills loaded`. It works without tools. An
-  unknown `@word` is plain text; a skill over a limit gives its dim line and is not pinned. `all` and `new-skill`
-  are reserved names. `aish skills` marks pinned skills with `◆`, `aish status` lists them.
+  prints `◆ loaded deploy`, `◆ unloaded deploy, backup` or `◆ no skills loaded`. It works without tools. Tokens are read at the start of the line only (not in the Ctrl-Q
+  overlay). `@-x` counts only when `x` is pinned or `all`; an unknown leading `@word` stays in the question with a
+  dim note. `@new-skill` needs a model with tools. A skill over a limit, one that looks like a secret or an
+  unreadable file gives its dim line and is not pinned. `all` and `new-skill` are reserved names. `aish skills` marks pinned skills with `◆`, `aish status` lists them.
 - Automatic (`auto: on`): the last user message carries the catalog, one `name: line` per skill, so the prompt
   prefix stays cache-stable. The model calls `skill(name)` and gets the body as an ordinary tool result (dim row
   `◆ deploy`). It stays for `keep` questions (default 2, counting the one it was loaded in); then the stored

@@ -894,14 +894,14 @@ fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
     let (Some((c, _)), Some(dir)) = (skills::load(llm), llm.skills_dir()) else {
         return fail("skills are off");
     };
+    if !llm.pinned.lock().is_ok_and(|p| p.contains("new-skill")) {
+        return fail("not available: the user has not loaded @new-skill");
+    }
     if !skills::valid_name(&name) {
         return fail("name: a-z, 0-9, -, up to 32 characters");
     }
     if let Some(e) = skills::Skill::parse(&name, &text, &c).err {
-        return fail(&format!("{e}; rewrite it shorter"));
-    }
-    if mask(&text) != text {
-        return fail("looks like a secret; never store secrets");
+        return fail(&format!("{e}; rewrite it"));
     }
     let saved = std::fs::create_dir_all(&dir)
         .and_then(|()| write_atomic(&dir.join(format!("{name}.md")), &text, Some(0o600)));

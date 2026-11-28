@@ -572,8 +572,13 @@ impl Config {
             self.resolve_ref(r, &Setting::Unset)
                 .map_err(|e| anyhow!("run.judge: {e}"))?;
         }
-        if matches!(&self.skills, Setting::Value(k) if k.keep < 1) {
-            bail!("skills.keep: must be at least 1");
+        if let Setting::Value(k) = &self.skills {
+            if k.keep < 1 {
+                bail!("skills.keep: must be at least 1");
+            }
+            if matches!(&k.auto, Setting::Value(v) if v != "on") {
+                bail!("skills.auto: must be on or off");
+            }
         }
         for name in SWITCHABLE_TOOLS {
             if let Some(Setting::Value(v)) = self.tools.get(name) {
@@ -946,6 +951,9 @@ roles:
         assert!(k.auto_on() && (k.desc, k.body, k.pick) == (50, 2000, 3));
         assert!(Config::parse("skills: {desc: lots}").is_err());
         assert!(Config::parse("skills: {keep: 0}").is_err());
+        assert!(Config::parse("skills: {auto: yes}").is_err());
+        assert!(Config::parse("skills: {auto: On}").is_err());
+        assert!(Config::parse("skills: {auto: off}").is_ok());
         assert_eq!(
             Config::parse("skills: {keep: 1}")
                 .unwrap()
