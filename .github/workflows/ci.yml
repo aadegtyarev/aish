@@ -1,5 +1,9 @@
 name: ci
-on: [push, pull_request]
+# Branch pushes and PRs; a release tag points at a commit CI has already checked.
+on:
+  push:
+    branches: ['**']
+  pull_request:
 jobs:
   check:
     runs-on: ubuntu-latest
