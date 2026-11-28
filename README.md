@@ -153,7 +153,7 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
   tool replaces the whole file; you see a `memory (N chars)` row) and gets them with every request. `memory: 2000`
   in the config is the limit in characters, `memory: off` turns the feature off; text that looks like a secret is
   refused. `aish memory` puts `${EDITOR:-vi} ~/.config/aish/memory.md` in the line.
-- Skills: short notes in `~/.config/aish/skills/<name>.md` (first line: when to use it; the rest: the body).
+- Skills: short notes in `~/.config/aish/skills/<name>.md` (first line `when: free disk space: df, du, what fills the disk`; the rest: the body).
   `? @deploy roll out` pins one (its body rides in every request until `? @-deploy` or `?n`; `@all`, `@-all` too); with `skills: {auto: on}` the model sees a catalog and loads
   skills itself (`◆ deploy`). `aish skills` lists them with sizes and limit errors, `aish skills <name>` edits one,
   `? @new-skill ...` has the model write one with you. See docs/UX.md.

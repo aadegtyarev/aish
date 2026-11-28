@@ -274,8 +274,12 @@ fn skills_list_fits() {
         run(&mut t, "ai skills", "no skills");
         let dir = home.path().join(".config/aish/skills");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("deploy.md"), "deploy this site\nstaging first\n").unwrap();
-        let big = format!("big\n{}\n", "x".repeat(2100));
+        std::fs::write(
+            dir.join("deploy.md"),
+            "when: deploy this site\nstaging first\n",
+        )
+        .unwrap();
+        let big = format!("when: big\n{}\n", "x".repeat(2100));
         std::fs::write(dir.join("a-long-skill-name-for-a-phone.md"), big).unwrap();
         run(&mut t, "ai skills", "catalog");
         rows_fit(&t);

@@ -9,14 +9,13 @@ use crate::config::SkillsCfg;
 
 /// Built in; only loaded by hand (`@new-skill`). `{desc}` and `{body}` are the limits.
 pub const NEW_SKILL: &str = "Help the user write a skill: a short note for one task, kept in a file. \
-Form: the first non-empty line says when to use the skill (the catalog line, at most {desc} characters); \
-the rest is the body (at most {body} characters). No header, no markdown. \
-Write imperatives, one fact per line, exact commands. \
-Put the words the user would type into the catalog line. \
+Form: the first line is `when: <topic>: <the words the user types>`, at most {desc} characters after `when:`, \
+e.g. `when: free disk space: df, du, what fills the disk`; the rest is the body (at most {body} characters). \
+No markdown. Write imperatives, one fact per line, exact commands. \
 Never include secrets. Ask what is missing, then call skill_save(name, text); \
 name is a-z, 0-9, - (up to 32 characters), text is the whole file.";
 
-pub const STUB: &str = "when to use this skill, in one line (the words you type)\n\
+pub const STUB: &str = "when: <topic: the words you type>\n\
 one fact or command per line, imperative\n";
 
 pub struct Skill {
@@ -40,11 +39,14 @@ pub fn valid_name(n: &str) -> bool {
 impl Skill {
     pub fn parse(name: &str, text: &str, c: &SkillsCfg) -> Skill {
         let t = text.trim_start();
-        let (line, body) = t.split_once('\n').unwrap_or((t, ""));
-        let (line, body) = (line.trim().to_owned(), body.trim().to_owned());
+        let (first, body) = t.split_once('\n').unwrap_or((t, ""));
+        let when = first.trim().strip_prefix("when:");
+        let (line, body) = (when.unwrap_or("").trim().to_owned(), body.trim().to_owned());
         let (d, b) = (line.chars().count(), body.chars().count());
         let err = if reserved(name) {
             Some("reserved name".into())
+        } else if when.is_none() {
+            Some("first line must be \"when: …\"".into())
         } else if d == 0 {
             Some("empty".into())
         } else if d > c.desc {
@@ -327,23 +329,29 @@ mod tests {
 
     #[test]
     fn parse_splits_line_and_body_and_checks_limits() {
-        let s = sk("a", "\n deploy it \nline one\nline two\n");
+        let s = sk("a", "\n when:  deploy it \nline one\nline two\n");
         assert_eq!(
             (s.line.as_str(), s.body.as_str()),
             ("deploy it", "line one\nline two")
         );
         assert!(s.err.is_none());
         assert_eq!(
-            sk("a", "x".repeat(21).as_str()).err.as_deref(),
+            sk("a", &format!("when: {}", "x".repeat(21))).err.as_deref(),
             Some("line 21/20")
         );
         assert_eq!(
-            sk("a", &format!("x\n{}", "y".repeat(31))).err.as_deref(),
+            sk("a", &format!("when: x\n{}", "y".repeat(31)))
+                .err
+                .as_deref(),
             Some("body 31/30")
         );
-        assert_eq!(sk("a", " \n").err.as_deref(), Some("empty"));
+        assert_eq!(sk("a", "when: \n").err.as_deref(), Some("empty"));
         assert_eq!(
-            sk("a", "x\nexport API_KEY=abc1").err.as_deref(),
+            sk("a", "deploy it\nbody").err.as_deref(),
+            Some("first line must be \"when: …\"")
+        );
+        assert_eq!(
+            sk("a", "when: x\nexport API_KEY=abc1").err.as_deref(),
             Some("looks like a secret")
         );
     }
@@ -363,16 +371,19 @@ mod tests {
 
     #[test]
     fn reserved_names_are_invalid() {
-        assert_eq!(sk("all", "x").err.as_deref(), Some("reserved name"));
-        assert_eq!(sk("new-skill", "x").err.as_deref(), Some("reserved name"));
+        assert_eq!(sk("all", "when: x").err.as_deref(), Some("reserved name"));
+        assert_eq!(
+            sk("new-skill", "when: x").err.as_deref(),
+            Some("reserved name")
+        );
     }
 
     #[test]
     fn pick_shows_the_best_in_full_and_the_rest_by_name() {
         let all = [
-            sk("backup", "nightly backups of the NAS"),
-            sk("deploy", "deploy this site: staging"),
-            sk("vpn", "connect the office vpn"),
+            sk("backup", "when: nightly backups of the NAS"),
+            sk("deploy", "when: deploy this site: staging"),
+            sk("vpn", "when: connect the office vpn"),
         ];
         let ok: Vec<&Skill> = all.iter().collect();
         let full = catalog(&ok, "", 0);
@@ -381,7 +392,10 @@ mod tests {
         let c = catalog(&ok, "Deploying the site /srv", 1);
         assert_eq!(c, "deploy: deploy this site: staging\nmore: backup, vpn");
         // words are cut to 5 characters: "бэкапы" matches "бэкап"
-        let ru = [sk("a", "бэкап сервера"), sk("b", "деплой сайта")];
+        let ru = [
+            sk("a", "when: бэкап сервера"),
+            sk("b", "when: деплой сайта"),
+        ];
         let ok: Vec<&Skill> = ru.iter().collect();
         assert!(catalog(&ok, "сделай бэкапы", 1).starts_with("a: "));
         assert_eq!(catalog(&ok, "x", 2).lines().count(), 2);

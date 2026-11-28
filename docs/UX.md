@@ -307,12 +307,13 @@ Each write leaves a `memory (N chars)` row. Edit the file yourself with `aish me
 
 Skills are short notes for a task (how a deploy script works, house style for commits). aish has its own format
 and folder; other harnesses' skills are not read. A skill is `~/.config/aish/skills/<name>.md`, the name is
-`[a-z0-9-]`, at most 32 characters. No header: the first non-empty line says when to use the skill (the catalog
-line), the rest is the body.
+`[a-z0-9-]`, at most 32 characters. The first non-empty line is `when: <text>`: the topic plus the words you
+type, not a sentence (the catalog line, listed as `name: <text>`); the rest is the body. A file without that
+first line is invalid (`first line must be "when: …"`) and never loaded.
 
 ```
 deploy.md
-deploy this site: staging, prod, rollback
+when: deploy this site: staging, prod, rollback
 ./deploy.sh staging, only after the tests pass
 prod only from main; ask me first
 ```
@@ -320,7 +321,7 @@ prod only from main; ask me first
 ```yaml
 skills:
   auto: off     # on: the model sees the catalog and loads skills itself
-  desc: 120     # catalog line limit, characters
+  desc: 120     # limit of the text after `when:`, characters
   body: 2000    # body limit, characters
   pick: 0       # > 0: the catalog shows only the N best matches in full
   keep: 2       # questions a skill the model loaded itself stays (at least 1)
@@ -348,7 +349,7 @@ skills:
 - `aish skills`: a row per skill (sizes line+body, `✗` and the reason on a broken one) and the catalog size.
   `aish skills <name>` opens the skill in `${EDITOR:-vi}`; a missing one starts from a stub.
 - `@new-skill` is built in and pinned by hand: the form, the current limits and how to write (imperative, one
-  fact per line, a catalog line with the words you type). While it is pinned the model also has
+  fact per line, the `when:` line with the words you type). While it is pinned the model also has
   `skill_save(name, text)`: the limits are checked, secrets are refused (like `memory`), then the file is
   written (`◆ saved deploy (430 chars)`).
 

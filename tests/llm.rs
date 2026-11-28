@@ -2800,7 +2800,8 @@ fn skills_setup(cfg: &str, files: &[(&str, &str)]) -> (TempDir, Mock, Session) {
     (home, m, p)
 }
 
-const DEPLOY: &str = "deploy this site: staging, prod\n./deploy.sh staging\nprod only from main\n";
+const DEPLOY: &str =
+    "when: deploy this site: staging, prod\n./deploy.sh staging\nprod only from main\n";
 
 /// The system prompt of each question's request carries the pinned bodies.
 fn pinned(b: &str) -> bool {
@@ -2857,7 +2858,7 @@ fn all_and_mixed_lines() {
         "",
         &[
             ("deploy", DEPLOY),
-            ("backup", "back up the NAS\nrsync -a /srv nas:\n"),
+            ("backup", "when: back up the NAS\nrsync -a /srv nas:\n"),
         ],
     );
     p.send("? @all\r").unwrap();
@@ -2885,7 +2886,7 @@ fn all_and_mixed_lines() {
 
 #[test]
 fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
-    let big = format!("big one\n{}\n", "x".repeat(3000));
+    let big = format!("when: big one\n{}\n", "x".repeat(3000));
     let (_h, m, mut p) = skills_setup("skills: {auto: on}\n", &[("deploy", DEPLOY), ("big", &big)]);
     p.send("? hello\r").unwrap();
     p.expect("ANSWER-OK").unwrap();
@@ -2910,7 +2911,7 @@ fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
 
 #[test]
 fn a_skill_over_its_limit_is_not_loaded() {
-    let big = format!("big one\n{}\n", "x".repeat(3000));
+    let big = format!("when: big one\n{}\n", "x".repeat(3000));
     let (_h, m, mut p) = skills_setup("", &[("big", &big)]);
     p.send("? @big\r").unwrap();
     p.expect("body 3000/2000: big").unwrap();
@@ -2926,8 +2927,8 @@ fn skill_save_writes_the_file_after_new_skill() {
             return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
         }
         if n.fetch_add(1, Ordering::SeqCst) == 0 {
-            let long = format!(r#"{{"name":"big","text":"{}"}}"#, "x".repeat(130));
-            let ok = r#"{"name":"deploy","text":"deploy this site\n./deploy.sh staging\n"}"#;
+            let long = format!(r#"{{"name":"big","text":"when: {}"}}"#, "x".repeat(130));
+            let ok = r#"{"name":"deploy","text":"when: deploy this site\n./deploy.sh staging\n"}"#;
             mock::chat_calls_stream(
                 c,
                 "",
@@ -2943,7 +2944,7 @@ fn skill_save_writes_the_file_after_new_skill() {
     p.expect("E> ").unwrap();
     settle();
     p.send("? @new-skill deploy notes\r").unwrap();
-    p.expect("◆ saved deploy (37 chars)").unwrap();
+    p.expect("◆ saved deploy (43 chars)").unwrap();
     p.expect("saved-all").unwrap();
     let b = chat_bodies(&m);
     assert!(
@@ -2956,7 +2957,7 @@ fn skill_save_writes_the_file_after_new_skill() {
     let f = dir.join("deploy.md");
     assert_eq!(
         std::fs::read_to_string(&f).unwrap(),
-        "deploy this site\n./deploy.sh staging\n"
+        "when: deploy this site\n./deploy.sh staging\n"
     );
     assert!(!dir.join("big.md").exists());
     use std::os::unix::fs::PermissionsExt;
@@ -3105,7 +3106,7 @@ fn unoffered_skill_tools_do_nothing() {
 
 #[test]
 fn a_skill_that_looks_like_a_secret_is_refused() {
-    let (_h, _m, mut p) = skills_setup("", &[("leaky", "deploy it\nexport API_KEY=abc1\n")]);
+    let (_h, _m, mut p) = skills_setup("", &[("leaky", "when: deploy it\nexport API_KEY=abc1\n")]);
     p.send("? @leaky\r").unwrap();
     p.expect("looks like a secret: leaky").unwrap();
     p.expect("E> ").unwrap();

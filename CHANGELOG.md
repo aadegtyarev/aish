@@ -9,6 +9,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Skill files start with a `when: <topic: the words you type>` line; the rest is the body.
+
 ## [0.4.7] - 2026-11-29
 
 ### Added
