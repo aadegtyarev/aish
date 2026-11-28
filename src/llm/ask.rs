@@ -123,6 +123,7 @@ pub fn spawn(
     task: Task,
 ) {
     run_task(task, move |task| {
+        skills::refresh(&llm);
         let q = match p.question.as_str() {
             "" => "Explain what went wrong or what the last output means, briefly.",
             q => q,
@@ -257,6 +258,7 @@ pub fn overlay_answer(
         q => q,
     };
     let ctx = overlay_context(screen, t.window);
+    skills::refresh(llm);
     let cmd = run_turn(llm, tracker, t, task, ctx, q.to_owned(), true)?;
     let mut out = Vec::new();
     Renderer::new(&task.theme, task.cols).code_block(&cmd, &mut out);

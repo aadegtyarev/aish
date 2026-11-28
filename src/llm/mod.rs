@@ -99,6 +99,8 @@ pub struct Llm {
     /// Skills the model loaded itself: the question counter and `name -> the
     /// question it was loaded in` (see `skills::expire`).
     pub auto_skills: Mutex<(usize, HashMap<String, usize>)>,
+    /// The skill files, read once per question (`skills::loaded`, `skills::refresh`).
+    skills: Mutex<Option<Arc<skills::Loaded>>>,
     /// Context windows asked from the server (`url model` -> `n_ctx`, if it said).
     windows: Mutex<HashMap<String, Option<u64>>>,
 }
@@ -128,6 +130,7 @@ impl Llm {
             summary_raw: AtomicBool::new(false),
             pinned: Mutex::default(),
             auto_skills: Mutex::default(),
+            skills: Mutex::default(),
             windows: Mutex::default(),
         })
     }

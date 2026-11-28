@@ -2,6 +2,7 @@
 //! non-empty line is the catalog line, the rest is the body.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::mask::mask;
 use super::Llm;
@@ -67,6 +68,24 @@ impl Skill {
     }
 }
 
+pub type Loaded = (SkillsCfg, Vec<Skill>);
+
+/// The files as read at the start of the question (`None`: `skills: off`).
+pub fn loaded(llm: &Llm) -> Option<Arc<Loaded>> {
+    let mut c = llm.skills.lock().ok()?;
+    if c.is_none() {
+        *c = load(llm).map(Arc::new);
+    }
+    c.clone()
+}
+
+/// Forget the read files: a new question (or a saved skill) reads them again.
+pub fn refresh(llm: &Llm) {
+    if let Ok(mut c) = llm.skills.lock() {
+        *c = None;
+    }
+}
+
 /// Every `.md` file in the folder by name (a bad name or an unreadable file
 /// is listed with its error); `None` when `skills: off`.
 pub fn load(llm: &Llm) -> Option<(SkillsCfg, Vec<Skill>)> {
@@ -127,9 +146,10 @@ pub fn catalog(ok: &[&Skill], query: &str, pick: usize) -> String {
 
 /// The catalog for the dynamic context (`auto: on` and a valid skill only).
 pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
-    let Some((c, all)) = load(llm).filter(|(c, _)| c.auto_on()) else {
+    let Some(l) = loaded(llm).filter(|l| l.0.auto_on()) else {
         return String::new();
     };
+    let (c, all) = &*l;
     let ok: Vec<&Skill> = all.iter().filter(|s| s.err.is_none()).collect();
     match ok.is_empty() {
         true => String::new(),
@@ -172,7 +192,8 @@ pub fn attach(llm: &Llm, q: &str, tools: bool) -> Option<(Option<String>, Vec<St
     if !q.trim_start().starts_with('@') {
         return None;
     }
-    let (_, all) = load(llm)?;
+    let loaded = loaded(llm)?;
+    let all = &loaded.1;
     let mut pins = llm.pinned.lock().ok()?;
     let (mut rest, mut on, mut off, mut notes, mut seen) = (q, vec![], vec![], vec![], false);
     loop {
@@ -246,14 +267,11 @@ pub fn attach(llm: &Llm, q: &str, tools: bool) -> Option<(Option<String>, Vec<St
 /// The `skill` tool: the body (marked, so that it can expire), or a note when
 /// it is already there.
 pub fn tool_load(llm: &Llm, name: &str) -> Result<String, String> {
-    let (_, all) = load(llm)
-        .filter(|(c, _)| c.auto_on())
+    let l = loaded(llm)
+        .filter(|l| l.0.auto_on())
         .ok_or("skills are off")?;
-    let s = all
-        .into_iter()
-        .find(|s| s.name == name)
-        .ok_or("no such skill")?;
-    if let Some(e) = s.err {
+    let s = l.1.iter().find(|s| s.name == name).ok_or("no such skill")?;
+    if let Some(e) = &s.err {
         return Err(format!("{name}: {e}"));
     }
     if llm.pinned.lock().is_ok_and(|p| p.contains(name)) {
