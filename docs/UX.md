@@ -121,7 +121,7 @@ $ cargo build
 error[E0425]: cannot find value `x` in this scope
  ✗ 101
 
-$ ?                        ← an empty ?: "what's wrong here?" about the last block
+$ ? why                    ← a short question about the last block
  │ `x` is not declared in main.rs:12 — probably a typo, you meant `xs`.
  │ You can fix it like this:
 $ sed -i '12s/\bx\b/xs/' src/main.rs        ← the command is already in the input line
@@ -275,7 +275,7 @@ configurable: `keys: {ask: ctrl-q}` in config.yaml (`ctrl-<letter>` or `off`).
 - While the overlay is open the program's output is not read: it just blocks on
   write, nothing is lost. What piled up appears after closing. What you type in
   the meantime is not passed to the program.
-- An empty Enter = a bare `?`: explain what is going on in the output. The
+- An empty Enter explains what is going on in the output. The
   context is the tail of the command's output (up to 200 lines), the command
   itself and cwd. For a program on the alternate screen the model is warned
   that the output stream may not match the picture.
