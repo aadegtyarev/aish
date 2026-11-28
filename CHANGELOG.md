@@ -9,15 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
-### Changed
-
-- Skill files start with a `when: <topic: the words you type>` line; the rest is the body.
-
 ## [0.4.7] - 2026-11-29
 
 ### Added
 
-- Skills: short notes in `~/.config/aish/skills/<name>.md`. `? @name text` pins the body into the system prompt until `@-name` (`@all`, `@-all`; `?n` drops them);
+- Skills: short notes in `~/.config/aish/skills/<name>.md`: a `when: <topic: the words you type>` line, then the body. `? @name text` pins the body into the system prompt until `@-name` (`@all`, `@-all`; `?n` drops them);
   `skills: {auto: on}` shows the model a catalog and a `skill` tool; `pick: N` narrows the catalog by word
   overlap; a skill the model loads expires after `keep` questions. `aish skills` lists them with limit errors, `aish skills <name>` edits one, `@new-skill` has the model
   write one (`skill_save`, secrets refused). `skills: off` disables it.
