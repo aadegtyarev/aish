@@ -22,7 +22,7 @@ Plugin offsets are clamped to character boundaries (`Ctx`), and the host runs th
 and calls `Handle::deliver(ctx.generation(), payload)`; the editor drops
 results whose generation is stale and the host's `waker` is called so it can
 `Editor::poll`. Built-ins are plugins too: `HistorySuggest`, `HistorySearch`,
-`CompletionPager` (takes any `CompletionSource`), `SyntaxHighlight`, `Intercept`.
+`CompletionPager` (takes any `CompletionSource`), `SyntaxHighlight`.
 
 ## aish modules (`src/module.rs`, `src/modules/`)
 

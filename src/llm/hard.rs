@@ -66,10 +66,14 @@ fn is_assignment(t: &str) -> bool {
 }
 
 /// Does the assignment `t` (`VAR=x`, `VAR+=x`) change how later code runs
-/// (PROMPT_COMMAND, PS1, BASH_ENV ...) or what history re-runs?
+/// (PROMPT_COMMAND, PS1, BASH_ENV ...), what history re-runs, or what a
+/// program started with it runs (GIT_PAGER, LD_PRELOAD, EDITOR ...)?
 fn risky_var(t: &str) -> bool {
     let var = t.split(['=', '+']).next().unwrap_or("");
-    var.starts_with("PS")
+    ["PS", "GIT_", "LD_", "BASH_FUNC_"]
+        .iter()
+        .any(|p| var.starts_with(p))
+        || ["PAGER", "_ASKPASS"].iter().any(|p| var.ends_with(p))
         || matches!(
             var,
             "PROMPT_COMMAND"
@@ -80,6 +84,18 @@ fn risky_var(t: &str) -> bool {
                 | "histchars"
                 | "HISTCONTROL"
                 | "HISTIGNORE"
+                | "LESSOPEN"
+                | "LESSCLOSE"
+                | "EDITOR"
+                | "VISUAL"
+                | "BROWSER"
+                | "PYTHONSTARTUP"
+                | "PERL5OPT"
+                | "NODE_OPTIONS"
+                | "RUBYOPT"
+                | "SHELLOPTS"
+                | "BASHOPTS"
+                | "GCONV_PATH"
         )
 }
 
@@ -126,6 +142,10 @@ struct Stage {
 /// hosts, disk tools, power, code evaluators and shell state (later prompts and
 /// lines run what is put there).
 const ALWAYS_HARD: &[&str] = &[
+    "fc",
+    "history",
+    "complete",
+    "function",
     "sudo",
     "doas",
     "su",
@@ -206,6 +226,7 @@ fn hard_cmd(prog: &str, args: &[W]) -> bool {
         // code the judge cannot see
         p if INTERPRETERS.iter().any(|i| p.starts_with(i)) => !args.is_empty(),
         "printf" => texts().any(|t| t == "-v"),
+        "local" => texts().any(risky_var),
         "tee" => !args.is_empty(),
         "rm" => any_expands || rm_hard(texts()),
         "chmod" | "chown" | "chgrp" => any_expands || recursive(texts()),
@@ -277,7 +298,16 @@ fn stage(words: &[W], depth: usize) -> Stage {
             }
             Some(f) if is_assignment(&f.text) => {
                 // (PROMPT_COMMAND, PS1, BASH_ENV ... run code later)
-                if risky_var(&f.text) {
+                // (a quoted `$(..)` or `${..}` is code for a later `(( x ))`, `let`)
+                let stored = !f.expands && ["$(", "`", "${"].iter().any(|c| f.text.contains(c));
+                if risky_var(&f.text) || stored {
+                    return hard(&f.text);
+                }
+                w = &w[1..];
+            }
+            // the loop variable stays set
+            Some(f) if matches!(f.text.as_str(), "for" | "select") => {
+                if w.get(1).is_some_and(|v| risky_var(&v.text)) {
                     return hard(&f.text);
                 }
                 w = &w[1..];
@@ -483,13 +513,15 @@ fn history_expands(cmd: &str) -> bool {
         return true;
     }
     let (mut sq, mut dq, mut esc, mut ansi) = (false, false, false, false);
-    let (mut p1, mut p2) = (' ', ' ');
+    let (mut p1, mut p2) = ('\n', '\n');
     let mut cs = cmd.chars().peekable();
     while let Some(c) = cs.next() {
+        // a closing `]` / `}` later on the line
+        let closed = |q: char| cs.clone().take_while(|&n| n != '\n').any(|n| n == q);
         let skipped = p1 == '\\'
-            || (p1 == '[' && p2.is_whitespace())
-            || (p1 == '$' && p2 != '$')
-            || (p1 == '{' && p2 == '$');
+            || (p1 == '[' && p2.is_ascii_whitespace() && closed(']'))
+            || (p1 == '$' && p2 != '$' && p2 != '\n')
+            || (p1 == '{' && p2 == '$' && closed('}'));
         match c {
             _ if esc => esc = false,
             '\\' if !sq || ansi => esc = true,
@@ -498,16 +530,16 @@ fn history_expands(cmd: &str) -> bool {
                 sq = !sq;
             }
             '"' if !sq => dq = !dq,
-            '#' if !sq && !dq && (p1.is_whitespace() || ";|(<>".contains(p1)) => {
+            '#' if !sq && !dq && (p1.is_ascii_whitespace() || ";|&(<>".contains(p1)) => {
                 cs.by_ref().find(|&n| n == '\n');
                 p1 = '\n';
                 continue;
             }
             '!' if !sq
                 && !skipped
-                && cs
-                    .peek()
-                    .is_some_and(|&n| !n.is_whitespace() && n != '=' && !(dq && n == '"')) =>
+                && cs.peek().is_some_and(|&n| {
+                    !n.is_ascii_whitespace() && n != '=' && !(dq && n == '"')
+                }) =>
             {
                 return true
             }
@@ -812,7 +844,10 @@ mod tests {
     #[test]
     fn history_expansion_matches_bash() {
         let expands = [
-            "echo a&#!x",
+            "true [!-1",
+            "echo ${!!",
+            "echo a \\\n$!!",
+            "true\u{a0}#!!",
             "echo a{#!x",
             "echo #\n!x",
             "echo \"a #!x\"",
@@ -908,6 +943,7 @@ mod tests {
             "echo ! !x",
         ];
         let literal = [
+            "echo a&#!x",
             "echo a;# !x",
             "echo a;#!x",
             "echo a|#!x",
@@ -962,6 +998,41 @@ mod tests {
         let asked: Vec<_> = literal.iter().filter(|c| history_expands(c)).collect();
         assert!(asked.is_empty(), "bash keeps it, we ask: {asked:?}");
         assert!(accepted.iter().all(|c| history_expands(c)));
+    }
+
+    #[test]
+    fn stored_code_loop_vars_and_prefix_variables_ask() {
+        for c in [
+            "for PROMPT_COMMAND in 'rm -rf ~'; do :; done",
+            "select PS1 in a; do :; done",
+            "x='a[$(rm -rf ~)]'; (( x ))",
+            "x='${HOME:x}'",
+            "x='`id`'",
+            "fc -s",
+            "history -s 'rm -rf ~'",
+            "complete -C cmd ls",
+            "function f { local PATH=/x; ls; }",
+            "f() { ls; }",
+            "f() { local PATH=/x; ls; }; f",
+            "GIT_PAGER='rm -rf ~' git log",
+            "LD_PRELOAD=./x.so ls",
+            "EDITOR=x git commit",
+            "MANPAGER=x man ls",
+            "SSH_ASKPASS=x ssh h",
+            "NODE_OPTIONS=--require=x node a.js",
+            "BASH_FUNC_ls%%=() { id; }",
+            "env GIT_PAGER=x git log",
+        ] {
+            assert!(on_hard_list(c), "should be hard: {c:?}");
+        }
+        for c in [
+            "RUST_LOG=debug cargo test",
+            "LANG=C ls",
+            "NO_COLOR=1 ls",
+            "x='a b'; echo $x",
+        ] {
+            assert!(!on_hard_list(c), "not hard: {c:?}");
+        }
     }
 
     #[test]
