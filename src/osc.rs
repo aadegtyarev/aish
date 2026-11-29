@@ -4,6 +4,15 @@
 /// Everything aish-private starts with this prefix.
 pub const PRIVATE_PREFIX: &[u8] = b"\x1b]1337;aish;";
 
+/// Is an OSC 133 mark ours? Some parameter must be `aish=<nonce>` (marks from
+/// ssh, docker or a nested shell lack it); an empty nonce accepts every mark.
+pub fn tagged<'a>(params: impl IntoIterator<Item = &'a [u8]>, nonce: &str) -> bool {
+    nonce.is_empty()
+        || params
+            .into_iter()
+            .any(|p| p.strip_prefix(b"aish=") == Some(nonce.as_bytes()))
+}
+
 #[derive(Clone, Copy)]
 enum State {
     Normal,

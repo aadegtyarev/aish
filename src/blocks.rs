@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use vte::{Params, Parser, Perform};
 
-use crate::osc::{OscGuard, PRIVATE_PREFIX};
+use crate::osc::{self, OscGuard, PRIVATE_PREFIX};
 
 const HEAD_CAP: usize = 128 * 1024;
 const TAIL_CAP: usize = 128 * 1024;
@@ -153,8 +153,8 @@ struct Run {
 
 #[derive(Default)]
 struct Collector {
-    /// When set, OSC 133 marks must carry `aish=<nonce>` (foreign shells' marks are ignored).
-    nonce: Option<String>,
+    /// OSC 133 marks must carry `aish=<nonce>` (foreign shells' marks are ignored); empty: any.
+    nonce: String,
     path: Option<String>,
     path_version: u64,
     jobs: Vec<JobRow>,
@@ -191,13 +191,6 @@ impl Collector {
             self.blocks.push(block);
         }
     }
-
-    fn tagged(&self, params: &[&[u8]]) -> bool {
-        match &self.nonce {
-            None => true,
-            Some(n) => params.iter().any(|p| *p == format!("aish={n}").as_bytes()),
-        }
-    }
 }
 
 impl Perform for Collector {
@@ -220,7 +213,7 @@ impl Perform for Collector {
 
     fn osc_dispatch(&mut self, params: &[&[u8]], _bell: bool) {
         match params {
-            [b"133", _, rest @ ..] if !self.tagged(rest) => {}
+            [b"133", _, rest @ ..] if !osc::tagged(rest.iter().copied(), &self.nonce) => {}
             [b"133", mark, rest @ ..] => match mark.first() {
                 Some(b'C') => {
                     self.run = Some(Run {
@@ -371,7 +364,7 @@ impl BlockTracker {
     /// Only accept OSC 133 marks tagged with this session nonce.
     pub fn with_nonce(nonce: String) -> Self {
         let mut t = BlockTracker::default();
-        t.state.nonce = Some(nonce);
+        t.state.nonce = nonce;
         t
     }
 }

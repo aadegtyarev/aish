@@ -3,6 +3,8 @@
 
 use unicode_width::UnicodeWidthChar;
 
+use crate::osc::tagged;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum St {
     Ground,
@@ -202,8 +204,7 @@ impl Scan {
     fn end_osc(&mut self) {
         self.st = St::Ground;
         let o = &self.osc[..self.osc_n];
-        let tag = format!(";aish={}", self.nonce);
-        let ours = self.nonce.is_empty() || o.ends_with(tag.as_bytes());
+        let ours = tagged(o.split(|&b| b == b';'), &self.nonce);
         if ours && o.len() >= 5 && &o[..4] == b"133;" && (o.len() == 5 || o[5] == b';') {
             match o[4] {
                 b'A' => {
