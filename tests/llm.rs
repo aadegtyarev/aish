@@ -2933,12 +2933,15 @@ fn catalog_and_tool_only_with_auto_and_a_valid_skill() {
 
 /// `skills.match` with a mock `/embeddings` (`status`): the vector of the
 /// question and of the `backup` row is [1,0], every other text is [0,1].
+/// `embed_setup` status for a 200 whose query vector has another size than the rows.
+const MISMATCH: u16 = 299;
+
 fn embed_setup(status: u16) -> (Mock, Session, TempDir) {
     let home = TempDir::new().unwrap();
     let m = Mock::start(move |r, c| {
         if r.path.ends_with("/models") {
             mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
-        } else if r.path.ends_with("/embeddings") && status != 200 {
+        } else if r.path.ends_with("/embeddings") && status != 200 && status != MISMATCH {
             mock::json(c, status, "{}");
         } else if r.path.ends_with("/embeddings") {
             let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
@@ -2951,7 +2954,10 @@ fn embed_setup(status: u16) -> (Mock, Session, TempDir) {
                 .map(|(i, t)| {
                     let t = t.as_str().unwrap();
                     let hit = t.starts_with("backup:") || t == "deploy the site";
-                    let e = if hit { [1.0, 0.0] } else { [0.0, 1.0] };
+                    let mut e = if hit { vec![1.0, 0.0] } else { vec![0.0, 1.0] };
+                    if status == MISMATCH && t == "deploy the site" {
+                        e.push(0.0);
+                    }
                     serde_json::json!({"index": i, "embedding": e})
                 })
                 .collect();
@@ -3075,6 +3081,29 @@ fn skills_match_falls_back_to_words_when_the_endpoint_fails() {
     let (_m, b) = embed_catalog(500);
     assert!(b.contains("deploy: deploy this site"), "{b}");
     assert!(b.contains("more: backup, vpn"), "{b}");
+}
+
+#[test]
+fn skills_match_falls_back_to_words_on_vectors_of_another_size() {
+    let (m, mut p, _home) = embed_setup(MISMATCH);
+    ask(&mut p, "? deploy the site");
+    ask(&mut p, "? deploy the site");
+    let b = chat_bodies(&m).remove(0);
+    assert!(b.contains("deploy: deploy this site"), "{b}");
+    assert!(b.contains("more: backup, vpn"), "{b}");
+    // the cached rows were dropped: the second question embeds them again
+    let inputs: Vec<usize> = m
+        .requests()
+        .iter()
+        .filter(|r| r.path.ends_with("/embeddings"))
+        .map(|r| {
+            serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["input"]
+                .as_array()
+                .unwrap()
+                .len()
+        })
+        .collect();
+    assert!(inputs.len() == 2 && inputs[1] > 1, "{inputs:?}");
 }
 
 #[test]
