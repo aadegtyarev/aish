@@ -123,10 +123,8 @@ pub struct Llm {
     pub convo: Mutex<Vec<Message>>,
     /// Held for a whole turn: a quick re-ask waits for the cancelled one.
     pub turn: Mutex<()>,
-    notice: Mutex<Option<String>>,
-    /// Runs once the pending notice was actually shown (update-check marks
-    /// "notified" only then).
-    notice_shown: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What is waiting to be printed above the prompt.
+    pub notices: Mutex<Notices>,
     /// Wakes the controller (its wake pipe) when a notice arrives late.
     waker: std::sync::OnceLock<crate::task::Waker>,
     /// Models that answered 400 to tools in this session (`provider/alias`).
@@ -141,7 +139,6 @@ pub struct Llm {
     pub status: std::sync::OnceLock<status::Status>,
     /// The job poller found a dead pid: the controller should poke the shell.
     pub job_poll: AtomicBool,
-    job_notices: Mutex<Vec<jobs::Finished>>,
     /// The question prefix, read once per session.
     prefix: std::sync::OnceLock<char>,
     /// The summary at the head of the memory was made from unmasked text.
@@ -179,8 +176,7 @@ impl Llm {
             chat: AtomicBool::new(false),
             convo: Mutex::new(Vec::new()),
             turn: Mutex::new(()),
-            notice: Mutex::new(None),
-            notice_shown: Mutex::new(None),
+            notices: Mutex::default(),
             waker: std::sync::OnceLock::new(),
             no_tools: Mutex::default(),
             failed: Mutex::default(),
@@ -189,7 +185,6 @@ impl Llm {
             opts: Mutex::default(),
             status: std::sync::OnceLock::new(),
             job_poll: AtomicBool::new(false),
-            job_notices: Mutex::default(),
             prefix: std::sync::OnceLock::new(),
             summary_raw: AtomicBool::new(false),
             pinned: Mutex::default(),
@@ -456,7 +451,7 @@ impl Llm {
 
     pub fn set_notice(&self, s: String) {
         // model ids come from a server: never let them carry escapes
-        *self.notice.locked() = Some(render::sanitize(&s));
+        self.notices.locked().text = Some(render::sanitize(&s));
         // the producer may finish after the prompt is up: have it shown now
         if let Some(w) = self.waker.get() {
             w.wake();
@@ -465,36 +460,31 @@ impl Llm {
 
     /// `set_notice`, and `shown` runs when the line has really been printed.
     pub fn set_notice_then(&self, s: String, shown: impl FnOnce() + Send + 'static) {
-        *self.notice_shown.locked() = Some(Box::new(shown));
+        self.notices.locked().on_shown = Some(Box::new(shown));
         self.set_notice(s);
     }
 
     pub fn set_waker(&self, w: crate::task::Waker) {
         let _ = self.waker.set(w);
     }
+}
 
-    pub fn has_notice(&self) -> bool {
-        self.notice.locked().is_some()
-    }
+/// The line and the finished jobs to print above the prompt; the controller
+/// takes them together.
+#[derive(Default)]
+pub struct Notices {
+    pub text: Option<String>,
+    /// Runs once the text was actually shown (update-check marks "notified"
+    /// only then).
+    pub on_shown: Option<Box<dyn FnOnce() + Send>>,
+    pub jobs: Vec<jobs::Finished>,
+}
 
-    /// The notice taken with `take_notice` is on the screen.
-    pub fn notice_shown(&self) {
-        let f = self.notice_shown.locked().take();
-        if let Some(f) = f {
-            f();
-        }
-    }
-
-    pub fn add_job_notices(&self, f: Vec<jobs::Finished>) {
-        self.job_notices.locked().extend(f);
-    }
-
-    pub fn take_job_notices(&self) -> Vec<jobs::Finished> {
-        std::mem::take(&mut *self.job_notices.locked())
-    }
-
-    pub fn take_notice(&self) -> Option<String> {
-        self.notice.locked().take()
+impl Notices {
+    /// Everything waiting, or `None`.
+    pub fn take(&mut self) -> Option<Notices> {
+        let n = std::mem::take(self);
+        (n.text.is_some() || !n.jobs.is_empty()).then_some(n)
     }
 }
 

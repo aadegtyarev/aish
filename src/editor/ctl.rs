@@ -24,7 +24,7 @@ use aish_editor::{
 use super::overlay::{self, AskKey, AskReq, Detector, Gate};
 use super::scan::Scan;
 use crate::blocks::{Block, BlockTracker};
-use crate::llm::Llm;
+use crate::llm::{Llm, Locked, Notices};
 use crate::module::{self, Env, Modules};
 use crate::modules::model::Reply;
 use crate::resolve::Resolver;
@@ -335,7 +335,7 @@ impl Controller {
             self.job_window = None;
         }
         if !fin.is_empty() {
-            self.llm.add_job_notices(fin);
+            self.llm.notices.locked().jobs.extend(fin);
         }
     }
 
@@ -391,11 +391,10 @@ impl Controller {
 
     /// bash's prompt is on this line: put the notices in its place and have
     /// bash repaint the prompt below (picked up at the next quiet).
-    fn write_notices(&mut self, notice: Option<String>, jobs: Vec<crate::llm::jobs::Finished>) {
-        let shown = notice.is_some();
+    fn write_notices(&mut self, n: Notices) {
         let th = self.ed.theme();
         let mut text = String::new();
-        for f in &jobs {
+        for f in &n.jobs {
             let (ok, t) = crate::llm::jobs::notice_text(f, cols() as usize);
             let (c, m) = if ok { ("32", "✓") } else { ("31", "✗") };
             text.push_str(&format!(
@@ -404,8 +403,8 @@ impl Controller {
                 th.paint(&th.dim, &t)
             ));
         }
-        if let Some(n) = notice {
-            let n = crate::llm::render::fit_line(&n, cols() as usize);
+        if let Some(t) = &n.text {
+            let n = crate::llm::render::fit_line(t, cols() as usize);
             text.push_str(&format!("{}\r\n", th.paint(&th.dim, &n)));
         }
         // A prompt of several rows: go to its top, and leave as many rows
@@ -414,8 +413,8 @@ impl Controller {
         self.clear_prompt();
         let _ = write!(self.stdout, "{text}{pad}");
         self.send(REDRAW_KEY);
-        if shown {
-            self.llm.notice_shown();
+        if let Some(f) = n.on_shown {
+            f();
         }
     }
 
@@ -429,10 +428,9 @@ impl Controller {
         if !self.armed() {
             return;
         }
-        let notice = self.llm.take_notice();
-        let jobs = self.llm.take_job_notices();
-        if notice.is_some() || !jobs.is_empty() {
-            self.write_notices(notice, jobs);
+        let taken = self.llm.notices.locked().take();
+        if let Some(n) = taken {
+            self.write_notices(n);
             return;
         }
         if self.task.is_none() {
@@ -635,14 +633,14 @@ impl Controller {
         }
         // A notice that arrived after the prompt was taken: show it now if
         // nothing is typed (otherwise it waits for the next quiet moment).
-        if self.prompt && self.task.is_none() && self.ed.text().is_empty() && self.llm.has_notice()
-        {
-            self.erase();
-            self.leave(false);
-            let notice = self.llm.take_notice();
-            let jobs = self.llm.take_job_notices();
-            self.write_notices(notice, jobs);
-            return;
+        if self.prompt && self.task.is_none() && self.ed.text().is_empty() {
+            let taken = self.llm.notices.locked().take();
+            if let Some(n) = taken {
+                self.erase();
+                self.leave(false);
+                self.write_notices(n);
+                return;
+            }
         }
         if !self.prompt {
             return;
