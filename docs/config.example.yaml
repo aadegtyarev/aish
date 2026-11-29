@@ -1,14 +1,20 @@
+# aish configuration: ~/.config/aish/config.yaml (`aish config` opens it).
+# Everything except `providers` and `roles` is optional; commented lines show the defaults
+# or an example. Switches accept on, off, yes, no, true, false. Edits apply at once.
+
+# Providers and their models. `type: chat` is /chat/completions (ollama, llama.cpp, most
+# APIs); `responses` is the OpenAI Responses API. Write a key as a $VAR reference.
 providers:
   - id: local
     url: http://localhost:11434/v1
-    type: chat                    # chat | responses
+    type: chat
     models:
       coder:
         id: qwen2.5-coder:1.5b
       big:
         id: qwen3:32b
-        context_window: 32768
-        # tools: off              # never offer function tools (agent steps) to this model
+        context_window: 32768    # tokens; see `compact` below for how it is used
+        # tools: off             # never offer function tools to this model
 
   - id: cloud
     url: https://api.openai.com/v1
@@ -17,146 +23,113 @@ providers:
     models:
       main:
         id: gpt-6
-        effort: medium
+        effort: medium           # reasoning effort, if the model supports it
         context_window: 400000
-        # web: native            # the provider searches the web itself (default for api.openai.com
-        #                       # with type: responses; chat providers: set it only if the model does)
+        # web: native            # the provider searches the web itself (on by default for
+        #                        # api.openai.com with type: responses)
 
-# Roles take provider/alias, or just the alias when only one provider has it
-# (same for `aish chat <alias>`). Keep aliases short: they are what you type.
+# Two roles: `chat` answers `?`, `complete` suggests commands as you type. A model is
+# `provider/alias`, or just the alias when only one provider has it. Several models are
+# tried in order: the next one answers when the first refuses the connection, times out or
+# fails with 5xx/404 before any output. `aish model chat <alias>` saves the choice here.
 roles:
-  complete:
-    id: local/coder
-  chat:
-    id: cloud/main
-    effort: low
+  complete: local/coder
+  chat: {id: cloud/main, effort: low}     # `effort` here overrides the model's
+  # chat: [cloud/main, local/big]         # the short form; the second one is the fallback
 
-# A role may list several models, tried in order: if the first refuses the
-# connection, times out, answers 5xx or 404 before any output, the next one answers
-# (a dim `↪ ds · mellum unavailable` line; the failed one is skipped for 60 s).
-# `aish model chat ds` saves the choice here and moves it to the front of the list.
-# roles:
-#   chat: {id: [local/big, cloud/main]}
-
-# Profiles: named sets of roles; `profile:` picks the active one (absent: `roles:`
-# above). `aish profile` lists them, `aish profile inet` switches and saves.
+# Profiles: named sets of roles. `aish profile` lists them, `aish profile inet` switches.
 # profiles:
-#   local: {chat: [big], complete: coder}
+#   local: {chat: big, complete: coder}
 #   inet:  {chat: [main, big], complete: coder}
 # profile: local
 
-# Short alias for `aish` in a session (`ai help` = `aish help`). It wins over
-# any program of that name. Default: ai; `off` = no alias.
+# Short alias for `aish` in a session (`ai help`). It wins over any program of that name.
+# `off` = no alias.
 # command: ai
 
-# Keys. `ask` asks the model from anywhere, also while a command runs (an overlay
-# over ssh, REPLs, ...); at the prompt it toggles a `? ` in front of the line.
-# `ctrl-<letter>` or `off`; the default is ctrl-q.
+# The key that asks the model from anywhere, also while a command runs. ctrl-<letter>|off
 # keys:
 #   ask: ctrl-q
 
-# Extra read-only command prefixes the agent (`?`) may run by itself, without
-# asking. Other commands: see `run:` below.
+# The character that starts a question: one of ? , @ # ; (quote it). With `#`, a comment
+# has no space after it (`#text`).
+# prefix: "?"
+
+# The language the model replies in, whatever language you ask in.
+# language: English
+
+# Extra read-only command prefixes the model may run without asking.
 # allow:
 #   - make check
 #   - docker ps
 
-# May the model run commands that are not read-only (via the `run` tool)?
-#   ask   — (default) a dim prompt under the answer: Enter runs it once, s switches to
-#           judge for the session, a also writes `run: judge` here, Esc declines. The
-#           command is typed into your bash as if you did (visible, sudo can prompt, cd
-#           persists); the model gets the exit code, the output tail and the duration.
-#   judge — a model decides instead of you: ALLOW runs it (`⚖ allowed · reason`), DENY
-#           refuses it (the model is told why), ASK or no clear answer within 8 s shows
-#           the prompt with the reason. Hard-list commands (sudo, rm -r/-f, dd, mkfs,
-#           shutdown, `curl | sh`, git push --force, interpreters ...) never run on ALLOW.
-#           Over 12 rows or 1000 characters is refused in every mode.
-#   off   — never: the command is put into your input line for Enter.
-# Read-only commands keep running by themselves in every mode.
+# May the model run other commands? ask: you confirm each one (Enter runs it, s switches
+# to judge for the session, Esc declines). judge: a model decides, risky ones still ask.
+# off: the command goes into your input line instead.
 # In a session: `aish run ask|judge|off` (add --save to write it here).
 # run: ask
-# The long form (the scalar `run: judge` keeps working):
 # run:
-#   mode: judge                 # ask | judge | off
-#   judge: local/qwen           # model (or list, tried in order); default: the chat role
-#   judge_prompt: {append: "Treat anything under ~/work as low risk."}
-#   # judge_prompt: {replace: "~/judge-prompt.txt"}   # a text or a file
+#   mode: judge
+#   judge: local/big                  # default: the chat role
+#   judge_prompt: {append: "Anything under ~/work is low risk."}   # or {replace: file}
 
-# The model's notes (~/.config/aish/memory.md, edit with `aish memory`): the limit in
-# characters, or off (no tool, nothing in the prompt).
-# memory: 2000
-
-# Skills: short notes in ~/.config/aish/skills/<name>.md (edit with `aish skills <name>`).
-# `? @name text` pins one by hand (`@-name` unpins); `auto: on` lets the model see the catalog and load
-# skills itself (a skill file starts with `when: <topic: the words you type>`); `pick: N` shows only the N best matches in full. `skills: off` turns it all off.
-# skills:
-#   auto: off     # on | off
-#   desc: 120     # limit of the text after `when:`, characters
-#   body: 2000    # body limit, characters
-#   pick: 0       # > 0: the catalog shows only the N best matches in full
-#   keep: 2       # questions a skill the model loaded itself stays (at least 1)
-#   match: local/e5   # provider/alias of an embedding model (/embeddings): `pick` ranks by vectors, not words
-
-# The system prompt: add your rules, or replace the base text (a text or a file).
-# The reply language, tool guides and memory are still added.
-# system: {append: "Answer briefly. My servers are in ~/.ssh/config."}
-# # system: {replace: "~/system-prompt.txt"}
-
-# Switch the agent's tools on/off. An off tool is not sent to the model at all.
-# `run: off` here removes the run tool entirely (not even read-only commands);
-# the `run:` setting above only decides what happens to other commands.
-# In a session: `aish tools web off` (add --save to write it here).
+# The agent's tools. An off tool is not offered to the model. `run: off` removes the run
+# tool completely (read-only commands too); `aish tools web off --save` writes it here.
 # tools:
 #   run: on
-#   files: on     # read_file
-#   web: on       # web_search, web_read (see `web:` below for the backends)
+#   files: on
+#   web: on
 
-# Web tools for the agent: web_search(query) and web_read(url), read-only, run by themselves.
-# Each has a chain of backends, tried in order; one that is unavailable or finds nothing
-# is skipped. The query/URL goes through the secret masker and leaves your machine.
-# search: provider (the model's own search), duckduckgo (keyless), brave (needs brave_key)
-# read:   provider (nothing to do, skipped), direct (our own fetch, public hosts only),
-#         jina (r.jina.ai, renders JS pages; works without a key at a low rate)
+# Web search and page reading, as chains of backends tried in order. `provider` is the
+# model's own search; `direct` fetches public pages itself; `jina` renders JS pages.
 # web:
-#   search: [provider, duckduckgo, brave]   # default [provider, duckduckgo]
-#   read: [provider, direct, jina]          # default [provider, direct]
+#   search: [provider, duckduckgo]          # also: brave (needs brave_key)
+#   read: [provider, direct]                # also: jina
 #   brave_key: $BRAVE_API_KEY
 #   jina_key: $JINA_API_KEY
 # web: off                                  # no web tools at all
 
-# The character that starts a question to the model: one of ? , @ # ; (default ?).
-# Quote it. `#` makes `# text` a question (a comment then has no space: `#text`).
-# Read at the start of a session.
-# prefix: ","
+# The model's notes (memory.md next to this file; `aish memory` edits it): the limit in
+# characters, or off.
+# memory: 2000
 
-# The language the model always replies in, whatever the question's language
-# (default English, like aish itself).
-# language: Russian
+# Skills: notes in skills/<name>.md next to this file. `auto: on` lets the model load them
+# itself; `pick: N` shows only the N closest to your question in full (by words, or by
+# embeddings with `match`). `skills: off` turns skills off.
+# skills:
+#   auto: off
+#   desc: 120                 # limit of the `when:` line, characters
+#   body: 2000                # limit of the body, characters
+#   pick: 0
+#   keep: 2                   # questions a self-loaded skill stays loaded
+#   match: local/e5           # an embedding model, declared like any other
 
-# Language coach: you practise the reply language (`language:`). `fix` — when your
-# question is written in it and has mistakes, a dim line
-# `✎ Better: <corrected question>` comes with the answer; `on` — also ghost-text completion of the question
-# while you type it (from the `complete` model). Default off; `aish coach on|fix|off`.
-# coach: fix
+# Your rules for the system prompt: `append` adds to it, `replace` swaps the base text.
+# A value is a text or a file. The reply language, tool guides and memory are still added.
+# system: {append: "Answer briefly."}
 
-# Conversation memory. When it grows past `at` of the chat model's context window
-# (`context_window` on the model; else a local llama.cpp's n_ctx from /props; else 32768),
-# the next question first replaces it with a summary of about `size` of the window.
-# `?c` compacts at once, `?n` starts a new conversation, `?h` lists the forms.
+# Conversation compaction. When the conversation passes `at` of the chat model's context
+# window, the next `?` first summarises it to about `size` of the window. The window is
+# `context_window`, else a local llama.cpp's own value, else 32768.
 # compact:
-#   model: local/qwen    # default: the chat model in use
+#   model: local/big          # default: the chat model in use
 #   at: 70%
 #   size: 10%
-#   prompt: |            # override the default summary prompt
-#     Summarise the conversation as terse bullet points ...
+#   prompt: "Summarise the conversation as terse bullet points."
 
-# `aish ssh host`: ssh with aish on the server, your models/memory/skills (docs/UX.md).
+# Language coach: off, fix (corrections of your questions), on (fix plus completion of the
+# question while you type). `aish coach on|fix|off --save`.
+# coach: off
+
+# `aish ssh`: hosts that always get the laptop's models, memory.md kept off servers, and
+# `ssh` meaning `aish ssh` in aish's shells.
 # ssh:
-#   alias: on          # `ssh` means `aish ssh` in aish's shells (aish init asks)
-#   memory: off        # do not send memory.md to servers
-#   local: [nas, web1]    # these hosts always get your models, even if the server has its own aish
-# If the server has a working aish of its own (and a config), `aish ssh` uses it; `aish ssh --local host`
-# forces yours for one session.
+#   local: [nas, web1]
+#   memory: off
+#   alias: off
 
-# Daily background check for a newer release (one dim line); off disables.
-# update_check: off
+# Editor modules to load: history, highlight, completion, model. Default: all.
+# modules: [history, highlight, completion, model]
+
+# The daily check for a newer release.
+# update_check: on
