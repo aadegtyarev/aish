@@ -17,6 +17,7 @@ mod pty;
 mod resolve;
 mod shell;
 mod ssh;
+mod status;
 mod task;
 mod term;
 mod update;

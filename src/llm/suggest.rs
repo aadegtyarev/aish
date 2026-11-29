@@ -20,7 +20,7 @@ use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::Coach;
-use crate::modules::status::Status;
+use crate::status::Status;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE: usize = 256;

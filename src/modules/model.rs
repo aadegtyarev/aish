@@ -7,7 +7,6 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use std::sync::{Arc, Mutex};
 
-use super::status::Status;
 use crate::blocks::BlockTracker;
 use crate::llm::cmd::{self, is_aish_line, is_short_line, Cmd};
 use crate::llm::prefix::toggle_prefix;
@@ -17,6 +16,7 @@ use crate::llm::suggest::{LsCache, ModelSuggest};
 use crate::llm::{agent, find};
 use crate::llm::{ask, compact, Llm};
 use crate::module::{Env, ASK_TOGGLE};
+use crate::status::Status;
 use crate::task::{Task, TaskShared};
 
 /// Paints the prefix in the accent color and the rest as plain text.
