@@ -43,15 +43,17 @@ pub struct JobEnd {
     pub cmd: String,
 }
 
-/// Rows of the private `jobs=` / `jobend=` payload: `a\tb\tc\td` per line.
-fn job_fields(p: &[u8]) -> Vec<[String; 4]> {
+/// Rows of the private `jobs=` / `jobend=` payload: `id\tpid\tstate\tcmd` per line.
+fn job_rows(p: &[u8]) -> impl Iterator<Item = (u32, u32, String, String)> {
     percent_decode(&String::from_utf8_lossy(p))
         .lines()
         .filter_map(|l| {
-            let mut f = l.splitn(4, '\t').map(str::to_owned);
-            Some([f.next()?, f.next()?, f.next()?, f.next()?])
+            let mut f = l.splitn(4, '\t');
+            let (id, pid) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+            Some((id, pid, f.next()?.to_owned(), f.next()?.to_owned()))
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// Ring buffer of the most recent blocks.
@@ -189,9 +191,7 @@ impl Collector {
             self.blocks.push(block);
         }
     }
-}
 
-impl Collector {
     fn tagged(&self, params: &[&[u8]]) -> bool {
         match &self.nonce {
             None => true,
@@ -255,31 +255,25 @@ impl Perform for Collector {
                 debug_assert!(PRIVATE_PREFIX.ends_with(b"aish;"));
                 let payload = payload.join(&b';');
                 if let Some(p) = payload.strip_prefix(b"jobs=") {
-                    self.jobs = job_fields(p)
-                        .into_iter()
-                        .filter_map(|[id, pid, state, cmd]| {
-                            Some(JobRow {
-                                id: id.parse().ok()?,
-                                pid: pid.parse().ok()?,
-                                state,
-                                cmd,
-                            })
+                    self.jobs = job_rows(p)
+                        .map(|(id, pid, state, cmd)| JobRow {
+                            id,
+                            pid,
+                            state,
+                            cmd,
                         })
                         .collect();
                     self.jobs_changed = true;
                     return;
                 }
                 if let Some(p) = payload.strip_prefix(b"jobend=") {
-                    for [id, pid, status, cmd] in job_fields(p) {
-                        if let (Ok(id), Ok(pid)) = (id.parse(), pid.parse()) {
-                            self.job_ends.push(JobEnd {
-                                id,
-                                pid,
-                                status,
-                                cmd,
-                            });
-                        }
-                    }
+                    self.job_ends
+                        .extend(job_rows(p).map(|(id, pid, status, cmd)| JobEnd {
+                            id,
+                            pid,
+                            status,
+                            cmd,
+                        }));
                     self.jobs_changed = true;
                     return;
                 }
@@ -292,12 +286,8 @@ impl Perform for Collector {
                     self.path_version += 1;
                     return;
                 }
-                let cmd = match payload.split_at_checked(2) {
-                    Some((b"p=", p)) => Some(percent_decode(&String::from_utf8_lossy(p))),
-                    _ => None,
-                };
-                if cmd.is_some() {
-                    self.pending_cmd = cmd;
+                if let Some(p) = payload.strip_prefix(b"p=") {
+                    self.pending_cmd = Some(percent_decode(&String::from_utf8_lossy(p)));
                 }
             }
             _ => {}
