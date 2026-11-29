@@ -165,11 +165,19 @@ fn yes(a: &str) -> bool {
     matches!(a.to_lowercase().as_str(), "y" | "yes" | "1")
 }
 
-/// Where to start aish: "1" every bash, "2" also tmux, "3" manually. None:
+/// Where aish starts: in every interactive bash, also in tmux, or manually only.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    Bash,
+    Tmux,
+    Manual,
+}
+
+/// Asks where to start aish (answers 1, 2, 3). None:
 /// a wrong answer or no input (already said).
-fn ask_mode(interactive: bool) -> Option<String> {
+fn ask_mode(interactive: bool) -> Option<Start> {
     if !interactive {
-        return Some("1".to_owned());
+        return Some(Start::Bash);
     }
     let tm = if tmux_installed() {
         ""
@@ -182,17 +190,21 @@ fn ask_mode(interactive: bool) -> Option<String> {
         ),
         "1",
     )?;
-    if matches!(a.as_str(), "1" | "2" | "3") {
-        return Some(a);
+    match a.as_str() {
+        "1" => Some(Start::Bash),
+        "2" => Some(Start::Tmux),
+        "3" => Some(Start::Manual),
+        _ => {
+            eprintln!("aish: expected 1, 2 or 3");
+            None
+        }
     }
-    eprintln!("aish: expected 1, 2 or 3");
-    None
 }
 
 /// The startup files `mode` changes (only those that would really change).
-fn plan_changes(mode: &str, bashrc: &Path, tmux: &Path) -> Vec<FileChange> {
+fn plan_changes(mode: Start, bashrc: &Path, tmux: &Path) -> Vec<FileChange> {
     let mut changes = Vec::new();
-    if mode != "3" {
+    if mode != Start::Manual {
         let old = std::fs::read_to_string(bashrc).unwrap_or_default();
         let body = bashrc_block(&aish_path());
         changes.push(FileChange {
@@ -201,7 +213,7 @@ fn plan_changes(mode: &str, bashrc: &Path, tmux: &Path) -> Vec<FileChange> {
             added: block(&body).lines().count(),
         });
     }
-    if mode == "2" && tmux_installed() {
+    if mode == Start::Tmux && tmux_installed() {
         if let Ok(exe) = std::env::current_exe() {
             let body = format!("set -g default-shell {}", exe.display());
             let old = std::fs::read_to_string(tmux).unwrap_or_default();
@@ -229,47 +241,55 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
         eprintln!("aish init [ssh] [--remove] [--yes]");
         return 2;
     }
-    let remove = flags.iter().any(|f| f == "--remove");
-    let yes_all = flags.iter().any(|f| f == "--yes");
+    let has = |flag: &str| flags.iter().any(|f| f == flag);
     let Some(home) = home() else {
         eprintln!("aish: no HOME");
         return 1;
     };
-    let bashrc = home.join(".bashrc");
-    let tmux = home.join(".tmux.conf");
+    let (bashrc, tmux) = (home.join(".bashrc"), home.join(".tmux.conf"));
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    if flags.iter().any(|f| f == "ssh") {
-        if !interactive && !yes_all {
-            eprintln!(
-                "aish init: input is not a terminal — nothing changed (--yes applies the defaults)"
-            );
-            return 1;
-        }
-        if !crate::config::config_path().is_some_and(|p| p.exists()) {
-            let st = style();
-            println!("{}no config yet: run aish init first{}", st.dim, st.off);
-            return 0;
-        }
-        return ssh_step(!yes_all);
+    if has("ssh") {
+        ssh_only(interactive, has("--yes"))
+    } else if has("--remove") {
+        do_remove(&[bashrc, tmux])
+    } else {
+        setup(&bashrc, &tmux, interactive, has("--yes"))
     }
-    if remove {
-        return do_remove(&[bashrc, tmux]);
-    }
-    let st = style();
+}
 
-    // 1. where to start
-    let Some(mode) = ask_mode(interactive && !yes_all) else {
+/// `aish init ssh`: only the `ssh:` question.
+fn ssh_only(interactive: bool, yes_all: bool) -> i32 {
+    if !interactive && !yes_all {
+        eprintln!(
+            "aish init: input is not a terminal — nothing changed (--yes applies the defaults)"
+        );
         return 1;
-    };
+    }
+    if !crate::config::config_path().is_some_and(|p| p.exists()) {
+        let st = style();
+        println!("{}no config yet: run aish init first{}", st.dim, st.off);
+        return 0;
+    }
+    ssh_step(!yes_all)
+}
 
-    // 2. models
-    let cfg_path = crate::config::config_path();
-    let cfg_exists = cfg_path.as_ref().is_some_and(|p| p.exists());
-    let mut regenerate = !cfg_exists;
-    if cfg_exists {
-        let shown = cfg_path.as_deref().map(tilde).unwrap_or_default();
+/// A config made from the models found on this machine.
+struct NewConfig {
+    yaml: String,
+    chat: String,
+    comp: String,
+    names: String,
+}
+
+/// Offers a config from autodetect when there is none (or the user wants it
+/// regenerated).
+fn new_config(path: Option<&Path>, exists: bool, prompt: bool) -> Option<NewConfig> {
+    let st = style();
+    let mut regenerate = !exists;
+    if exists {
+        let shown = path.map(tilde).unwrap_or_default();
         println!("{}config exists, keeping: {shown}{}", st.dim, st.off);
-        if interactive && !yes_all {
+        if prompt {
             if let Some(a) = ask(
                 "Regenerate from autodetect (the old one goes to .bak)?",
                 "n",
@@ -278,37 +298,78 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
             }
         }
     }
-    let mut new_cfg: Option<(String, String, String, String)> = None;
-    if regenerate {
-        let d: Detected = firstrun::detect();
-        match d.config() {
-            Some((yaml, chat, comp)) => new_cfg = Some((yaml, chat, comp, d.names())),
-            None => println!(
-                "{}no models found (llama.cpp :8080, ollama, LM Studio, $OPENAI_API_KEY, $DEEPSEEK_API_KEY) — config not created{}",
-                st.dim, st.off
-            ),
-        }
+    if !regenerate {
+        return None;
     }
+    let d: Detected = firstrun::detect();
+    let Some((yaml, chat, comp)) = d.config() else {
+        println!(
+            "{}no models found (llama.cpp :8080, ollama, LM Studio, $OPENAI_API_KEY, $DEEPSEEK_API_KEY) — config not created{}",
+            st.dim, st.off
+        );
+        return None;
+    };
+    Some(NewConfig {
+        yaml,
+        chat,
+        comp,
+        names: d.names(),
+    })
+}
 
-    // 3. summary and apply
-    let changes = plan_changes(&mode, &bashrc, &tmux);
+/// Writes the startup file changes and the new config (the old one to `.bak`).
+fn apply(
+    changes: &[FileChange],
+    cfg: Option<(&NewConfig, &Path)>,
+    exists: bool,
+) -> Result<(), String> {
+    for c in changes {
+        write_with_backup(&c.path, &c.new).map_err(|e| format!("{}: {e}", tilde(&c.path)))?;
+    }
+    let Some((new, p)) = cfg else { return Ok(()) };
+    if exists {
+        let mut bak = p.as_os_str().to_owned();
+        bak.push(".bak");
+        std::fs::copy(p, PathBuf::from(bak)).map_err(|e| format!("backup: {e}"))?;
+    }
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    crate::fsio::write_atomic(p, &new.yaml, Some(0o600)).map_err(|e| format!("{}: {e}", tilde(p)))
+}
+
+/// The plain `aish init`: where to start, models, summary, apply.
+fn setup(bashrc: &Path, tmux: &Path, interactive: bool, yes_all: bool) -> i32 {
+    let st = style();
+    let prompt = interactive && !yes_all;
+    let Some(mode) = ask_mode(prompt) else {
+        return 1;
+    };
+    let cfg_path = crate::config::config_path();
+    let cfg_exists = cfg_path.as_ref().is_some_and(|p| p.exists());
+    let new_cfg = new_config(cfg_path.as_deref(), cfg_exists, prompt);
+
+    let changes = plan_changes(mode, bashrc, tmux);
     for c in &changes {
         println!("  {}  +{} lines", tilde(&c.path), c.added);
     }
-    if let (Some((_, chat, comp, names)), Some(p)) = (&new_cfg, &cfg_path) {
+    if let (Some(n), Some(p)) = (&new_cfg, &cfg_path) {
         let bak = if cfg_exists {
             ", old → config.yaml.bak"
         } else {
             ""
         };
         println!(
-            "  {}  chat: {chat} · complete: {comp} ({names}){bak}",
-            tilde(p)
+            "  {}  chat: {} · complete: {} ({}){bak}",
+            tilde(p),
+            n.chat,
+            n.comp,
+            n.names
         );
     }
     if changes.is_empty() && new_cfg.is_none() {
         println!("{}already set up{}", st.dim, st.off);
-        return ssh_step(interactive && !yes_all);
+        return ssh_step(prompt);
     }
     if !interactive && !yes_all {
         eprintln!(
@@ -325,30 +386,12 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
             }
         }
     }
-    for c in &changes {
-        if let Err(e) = write_with_backup(&c.path, &c.new) {
-            eprintln!("aish: {}: {e}", tilde(&c.path));
-            return 1;
-        }
+    let cfg = new_cfg.as_ref().zip(cfg_path.as_deref());
+    if let Err(e) = apply(&changes, cfg, cfg_exists) {
+        eprintln!("aish: {e}");
+        return 1;
     }
-    if let (Some((yaml, ..)), Some(p)) = (&new_cfg, &cfg_path) {
-        if cfg_exists {
-            let mut bak = p.as_os_str().to_owned();
-            bak.push(".bak");
-            if let Err(e) = std::fs::copy(p, PathBuf::from(bak)) {
-                eprintln!("aish: backup: {e}");
-                return 1;
-            }
-        }
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        if let Err(e) = crate::fsio::write_atomic(p, yaml, Some(0o600)) {
-            eprintln!("aish: {}: {e}", tilde(p));
-            return 1;
-        }
-    }
-    if ssh_step(interactive && !yes_all) != 0 {
+    if ssh_step(prompt) != 0 {
         return 1;
     }
     println!(

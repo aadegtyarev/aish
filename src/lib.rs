@@ -47,12 +47,96 @@ pub fn exec_bash(args: &[std::ffi::OsString], interactive: bool) -> std::io::Err
     }
     if interactive {
         cmd.arg("-i");
-    }
-    if interactive {
         // The fallback after a failed start: ~/.bashrc must not start aish again.
         cmd.env("AISH_DISABLE", "1");
     }
     cmd.args(args).exec()
+}
+
+/// Session nonce: our OSC 133 marks carry it, foreign ones (ssh, nested
+/// shells with their own integration) are ignored.
+fn session_nonce() -> String {
+    format!(
+        "{:x}{:x}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    )
+}
+
+/// The interactive bash that runs under the proxy.
+fn bash_command(rc: &std::path::Path, nonce: &str, ssh_alias: bool) -> Command {
+    let mut cmd = Command::new("bash");
+    cmd.arg("--rcfile")
+        .arg(rc)
+        .arg("-i")
+        .env("AISH", "1")
+        .env("AISH_NONCE", nonce);
+    if is_login() {
+        cmd.env("AISH_LOGIN", "1");
+    }
+    if ssh_alias {
+        // the alias runs this very binary
+        let exe = std::env::current_exe().unwrap_or_else(|_| "aish".into());
+        cmd.env("AISH_SSH_ALIAS", exe);
+    }
+    cmd
+}
+
+/// The line editor and the read end of the pipe that wakes the input thread.
+fn start_editor(
+    stdout: &std::fs::File,
+    tracker: &Arc<Mutex<blocks::BlockTracker>>,
+    modules: Option<&[String]>,
+    nonce: String,
+    llm: Arc<llm::Llm>,
+    ask_key: Option<editor::overlay::AskKey>,
+) -> Result<(editor::ctl::Shared, std::fs::File)> {
+    let (r, w) = nix::unistd::pipe()?;
+    for fd in [&r, &w] {
+        nix::fcntl::fcntl(
+            fd.as_raw_fd(),
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )?;
+    }
+    let ctl = editor::ctl::Controller::start(
+        stdout.try_clone()?,
+        tracker.clone(),
+        modules,
+        nonce,
+        std::fs::File::from(w),
+        llm,
+        ask_key,
+    );
+    Ok((ctl, std::fs::File::from(r)))
+}
+
+/// Follow window resizes and give the screen back if aish is killed.
+fn watch_signals(
+    signals: term::Signals,
+    child: u32,
+    m_sig: std::fs::File,
+    ed: Option<editor::ctl::Shared>,
+    gate: Option<Arc<editor::overlay::Gate>>,
+) {
+    signals.watch(
+        child,
+        move || {
+            let apply = || term::set_window_size(m_sig.as_raw_fd(), &term::window_size());
+            match &ed {
+                Some(c) => {
+                    editor::ctl::with(c, (), |g| g.resize(apply));
+                }
+                None => apply(),
+            }
+        },
+        move || {
+            if let Some(g) = &gate {
+                g.emergency_restore(); // overlay open: give the screen back
+            }
+        },
+    );
 }
 
 /// Run the shell under the proxy; returns its exit code.
@@ -77,30 +161,9 @@ pub fn run() -> Result<i32> {
     pty::clear_nonblock(1);
     let rc = shell::install_rc()?;
     let signals = term::Signals::register()?;
-    let mut cmd = Command::new("bash");
-    // Session nonce: our OSC 133 marks carry it, foreign ones (ssh, nested
-    // shells with their own integration) are ignored.
-    let nonce = format!(
-        "{:x}{:x}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    );
-    cmd.arg("--rcfile")
-        .arg(&rc)
-        .arg("-i")
-        .env("AISH", "1")
-        .env("AISH_NONCE", &nonce);
-    if is_login() {
-        cmd.env("AISH_LOGIN", "1");
-    }
-    if ssh_alias {
-        // the alias runs this very binary
-        let exe = std::env::current_exe().unwrap_or_else(|_| "aish".into());
-        cmd.env("AISH_SSH_ALIAS", exe);
-    }
-    let (mut child, master) = pty::spawn(cmd, &term::window_size())?;
+    let nonce = session_nonce();
+    let (mut child, master) =
+        pty::spawn(bash_command(&rc, &nonce, ssh_alias), &term::window_size())?;
 
     let raw = term::RawGuard::enter();
     let tracker = Arc::new(Mutex::new(blocks::BlockTracker::with_nonce(nonce.clone())));
@@ -119,45 +182,20 @@ pub fn run() -> Result<i32> {
     };
     let is_tty = raw.is_some();
     let (ed, wake_r) = if is_tty && editor::ctl::wanted() {
-        let (r, w) = nix::unistd::pipe()?;
-        for fd in [&r, &w] {
-            nix::fcntl::fcntl(
-                fd.as_raw_fd(),
-                nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
-            )?;
-        }
-        let ctl = editor::ctl::Controller::start(
-            stdout.try_clone()?,
-            tracker.clone(),
+        let (ctl, r) = start_editor(
+            &stdout,
+            &tracker,
             enabled_modules.as_deref(),
             nonce,
-            std::fs::File::from(w),
             llm,
             ask_key,
-        );
-        (Some(ctl), Some(std::fs::File::from(r)))
+        )?;
+        (Some(ctl), Some(r))
     } else {
         (None, None)
     };
     let gate = ed.as_ref().map(|c| editor::ctl::lock(c).gate());
-    let (ed_w, gate_w) = (ed.clone(), gate.clone());
-    signals.watch(
-        child.id(),
-        move || {
-            let apply = || term::set_window_size(m_sig.as_raw_fd(), &term::window_size());
-            match &ed_w {
-                Some(c) => {
-                    editor::ctl::with(c, (), |g| g.resize(apply));
-                }
-                None => apply(),
-            }
-        },
-        move || {
-            if let Some(g) = &gate_w {
-                g.emergency_restore(); // overlay open: give the screen back
-            }
-        },
-    );
+    watch_signals(signals, child.id(), m_sig, ed.clone(), gate.clone());
     let ed_in = ed.clone().zip(wake_r);
     std::thread::spawn(move || pty::pump_input(stdin, m_in, is_tty, ed_in));
     let (done_tx, done_rx) = mpsc::channel();

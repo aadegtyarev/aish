@@ -360,6 +360,48 @@ fn own_aish(m: &Master) -> Result<Option<String>, String> {
     Ok(out.lines().next().map(str::to_owned))
 }
 
+/// The server's own aish takes the session (`Some(exit code)`) unless
+/// `force_local` or the host is in `ssh: {local}`.
+fn own_session(
+    m: &Master,
+    force_local: bool,
+    cfg: &Result<Option<Config>, String>,
+) -> Result<Option<i32>, String> {
+    let listed = cfg
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .is_some_and(|c| in_local_list(&c.ssh.local, &m.host));
+    if force_local || listed {
+        return Ok(None);
+    }
+    let Some(path) = own_aish(m)? else {
+        return Ok(None);
+    };
+    dim(&mode_line(m.short(), true));
+    passthrough_mark();
+    Ok(Some(m.tty(&format!("AISH_LOGIN=1 exec {}", quote(&path)))))
+}
+
+/// The gateway the server's aish reaches the laptop's models through: the
+/// forwarded port and its token.
+fn start_gateway(m: &Master, cfg: &Config) -> Result<(u16, String), String> {
+    let token = rand_hex(32)?;
+    let _ = std::fs::remove_file(&m.gw_sock);
+    let l = std::os::unix::net::UnixListener::bind(&m.gw_sock).map_err(|e| e.to_string())?;
+    let _ = std::fs::set_permissions(
+        &m.gw_sock,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    );
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?);
+    let put_dir = gateway::put_dir(&home, m.short());
+    gateway::serve(
+        l,
+        Arc::new(gateway::Gateway::new(token.clone(), cfg, put_dir)),
+    );
+    Ok((m.forward()?, token))
+}
+
 /// The interactive session; `Err` means plain ssh instead (nothing started).
 /// The server's own aish is used when it has one, unless `force_local`
 /// (`--local`) or the host is in `ssh: {local}`; else the laptop's models,
@@ -372,17 +414,8 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
         .map(Config::parse)
         .transpose()
         .map_err(|e| e.to_string());
-    let listed = cfg
-        .as_ref()
-        .ok()
-        .and_then(Option::as_ref)
-        .is_some_and(|c| in_local_list(&c.ssh.local, &m.host));
-    if !force_local && !listed {
-        if let Some(path) = own_aish(m)? {
-            dim(&mode_line(m.short(), true));
-            passthrough_mark();
-            return Ok(m.tty(&format!("AISH_LOGIN=1 exec {}", quote(&path))));
-        }
+    if let Some(code) = own_session(m, force_local, &cfg)? {
+        return Ok(code);
     }
     let (src, cfg) = src.zip(cfg?).ok_or("no aish config to share")?;
     let cfg_dir = cfg_path.parent().unwrap_or(Path::new("."));
@@ -398,21 +431,7 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     sync::pull(m, &dir, cfg_dir, memory)?;
     sync::drop_dead_gw(m, &dir)?;
 
-    let token = rand_hex(32)?;
-    let _ = std::fs::remove_file(&m.gw_sock);
-    let l = std::os::unix::net::UnixListener::bind(&m.gw_sock).map_err(|e| e.to_string())?;
-    let _ = std::fs::set_permissions(
-        &m.gw_sock,
-        std::os::unix::fs::PermissionsExt::from_mode(0o600),
-    );
-    let home = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?);
-    let put_dir = gateway::put_dir(&home, m.short());
-    gateway::serve(
-        l,
-        Arc::new(gateway::Gateway::new(token.clone(), &cfg, put_dir)),
-    );
-    let port = m.forward()?;
-
+    let (port, token) = start_gateway(m, &cfg)?;
     let files = sync::collect(cfg_dir, memory);
     let config = sync::rewrite_config(&src)?;
     sync::push(m, &dir, &config, &format!("{port} {token}"), &files)?;
