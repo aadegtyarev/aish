@@ -28,6 +28,11 @@ version and date, and the release notes on GitHub are taken from it.
 - The `memory` and `skill_save` rows show the lines removed and added (`memory (-1 +2 lines)`)
   instead of the size, so a rewrite that should have removed a note but replaced it is visible.
 
+### Fixed
+
+- The language coach no longer shows an answer as a correction: for "reply with the word pong" a small
+  model replied "pong", shown as `✎ Better: pong`. A correction must stay close to the question.
+
 ## [0.4.9] - 2026-11-29
 
 ### Added

@@ -28,6 +28,13 @@ fn norm(s: &str) -> String {
 /// The pending correction of one question.
 pub struct Fix(Option<Receiver<String>>);
 
+/// A correction changes a few characters; anything further is the model answering,
+/// translating or rewriting the question instead (small models follow it as an order).
+fn close(fix: &str, q: &str) -> bool {
+    let (a, b) = (norm(fix), norm(q));
+    super::cmd::edit_distance(&a, &b) * 2 <= a.chars().count().max(b.chars().count())
+}
+
 impl Fix {
     /// Ask for the correction of `q` now (nothing for an empty question, `coach: off`,
     /// or a non-ASCII question when the language is English: it would be translated).
@@ -64,7 +71,7 @@ ONLY the corrected question, or exactly OK if it is already correct or not in {l
                 return;
             };
             let r = r.trim().lines().next().unwrap_or("").trim();
-            if r != "OK" && !norm(r).is_empty() && norm(r) != norm(&q) {
+            if r != "OK" && !norm(r).is_empty() && norm(r) != norm(&q) && close(r, &q) {
                 let _ = tx.send(r.to_owned());
             }
         });
@@ -98,5 +105,13 @@ mod tests {
             norm("what does chmod 755 do?")
         );
         assert_ne!(norm("how to list file"), norm("how to list files"));
+    }
+
+    #[test]
+    fn an_answer_is_not_a_correction() {
+        assert!(close("How do I list files?", "how i list files"));
+        assert!(close("which process uses the most memory?", "wich proces use most memory"));
+        assert!(!close("pong", "reply with the single word pong"));
+        assert!(!close("Use df -h to see free space.", "how much free disk space?"));
     }
 }
