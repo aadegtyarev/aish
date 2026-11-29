@@ -614,6 +614,13 @@ pub fn config_command(llm: &Llm) -> String {
     editor_command(llm.path())
 }
 
+/// `aish init` by the absolute path of this binary: a line starting with `aish`
+/// would be intercepted again, so bash must run the program itself.
+pub fn init_command() -> String {
+    let exe = std::env::current_exe().unwrap_or_else(|_| "aish".into());
+    format!("{} init", crate::shell::quote(&exe.to_string_lossy()))
+}
+
 /// Same for the model's memory file.
 pub fn memory_command(llm: &Llm) -> String {
     editor_command(llm.memory_path().as_ref())

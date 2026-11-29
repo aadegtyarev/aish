@@ -156,6 +156,21 @@ fn aish_status_switch_and_config_prefill() {
 }
 
 #[test]
+fn aish_init_in_a_session_runs_the_program() {
+    let home = TempDir::new().unwrap();
+    let m = answering_mock();
+    let mut p = with_config(&home, &m);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("aish init\r").unwrap();
+    p.expect("E> ").unwrap();
+    p.expect("debug/aish").unwrap();
+    settle();
+    p.send("\r").unwrap();
+    p.expect("Start aish: 1").unwrap();
+}
+
+#[test]
 fn first_run_probe_writes_config_and_says_so_once() {
     let home = TempDir::new().unwrap();
     let m = Mock::start(|_, c| {

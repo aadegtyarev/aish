@@ -227,7 +227,7 @@ fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, 
                 None
             });
         }
-        Cmd::Init => t.finish(Some("aish init".into())),
+        Cmd::Init => t.finish(Some(cmd::init_command())),
         Cmd::Config => t.finish(Some(cmd::config_command(llm))),
         Cmd::Memory => t.finish(Some(cmd::memory_command(llm))),
         Cmd::Skills(Some(n)) => match cmd::skill_command(llm, &n) {
