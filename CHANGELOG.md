@@ -14,7 +14,8 @@ version and date, and the release notes on GitHub are taken from it.
 - 32-bit ARM (armv7, hard-float): a static tarball and an `armhf` apt package, so Wiren Board WB6/WB7 and
   32-bit Raspberry Pi OS can `apt install aish`; `aish update` and `aish ssh` know the arch too.
 - `aish put FILE...` on a server of an `aish ssh` laptop session sends files to the laptop's
-  `~/Downloads/aish/<host>/` (never overwrites, 512 MiB per file, regular files only).
+  downloads folder, `aish/<host>/` (XDG download dir, else `~/Downloads`; never overwrites, 512 MiB
+  per file, keeps 1 GiB free, one upload at a time, regular files only).
 
 ### Fixed
 
