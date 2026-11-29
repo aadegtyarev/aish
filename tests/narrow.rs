@@ -1073,7 +1073,7 @@ fn coach_line_and_sentence_ghost() {
             "{}",
             t.scr.dump()
         );
-        t.send("? how do\r");
+        t.send("? how do i list all the file in this foldr\r");
         t.wait_for("Sure thing.");
         t.pump_for(Duration::from_millis(500));
         t.assert_clean();

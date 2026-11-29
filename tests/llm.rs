@@ -2639,10 +2639,10 @@ fn coach_mock() -> Mock {
             mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
         } else if b.contains("Correct the spelling") {
             let fixed = match () {
-                _ if b.contains("slow") => "a slow fixed question?",
+                _ if b.contains("slow") => "a slower one",
                 _ if b.contains("chmod") => "What does `chmod 755` do?",
                 _ if b.contains("sure") => "OK",
-                _ => "how do I list files?",
+                _ => "how does",
             };
             if b.contains("slow") {
                 std::thread::sleep(Duration::from_millis(800));
@@ -2683,7 +2683,7 @@ fn coach_on_completes_and_corrects_questions() {
     p.send("? how do").unwrap();
     p.expect(" I list files").unwrap(); // ghost: the whole reply minus the typed text
     p.send("\r").unwrap();
-    p.expect("✎ Better: how do I list files?").unwrap(); // ready first: before the answer
+    p.expect("✎ Better: how does").unwrap(); // ready first: before the answer
     p.expect("Sure thing.").unwrap();
     p.expect("E> ").unwrap();
     // a reply that does not start with the typed text: no ghost
@@ -2718,7 +2718,7 @@ fn coach_correction_comes_after_a_slow_answer_and_is_not_shown_when_pointless() 
     settle();
     p.send_line("? a slow one").unwrap();
     p.expect("Sure thing.").unwrap();
-    p.expect("✎ Better: a slow fixed question?").unwrap();
+    p.expect("✎ Better: a slower one").unwrap();
     p.expect("E> ").unwrap();
     for q in ["? sure ok", "? what does chmod 755 do", "? как дела"] {
         settle();

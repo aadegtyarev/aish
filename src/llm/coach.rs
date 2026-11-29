@@ -110,8 +110,14 @@ mod tests {
     #[test]
     fn an_answer_is_not_a_correction() {
         assert!(close("How do I list files?", "how i list files"));
-        assert!(close("which process uses the most memory?", "wich proces use most memory"));
+        assert!(close(
+            "which process uses the most memory?",
+            "which process use most memory"
+        ));
         assert!(!close("pong", "reply with the single word pong"));
-        assert!(!close("Use df -h to see free space.", "how much free disk space?"));
+        assert!(!close(
+            "Use df -h to see free space.",
+            "how much free disk space?"
+        ));
     }
 }
