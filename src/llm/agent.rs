@@ -603,7 +603,7 @@ fn show_block(b: &Block, start: Option<usize>, max: usize) -> String {
     let head = format!(
         "command: {}\nexit: {}\ncwd: {}\n",
         b.command,
-        b.exit_code.map_or("?".into(), |c| c.to_string()),
+        context::exit_str(b.exit_code),
         b.cwd
     );
     let Some(a) = start.map(|a| a.max(1)) else {
@@ -955,9 +955,9 @@ fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
         let (out, code, timed_out) = run_plan(&pl, &cwd, env.cancel);
         let lines = out.lines().count();
         let tail = if timed_out {
-            " · timeout 10 s".to_owned()
+            format!(" · timeout {} s", RUN_TIMEOUT.as_secs())
         } else if code != Some(0) {
-            format!(" · exit {}", code.map_or("?".into(), |c| c.to_string()))
+            format!(" · exit {}", context::exit_str(code))
         } else {
             format!(" · {lines} lines")
         };
@@ -1299,13 +1299,11 @@ impl Drive<'_> {
         if context::budget_tokens(next.window) >= context::budget_tokens(self.t.window) {
             return;
         }
-        let max = context::budget_tokens(next.window) * context::CHARS_PER_TOKEN;
-        for m in self.turn.msgs.iter_mut().take(1) {
+        let max = context::budget_chars(next.window);
+        if let Some(m) = self.turn.msgs.first_mut() {
             for part in &mut m.parts {
                 if let aish_llm::Part::Text(x) = part {
-                    if x.chars().count() > max + 400 {
-                        *x = trim_middle(x, max + 400);
-                    }
+                    *x = trim_middle(x, max + 400);
                 }
             }
         }
@@ -1655,7 +1653,7 @@ impl Pending {
         if !same && (typed || !small_edit(&self.proposed, ran)) {
             return None;
         }
-        let code = block.exit_code.map_or("?".into(), |c| c.to_string());
+        let code = context::exit_str(block.exit_code);
         let mut res = String::new();
         if !same {
             res.push_str(&format!(

@@ -17,6 +17,16 @@ pub fn budget_tokens(window: Option<u64>) -> usize {
     window.map_or(6000, |w| (w / 4).min(6000) as usize).max(500)
 }
 
+/// The same budget in characters.
+pub fn budget_chars(window: Option<u64>) -> usize {
+    budget_tokens(window) * CHARS_PER_TOKEN
+}
+
+/// A block's exit code for the model and the screen: `?` while unknown.
+pub fn exit_str(code: Option<i32>) -> String {
+    code.map_or("?".into(), |c| c.to_string())
+}
+
 /// Keep head (1/3) and tail (2/3) of `s` within `max` chars.
 pub fn trim_middle(s: &str, max: usize) -> String {
     let n = s.chars().count();
@@ -85,7 +95,7 @@ fn git(args: &[&str], cwd: &str) -> Option<String> {
 }
 
 fn fmt_block(i: usize, b: &Block, out_budget: usize) -> String {
-    let code = b.exit_code.map_or("?".into(), |c| c.to_string());
+    let code = exit_str(b.exit_code);
     let out = trim_middle(b.output.trim_end(), out_budget);
     format!(
         "--- command {i}: {}\nexit: {code}, duration: {:.1}s\noutput:\n{out}\n",
@@ -117,7 +127,7 @@ pub fn build(tracker: &Arc<Mutex<BlockTracker>>, n: usize, window: Option<u64>) 
             s.push('\n');
         }
     }
-    let total = budget_tokens(window) * CHARS_PER_TOKEN;
+    let total = budget_chars(window);
     let per = (total / blocks.len().max(1)).max(400);
     for (i, b) in blocks.iter().enumerate() {
         s.push_str(&fmt_block(i + 1, b, per));

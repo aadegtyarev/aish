@@ -545,13 +545,13 @@ fn set_model(llm: &Llm, role: &str, r: &str) -> Vec<Ln> {
     let Ok(new) = cfg.resolve_ref(r, &Setting::Unset) else {
         return vec![Ln::dim(bad_ref(&cfg, r))];
     };
-    let want = format!("{}/{}", new.provider.id, new.alias);
+    let want = super::label(&new);
     // the model goes to the front, the rest stay as fallbacks
     let mut refs = vec![r.to_owned()];
     for old in cfg.role(role).map(|x| x.ids.clone()).unwrap_or_default() {
         let same = cfg
             .resolve_ref(&old, &Setting::Unset)
-            .is_ok_and(|o| format!("{}/{}", o.provider.id, o.alias) == want);
+            .is_ok_and(|o| super::label(&o) == want);
         if !same {
             refs.push(old);
         }
@@ -563,8 +563,7 @@ fn set_model(llm: &Llm, role: &str, r: &str) -> Vec<Ln> {
         |c| {
             // the whole list must read back as written
             c.role(role).is_some_and(|x| x.ids == refs)
-                && c.resolve(role)
-                    .is_ok_and(|x| format!("{}/{}", x.provider.id, x.alias) == want)
+                && c.resolve(role).is_ok_and(|x| super::label(&x) == want)
         },
     );
     let mut v = Vec::new();

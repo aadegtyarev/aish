@@ -15,7 +15,6 @@ use aish_editor::{Ctx, Handle, Handled, Key, Plugin};
 use aish_llm::{Message, Request};
 
 use super::cmd::is_aish_line;
-use super::mask::mask;
 use super::prefix::{is_model_line, parse, Form};
 use super::Locked;
 use super::{Llm, Target};
@@ -291,7 +290,8 @@ fn worker(
             res = ask(t, tracker, ls, &job, sentence.as_deref());
             match &res {
                 Err(e) if super::failover(e) && !job.cancel.load(Ordering::Relaxed) => {
-                    if super::is_down_error(e) {
+                    // a mere timeout of a short request does not mark the model down
+                    if !matches!(e, aish_llm::Error::Timeout) {
                         llm.mark_failed("complete", &t.label);
                     }
                 }
@@ -344,7 +344,7 @@ fn ask(
                     format!(
                         "$ {} (exit {})",
                         b.command.lines().next().unwrap_or(""),
-                        b.exit_code.map_or("?".into(), |c| c.to_string())
+                        super::context::exit_str(b.exit_code)
                     )
                 })
                 .collect::<Vec<_>>(),
@@ -365,9 +365,7 @@ fn ask(
         ),
     };
     ctx.push_str(typed);
-    if !t.local {
-        ctx = mask(&ctx);
-    }
+    let ctx = t.outbound(&ctx);
     let req = Request {
         max_tokens: if sentence.is_some() { 96 } else { 48 },
         temperature: Some(0.0),

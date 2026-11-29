@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use aish_llm::{Error, Kind, Message, Request};
 
-use super::mask::mask;
 use super::render::sanitize;
 use super::{Llm, Target};
 use crate::config::{Config, PromptEdit, Setting};
@@ -98,7 +97,7 @@ impl Llm {
 
 /// The question the judge is shown: masked unless local, short.
 fn user_json(t: &Target, cmd: &str, cwd: &str, question: &str) -> String {
-    let m = |s: &str| if t.local { s.to_owned() } else { mask(s) };
+    let m = |s: &str| t.outbound(s);
     let q: String = question.chars().take(MAX_QUESTION).collect();
     serde_json::json!({"command": m(cmd), "cwd": m(cwd), "user_request": m(&q)}).to_string()
 }

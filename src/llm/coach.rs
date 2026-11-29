@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use aish_llm::{Message, Request};
 
 use super::agent::reply_language;
-use super::mask::mask;
 use super::render::Renderer;
 use super::Llm;
 use crate::config::Coach;
@@ -48,11 +47,7 @@ impl Fix {
         if english && q.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) {
             return Fix(None);
         }
-        let q = if t.local {
-            q.trim().to_owned()
-        } else {
-            mask(q.trim())
-        };
+        let q = t.outbound(q.trim());
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let req = Request {

@@ -49,6 +49,17 @@ use aish_llm::{Endpoint, Kind, Message};
 
 use crate::config::{self, Config, ProviderType, Setting};
 
+impl Target {
+    /// `s` as sent: masked unless the provider is local.
+    pub fn outbound(&self, s: &str) -> String {
+        if self.local {
+            s.to_owned()
+        } else {
+            mask::mask(s)
+        }
+    }
+}
+
 /// A role resolved to something we can call.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -181,7 +192,7 @@ impl Llm {
 
     /// The context window of the model in tokens: `context_window` from the
     /// config, else what a local llama.cpp server says (`/props`, asked once
-    /// per model), else [`compact::default_window`].
+    /// per model), else [`compact::DEFAULT_WINDOW`].
     pub fn window(&self, t: &Target) -> u64 {
         if let Some(w) = t.window {
             return w;
@@ -201,7 +212,7 @@ impl Llm {
                 return n;
             }
         }
-        compact::default_window()
+        compact::DEFAULT_WINDOW
     }
 
     /// The window as far as it is known without asking the server.
@@ -209,7 +220,7 @@ impl Llm {
         let key = format!("{} {}", t.ep.url, t.ep.model);
         t.window
             .or_else(|| self.windows.locked().get(&key).copied().flatten())
-            .unwrap_or_else(compact::default_window)
+            .unwrap_or(compact::DEFAULT_WINDOW)
     }
 
     /// The model that writes summaries: `compact.model`, else `chat`.
@@ -284,7 +295,7 @@ impl Llm {
         t.contains(' ') && (first == "aish" || self.command().as_deref() == Some(first))
     }
 
-    /// What to call the command in messages.
+    /// `id` is the role's only model for this session.
     pub fn set_override(&self, role: &str, id: &str) {
         self.over.locked().insert(role.to_owned(), id.to_owned());
     }
@@ -326,7 +337,7 @@ impl Llm {
                 effort: r.effort.clone(),
             },
             provider: r.provider.id.clone(),
-            label: format!("{}/{}", r.provider.id, r.alias),
+            label: label(r),
             window: r.model.context_window.clone().value(),
             local: is_local(&r.provider.url),
             native_search: match &r.model.web {
@@ -338,10 +349,7 @@ impl Llm {
                 }
             },
             tools: !matches!(r.model.tools, Setting::Off)
-                && !self
-                    .no_tools
-                    .locked()
-                    .contains(&format!("{}/{}", r.provider.id, r.alias)),
+                && !self.no_tools.locked().contains(&label(r)),
         }
     }
 
@@ -374,7 +382,7 @@ impl Llm {
     /// `provider/alias` of every model of the role, configured order (a
     /// session override replaces them).
     pub fn labels(&self, role: &str) -> Vec<String> {
-        self.resolved(role, |r| format!("{}/{}", r.provider.id, r.alias))
+        self.resolved(role, label)
     }
 
     /// `f` of each model of the role in configured order (a session override
@@ -465,15 +473,9 @@ pub fn fail_memory() -> Duration {
         .map_or(Duration::from_secs(60), Duration::from_millis)
 }
 
-/// Errors that also mark the model down (a mere timeout of a short
-/// suggestion request does not).
-pub fn is_down_error(e: &aish_llm::Error) -> bool {
-    use aish_llm::Error;
-    match e {
-        Error::Connect(_) => true,
-        Error::Http { status, .. } => *status == 404 || *status >= 500,
-        _ => false,
-    }
+/// `provider/alias`: how a model is named in messages and memory.
+pub(crate) fn label(r: &config::Resolved<'_>) -> String {
+    format!("{}/{}", r.provider.id, r.alias)
 }
 
 /// Errors that make the next model of a role worth trying (nothing was

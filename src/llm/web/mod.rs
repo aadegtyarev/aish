@@ -2,9 +2,6 @@
 //! an ordered chain of backends (one small file per backend). The tools are
 //! read-only and run on the spot. Everything that leaves the machine (queries,
 //! URLs) goes through the secret masker, also for local providers.
-//!
-//! Not an editor `Module`: it has no editor plugin or lifecycle hook, it only
-//! serves the agent loop (`llm/agent.rs`); it is switched by the `web:` config.
 
 mod brave;
 mod ddg;

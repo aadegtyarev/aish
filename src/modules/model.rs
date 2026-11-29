@@ -189,11 +189,7 @@ impl Module for ModelModule {
                 None
             }),
             Form::Question { blocks, text, .. } => {
-                let p = ask::Parsed {
-                    blocks,
-                    question: text,
-                };
-                ask::spawn(llm, tracker, target, p, t);
+                ask::spawn(llm, tracker, target, blocks, text, t);
             }
             Form::New | Form::Help | Form::Chat => {}
         }

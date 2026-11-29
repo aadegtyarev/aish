@@ -25,12 +25,6 @@ Never claim or undo a change no command made; say so if nothing changed. \
 About aish itself read /usr/share/doc/aish/ or github.com/aadegtyarev/aish instead of guessing; \
 `aish help` lists its commands.";
 
-/// A question: how many blocks of context, and the text.
-pub struct Parsed {
-    pub blocks: usize,
-    pub question: String,
-}
-
 /// Short, user-facing reason for an error.
 pub fn short_reason(e: &Error, t: &Target) -> String {
     match e {
@@ -122,12 +116,13 @@ pub fn spawn(
     llm: Arc<Llm>,
     tracker: Arc<Mutex<BlockTracker>>,
     target: Target,
-    p: Parsed,
+    blocks: usize,
+    question: String,
     task: Task,
 ) {
     run_task(task, move |task| {
         skills::refresh(&llm);
-        let q = match p.question.as_str() {
+        let q = match question.as_str() {
             "" => DEFAULT_Q,
             q => q,
         };
@@ -138,7 +133,7 @@ pub fn spawn(
             }
             None => q.to_owned(),
         };
-        let mut ctx = context::build(&tracker, p.blocks, target.window);
+        let mut ctx = context::build(&tracker, blocks, target.window);
         let jobs = llm.jobs.locked().describe();
         if !jobs.starts_with("no ") {
             ctx.push_str(&format!("background jobs:\n{jobs}\n"));
@@ -193,14 +188,14 @@ fn run_turn(
         };
         // measured on gpt-oss-20b: without it a request to do something gets the
         // command as text; with it questions still get answers, not runs
-        let (task, q) =
+        let (act, verb) =
             if llm.tool_on("run") && llm.run_mode() != RunMode::Off {
                 ("If the user asks you to do something, do it with run: the changing commands too, \
 sudo included (the user approves each), never just show them; ", "for")
             } else {
                 ("", "For")
             };
-        format!("\n({skill}{task}{q} a question, get the facts with your tools, then answer;{mem} otherwise just reply.)")
+        format!("\n({skill}{act}{verb} a question, get the facts with your tools, then answer;{mem} otherwise just reply.)")
     } else {
         String::new()
     };
@@ -246,7 +241,7 @@ pub fn tail_lines(s: &str, lines: usize, max_chars: usize) -> (String, usize) {
 
 /// The context text of an overlay question (unmasked).
 pub fn overlay_context(s: &Screen, window: Option<u64>) -> String {
-    let max = context::budget_tokens(window) * context::CHARS_PER_TOKEN;
+    let max = context::budget_chars(window);
     let (tail, _) = tail_lines(&s.tail, OVERLAY_LINES, max);
     let mut c = format!(
         "A program is running in the terminal.\nrunning command: {}\nlocal shell cwd: {}\n",

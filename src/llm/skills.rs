@@ -174,10 +174,7 @@ fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>
         .filter(|r| !cache.contains_key(&key(r)))
         .cloned()
         .collect();
-    ask.push(match t.local {
-        true => q.to_owned(),
-        false => mask(q),
-    });
+    ask.push(t.outbound(q));
     let Some(mut got) = aish_llm::embed(&t.ep, &ask) else {
         tracing::debug!("skills.match: no embeddings, using word overlap");
         llm.mark_failed("embed", &t.label);

@@ -13,9 +13,7 @@ use crate::task::Task;
 
 /// The window assumed when neither the config nor the server says: the
 /// smallest aish is built for (and the common minimum of remote APIs).
-pub fn default_window() -> u64 {
-    32768
-}
+pub const DEFAULT_WINDOW: u64 = 32768;
 
 /// No model this small is in use: below this the window is not looked up.
 const MIN_WINDOW: u64 = 2048;
