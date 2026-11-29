@@ -5,6 +5,7 @@
 //! here ([`gateway`]), so API keys never leave this machine.
 
 mod gateway;
+pub mod put;
 mod sync;
 
 use std::ffi::OsString;
@@ -404,7 +405,13 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
         &m.gw_sock,
         std::os::unix::fs::PermissionsExt::from_mode(0o600),
     );
-    gateway::serve(l, Arc::new(gateway::Gateway::new(token.clone(), &cfg)));
+    let put_dir = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?)
+        .join("Downloads/aish")
+        .join(m.short());
+    gateway::serve(
+        l,
+        Arc::new(gateway::Gateway::new(token.clone(), &cfg, put_dir)),
+    );
     let port = m.forward()?;
 
     let files = sync::collect(cfg_dir, memory);

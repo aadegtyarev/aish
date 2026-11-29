@@ -215,6 +215,10 @@ const HELP: &[(&str, &str)] = &[
         "ssh [options] host",
         "ssh with aish on the server; models and memory stay here",
     ),
+    (
+        "put <file>...",
+        "on an aish ssh server: send files to the laptop",
+    ),
     ("help", "this help"),
 ];
 

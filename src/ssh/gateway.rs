@@ -2,16 +2,21 @@
 //! that the server reaches through an ssh remote forward. A request to
 //! `/p/<provider>/<rest>` with the session token goes to `<origin>/<rest>` of
 //! that configured provider with the real key; the answer is copied back as it
-//! arrives (SSE streams). Nothing else is proxied.
+//! arrives (SSE streams). `PUT /put/<name>` stores a file from the server under
+//! `~/Downloads/aish/<host>/`. Nothing else is served.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::Config;
 
 const MAX_BODY: u64 = 64 << 20;
+/// The biggest file `aish put` may send.
+pub const PUT_MAX: u64 = 512 << 20;
 const MAX_LINE: u64 = 8192;
 const MAX_HEADERS: usize = 100;
 /// Request headers that are not the client's to pass on: ours to set, or hop-by-hop.
@@ -36,11 +41,13 @@ pub struct Upstream {
 pub struct Gateway {
     token: String,
     providers: Vec<Upstream>,
+    /// Where `PUT /put/<name>` files go.
+    put_dir: PathBuf,
 }
 
 impl Gateway {
     /// Every provider of the config, keyed by id; the keys are resolved here.
-    pub fn new(token: String, cfg: &Config) -> Gateway {
+    pub fn new(token: String, cfg: &Config, put_dir: PathBuf) -> Gateway {
         let providers = cfg
             .providers
             .iter()
@@ -52,7 +59,11 @@ impl Gateway {
                 })
             })
             .collect();
-        Gateway { token, providers }
+        Gateway {
+            token,
+            providers,
+            put_dir,
+        }
     }
 
     fn authorized(&self, req: &Req) -> bool {
@@ -69,6 +80,74 @@ impl Gateway {
         let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
         let up = self.providers.iter().find(|p| p.id == id).ok_or(404u16)?;
         Ok((format!("{}/{rest}", up.origin), up))
+    }
+}
+
+/// A name that is one plain file name.
+fn plain_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 255
+        && n != "."
+        && n != ".."
+        && !n.contains('/')
+        && !n.chars().any(char::is_control)
+}
+
+/// `name` for `n == 0`, else `name (n)` with the number before the extension.
+fn numbered(name: &str, n: u32) -> String {
+    let p = Path::new(name);
+    if n == 0 {
+        return name.to_owned();
+    }
+    let (Some(stem), Some(ext)) = (p.file_stem(), p.extension()) else {
+        return format!("{name} ({n})");
+    };
+    format!("{} ({n}).{}", stem.to_string_lossy(), ext.to_string_lossy())
+}
+
+/// `path` with the home dir written as `~`.
+fn tilde(path: &Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+impl Gateway {
+    /// `PUT /put/<name>`: the body goes to a temp file in the put dir and is
+    /// renamed to `name` there (a taken name gets ` (1)`, ...). The answer is the path.
+    fn put(&self, req: &Req, body: &mut impl Read, s: &UnixStream) -> io::Result<()> {
+        let name = percent_encoding::percent_decode_str(&req.path["/put/".len()..])
+            .decode_utf8()
+            .ok()
+            .filter(|n| plain_name(n));
+        let Some(name) = name else {
+            return status(s, 400, "bad file name");
+        };
+        let Some(len) = req.header("content-length").and_then(|v| v.parse().ok()) else {
+            return status(s, 411, "Content-Length needed");
+        };
+        if len > PUT_MAX {
+            return status(s, 413, "file too big");
+        }
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.put_dir)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.put_dir)?;
+        if io::copy(&mut body.take(len), &mut tmp)? != len {
+            return Err(bad("body cut short"));
+        }
+        for n in 0..1000 {
+            let path = self.put_dir.join(numbered(&name, n));
+            match tmp.persist_noclobber(&path) {
+                Ok(_) => return status(s, 200, &tilde(&path)),
+                Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => tmp = e.file,
+                Err(e) => return Err(e.error),
+            }
+        }
+        status(s, 409, "too many copies")
     }
 }
 
@@ -155,6 +234,9 @@ fn handle(mut s: UnixStream, gw: &Gateway) -> io::Result<()> {
     if !gw.authorized(&req) {
         return status(&s, 403, "");
     }
+    if req.method == "PUT" && req.path.starts_with("/put/") {
+        return gw.put(&req, &mut r, &s);
+    }
     let (url, up) = match gw.route(&req) {
         Ok(v) => v,
         Err(code) => return status(&s, code, ""),
@@ -230,7 +312,7 @@ mod tests {
         let sock = d.path().join("gw");
         serve(
             UnixListener::bind(&sock).unwrap(),
-            Arc::new(Gateway::new("tok".into(), &cfg)),
+            Arc::new(Gateway::new("tok".into(), &cfg, d.path().join("put/nas"))),
         );
         (d, sock)
     }
@@ -323,5 +405,117 @@ mod tests {
         let mut out = String::new();
         let _ = s.read_to_string(&mut out);
         assert!(out.is_empty() && m.requests().is_empty(), "{out}");
+    }
+
+    /// PUT `data` (declaring `len`) as `name` (already encoded) and read the answer.
+    fn put(sock: &Path, name: &str, auth: &str, len: usize, data: &[u8]) -> String {
+        let mut s = UnixStream::connect(sock).unwrap();
+        let head = format!("PUT /put/{name} HTTP/1.1\r\nAuthorization: Bearer {auth}\r\nContent-Length: {len}\r\n\r\n");
+        let _ = s.write_all(head.as_bytes());
+        let _ = s.write_all(data);
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out
+    }
+
+    fn put_dir(sock: &Path) -> PathBuf {
+        sock.parent().unwrap().join("put/nas")
+    }
+
+    fn files(sock: &Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(put_dir(sock))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn put_writes_the_file_under_the_host_dir_and_returns_its_path() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        let r = put(&sock, "a%20b.txt", "tok", 5, b"hello");
+        let path = put_dir(&sock).join("a b.txt");
+        assert!(
+            r.starts_with("HTTP/1.1 200") && r.ends_with(&path.display().to_string()),
+            "{r}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        let mode = std::fs::metadata(put_dir(&sock)).unwrap();
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+            0o700
+        );
+        assert_eq!(files(&sock), ["a b.txt"], "no temp file is left");
+    }
+
+    #[test]
+    fn put_with_a_wrong_token_writes_nothing() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        assert!(put(&sock, "a.txt", "bad", 1, b"x").starts_with("HTTP/1.1 403"));
+        assert!(files(&sock).is_empty());
+    }
+
+    #[test]
+    fn put_refuses_names_that_are_not_plain() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        for n in [
+            "a%2Fb",
+            "..",
+            "%2E%2E",
+            ".",
+            "",
+            "a%00b",
+            "a%0Ab",
+            "%2Fetc%2Fpasswd",
+            "%FF",
+        ] {
+            assert!(
+                put(&sock, n, "tok", 1, b"x").starts_with("HTTP/1.1 400"),
+                "{n}"
+            );
+        }
+        assert!(files(&sock).is_empty());
+    }
+
+    #[test]
+    fn put_does_not_overwrite_a_taken_name() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        for (name, data) in [
+            ("a.tar.gz", "1"),
+            ("a.tar.gz", "2"),
+            ("a.tar.gz", "3"),
+            ("r", "4"),
+            ("r", "5"),
+        ] {
+            put(&sock, name, "tok", 1, data.as_bytes());
+        }
+        assert_eq!(
+            files(&sock),
+            ["a.tar (1).gz", "a.tar (2).gz", "a.tar.gz", "r", "r (1)"]
+        );
+        assert_eq!(
+            std::fs::read(put_dir(&sock).join("a.tar.gz")).unwrap(),
+            b"1"
+        );
+    }
+
+    #[test]
+    fn put_over_the_cap_is_refused_before_the_body() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        let r = put(&sock, "big", "tok", PUT_MAX as usize + 1, b"");
+        assert!(r.starts_with("HTTP/1.1 413"), "{r}");
+        assert!(files(&sock).is_empty());
+        assert!(
+            put(&sock, "ok", "tok", 0, b"").starts_with("HTTP/1.1 200"),
+            "an empty file is fine"
+        );
     }
 }

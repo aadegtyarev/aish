@@ -185,6 +185,7 @@ has its own aish (with a config), that one runs, with its models and memory. Oth
 `--local`, aish is copied there and uses this machine's models, memory and skills; API keys stay here,
 and `aish` works in tmux panes on the server too. `aish ssh --install host` installs aish on the
 server. Anything that is not an interactive login (a remote command, `-N`, `-W`, ...) is plain ssh.
+On such a server `aish put FILE...` sends files to the laptop's `~/Downloads/aish/<host>/`.
 See docs/UX.md, "aish ssh".
 
 ## License

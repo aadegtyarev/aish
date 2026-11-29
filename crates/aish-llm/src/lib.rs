@@ -62,12 +62,16 @@ impl Endpoint {
             let base = self.via.as_deref().unwrap_or(&self.url);
             return Ok((base.to_owned(), self.key.clone()));
         };
-        let tcp = std::fs::read_to_string("/proc/net/tcp").unwrap_or_default();
-        let euid = nix::unistd::geteuid().as_raw();
-        let (port, token) = gateway::live(dir, &tcp, euid).ok_or(Error::NotConnected)?;
+        let (port, token) = live_gateway(dir).ok_or(Error::NotConnected)?;
         let _ = via.set_port(Some(port));
         Ok((via.into(), Some(token)))
     }
+}
+
+/// The newest live gateway of the `gw` dir `dir` now: (port, token).
+pub fn live_gateway(dir: &std::path::Path) -> Option<(u16, String)> {
+    let tcp = std::fs::read_to_string("/proc/net/tcp").unwrap_or_default();
+    gateway::live(dir, &tcp, nix::unistd::geteuid().as_raw())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

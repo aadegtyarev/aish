@@ -635,6 +635,18 @@ The cost: `memory.md` and `skills/` stay on the server, readable by whoever can 
 (`ssh: {memory: off}` keeps memory off it), and whoever can write there gets files applied here at
 the next connect (listed in the dim line).
 
+### Files to the laptop
+
+On the server, `aish put FILE...` sends files to the laptop (a CLI subcommand: it works in scripts and
+tmux panes too). Each goes through the same proxy to `~/Downloads/aish/<host>/` here (the host as
+given to `aish ssh`, without `user@`; the directory is 0700 and made on demand), and one line says
+where: `sent backup.tar.gz → laptop:~/Downloads/aish/nas/backup.tar.gz`. A name that is taken gets
+` (1)`, ` (2)`, ... before the extension; nothing is overwritten. Only regular files up to 512 MiB;
+a directory or a special file is refused with a line (no recursion). The proxy accepts only plain
+file names and streams the body to a temp file, then renames it. Without a live laptop session
+(the server's own aish, or the laptop is gone) it prints `aish put: not in an aish ssh session with
+the laptop (aish ssh --local)` and exits 1.
+
 ### Plain ssh instead
 
 You get plain `ssh` with the same arguments for a remote command (options after the host, as in
