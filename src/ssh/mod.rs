@@ -16,6 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use crate::config::{self, Config};
+use crate::fsio::write_atomic;
 use crate::shell::quote;
 use crate::update::{self, sha256_hex};
 
@@ -240,13 +241,6 @@ fn bash_ok(v: &str) -> bool {
     (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (4, 4)
 }
 
-/// Write `data` to `path` through a temp file and a rename.
-fn write_replace(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
-}
-
 /// The cached release binary in `dir`, if it still matches the sha256 kept next to it.
 fn cached(dir: &Path) -> Option<Vec<u8>> {
     let b = std::fs::read(dir.join("aish")).ok()?;
@@ -269,8 +263,8 @@ fn binary(arch: &str) -> Result<Vec<u8>, String> {
     }
     let bin = update::binary_for(VER, arch)?;
     let _ = std::fs::create_dir_all(&dir);
-    let _ = write_replace(&dir.join("aish"), &bin)
-        .and_then(|()| write_replace(&dir.join("aish.sha256"), sha256_hex(&bin).as_bytes()));
+    let _ = write_atomic(&dir.join("aish"), &bin, None)
+        .and_then(|()| write_atomic(&dir.join("aish.sha256"), sha256_hex(&bin), None));
     Ok(bin)
 }
 
@@ -609,9 +603,8 @@ mod tests {
     fn a_cached_release_binary_must_match_its_sum() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(cached(d.path()), None);
-        write_replace(&d.path().join("aish"), b"bin").unwrap();
-        write_replace(&d.path().join("aish.sha256"), sha256_hex(b"bin").as_bytes()).unwrap();
-        assert!(!d.path().join("aish.tmp").exists());
+        write_atomic(&d.path().join("aish"), b"bin", None).unwrap();
+        write_atomic(&d.path().join("aish.sha256"), sha256_hex(b"bin"), None).unwrap();
         assert_eq!(cached(d.path()).as_deref(), Some(&b"bin"[..]));
         std::fs::write(d.path().join("aish"), "tampered").unwrap();
         assert_eq!(cached(d.path()), None, "a changed file is not trusted");
