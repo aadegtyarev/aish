@@ -3,9 +3,8 @@
 use super::{agent, read_text};
 
 pub fn read(base: &str, key: Option<&str>, url: &str) -> Result<String, String> {
-    let mut req = agent()
-        .get(&format!("{}/{url}", base.trim_end_matches('/')))
-        .set("Accept", "text/plain");
+    let target = format!("{}/{url}", base.trim_end_matches('/'));
+    let mut req = agent(&target).get(&target).set("Accept", "text/plain");
     if let Some(k) = key {
         req = req.set("Authorization", &format!("Bearer {k}"));
     }

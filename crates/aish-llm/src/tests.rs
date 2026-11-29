@@ -410,3 +410,51 @@ fn requests_go_to_via_while_url_stays_the_provider() {
     assert_eq!(m.requests().len(), 1);
     assert_eq!(e.url, "https://api.openai.com/v1");
 }
+
+fn models_ok(c: &mut std::net::TcpStream) {
+    json(c, 200, r#"{"data":[{"id":"m1"}]}"#);
+}
+
+/// Process-wide env: the proxy tests must not overlap.
+/// Start from a clean proxy environment (the host may set its own).
+fn set_proxy(url: &str) {
+    for k in [
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "NO_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+    ] {
+        std::env::remove_var(k);
+    }
+    std::env::remove_var("http_proxy");
+    std::env::set_var("http_proxy", url);
+}
+
+static PROXY_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn model_request_goes_through_the_proxy() {
+    let _g = PROXY_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    // a plain-http proxy gets the request in absolute form
+    let proxy = Mock::start(|_, c| models_ok(c));
+    set_proxy(&format!("http://127.0.0.1:{}", proxy.port));
+    let ids = list_models("http://models.invalid/v1", &None, Duration::from_secs(3));
+    std::env::remove_var("http_proxy");
+    assert_eq!(ids.unwrap(), ["m1"]);
+    let r = &proxy.requests()[0];
+    assert_eq!(r.method, "GET");
+    assert_eq!(r.path, "http://models.invalid/v1/models");
+}
+
+#[test]
+fn loopback_ignores_the_proxy() {
+    let _g = PROXY_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let model = Mock::start(|_, c| models_ok(c));
+    // a proxy that would fail every request
+    set_proxy("http://127.0.0.1:1");
+    let ids = list_models(&model.url(), &None, Duration::from_secs(3));
+    std::env::remove_var("http_proxy");
+    assert_eq!(ids.unwrap(), ["m1"]);
+}

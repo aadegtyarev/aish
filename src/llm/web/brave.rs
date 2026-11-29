@@ -23,7 +23,7 @@ pub fn parse(json: &str) -> Result<Vec<Hit>, String> {
 }
 
 pub fn search(base: &str, key: &str, q: &str) -> Result<Vec<Hit>, String> {
-    let resp = agent()
+    let resp = agent(base)
         .get(base)
         .query("q", q)
         .query("count", &super::MAX_HITS.to_string())

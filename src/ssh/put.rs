@@ -31,12 +31,13 @@ fn send(port: u16, token: &str, file: &Path) -> Result<String, String> {
     }
     let name = file.file_name().ok_or_else(|| fail(&"no file name"))?;
     let name = utf8_percent_encode(&name.to_string_lossy(), NON_ALPHANUMERIC).to_string();
-    let agent = ureq::AgentBuilder::new()
+    let url = format!("http://127.0.0.1:{port}/put/{name}");
+    let agent = aish_llm::agent_for(ureq::AgentBuilder::new(), &url)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(600))
         .build();
     let req = agent
-        .put(&format!("http://127.0.0.1:{port}/put/{name}"))
+        .put(&url)
         .set("Authorization", &format!("Bearer {token}"));
     let resp = if size <= SMALL {
         req.send_bytes(&std::fs::read(file).map_err(|e| fail(&e))?)

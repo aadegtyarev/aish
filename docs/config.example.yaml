@@ -3,6 +3,8 @@
 # or an example. Switches accept on, off, yes, no, true, false. Edits apply at once,
 # except `prefix`, `keys`, `modules` and `ssh.alias`: those need a new session.
 
+# Provider requests honour HTTPS_PROXY/HTTP_PROXY/ALL_PROXY and NO_PROXY from the environment
+# (loopback is always direct).
 # Providers and their models. `type: chat` is /chat/completions (ollama, llama.cpp, most
 # APIs); `responses` is the OpenAI Responses API. Write a key as a $VAR reference.
 providers:

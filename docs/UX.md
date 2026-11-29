@@ -380,6 +380,10 @@ updates the binary.
 - Secrets are masked before text goes to a non-local provider (anything but localhost, LAN and
   `*.local`): `*_KEY=`, `*TOKEN*`, `Authorization:`, private keys, passwords in URLs. Web search and
   reading are always masked.
+- Proxy: every outgoing request (models, web tools, `aish ssh`, `aish update`) follows `HTTPS_PROXY`
+  / `HTTP_PROXY` by scheme (`ALL_PROXY` as the fallback; credentials in the URL work) and
+  `NO_PROXY` (hosts, `.domain`, `*`, IPv4 CIDR). Loopback (`127.0.0.0/8`, `::1`, `localhost`) is
+  always direct, so the local gateway and `aish put` never see the proxy.
 - Nothing runs without your Enter (or your `s`), except read-only commands. In `judge` mode risky
   commands still ask.
 - A planted `.git/config` (a clean filter, `gpg.program`) can make read-only git

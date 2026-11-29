@@ -28,59 +28,12 @@ fn api_url() -> String {
     API.into()
 }
 
-/// Proxy from the environment (ureq does not read it itself), honouring `no_proxy`.
-fn proxy_for(url: &str) -> Option<ureq::Proxy> {
-    let get = |k: &str| {
-        std::env::var(k)
-            .or_else(|_| std::env::var(k.to_ascii_uppercase()))
-            .ok()
-            .filter(|v| !v.is_empty())
-    };
-    let (scheme, rest) = url.split_once("://")?;
-    let host = rest.split(['/', ':']).next().unwrap_or("");
-    let skip = get("no_proxy").is_some_and(|l| {
-        l.split(',').map(str::trim).any(|e| {
-            if let Some((net, bits)) = e.split_once('/') {
-                return in_cidr(host, net, bits);
-            }
-            let e = e.trim_start_matches('.');
-            e == "*" || (!e.is_empty() && (host == e || host.ends_with(&format!(".{e}"))))
-        })
-    });
-    if skip {
-        return None;
-    }
-    let p = if scheme == "https" {
-        get("https_proxy")
-    } else {
-        get("http_proxy")
-    };
-    ureq::Proxy::new(p.or_else(|| get("all_proxy"))?).ok()
-}
-
-/// IPv4 `host` inside `net/bits` (anything else: no match).
-fn in_cidr(host: &str, net: &str, bits: &str) -> bool {
-    use std::net::Ipv4Addr;
-    let (Ok(h), Ok(n), Ok(b)) = (
-        host.parse::<Ipv4Addr>(),
-        net.parse::<Ipv4Addr>(),
-        bits.parse::<u32>(),
-    ) else {
-        return false;
-    };
-    let mask = u32::MAX.checked_shl(32 - b.min(32)).unwrap_or(0);
-    u32::from(h) & mask == u32::from(n) & mask
-}
-
 fn agent(url: &str) -> ureq::Agent {
-    let mut b = ureq::AgentBuilder::new()
+    aish_llm::agent_for(ureq::AgentBuilder::new(), url)
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(120))
-        .user_agent("aish-update");
-    if let Some(p) = proxy_for(url) {
-        b = b.proxy(p);
-    }
-    b.build()
+        .user_agent("aish-update")
+        .build()
 }
 
 type Version = ((u64, u64, u64), Option<String>);
@@ -595,13 +548,5 @@ mod tests {
         assert!(!c.should_notify(500 + DAY - 1, "0.1.0"));
         assert!(!c.should_notify(500 + DAY, "0.2.0"));
         assert!(Cache::parse("").due(now()));
-    }
-
-    #[test]
-    fn cidr() {
-        assert!(in_cidr("127.0.0.1", "127.0.0.0", "8"));
-        assert!(in_cidr("10.1.2.3", "10.0.0.0", "8"));
-        assert!(!in_cidr("11.0.0.1", "10.0.0.0", "8"));
-        assert!(!in_cidr("example.com", "10.0.0.0", "8"));
     }
 }

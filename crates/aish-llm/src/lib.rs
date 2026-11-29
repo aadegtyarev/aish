@@ -9,8 +9,10 @@ mod chat;
 mod gateway;
 #[cfg(feature = "mock")]
 pub mod mock;
+mod proxy;
 mod responses;
 mod server;
+pub use proxy::{agent_for, proxy_for};
 pub use server::{embed, fetch_n_ctx, list_models, model_loading};
 
 use std::io::{BufRead, BufReader, Read};
@@ -313,8 +315,8 @@ impl ureq::Resolver for Notify {
 /// `read` is the socket read timeout: it bounds the wait for response headers
 /// (the first token) and doubles as the poll interval of the body reader,
 /// which re-checks the cancel flag whenever a read times out.
-fn agent(read: Duration, tx: Option<mpsc::Sender<Msg>>) -> ureq::Agent {
-    let mut b = ureq::AgentBuilder::new();
+fn agent(url: &str, read: Duration, tx: Option<mpsc::Sender<Msg>>) -> ureq::Agent {
+    let mut b = agent_for(ureq::AgentBuilder::new(), url);
     if let Some(tx) = tx {
         b = b.resolver(Notify(tx));
     }
@@ -446,7 +448,7 @@ fn worker(
     tx: mpsc::Sender<Msg>,
     closed: &AtomicBool,
 ) {
-    let r = authorize(agent(read_timeout, Some(tx.clone())).post(url), &key)
+    let r = authorize(agent(url, read_timeout, Some(tx.clone())).post(url), &key)
         .set("Content-Type", "application/json")
         .set("Accept", "text/event-stream")
         .send_string(&body);

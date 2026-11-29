@@ -169,8 +169,8 @@ pub(crate) fn agent_builder() -> ureq::AgentBuilder {
         .user_agent("Mozilla/5.0 (compatible; aish)")
 }
 
-pub(crate) fn agent() -> ureq::Agent {
-    agent_builder().build()
+pub(crate) fn agent(url: &str) -> ureq::Agent {
+    aish_llm::agent_for(agent_builder(), url).build()
 }
 
 pub(crate) fn short_err(e: &ureq::Error) -> String {

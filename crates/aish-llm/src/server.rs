@@ -5,7 +5,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{authorize, map_err, Endpoint, Error};
+use crate::{agent_for, authorize, map_err, Endpoint, Error};
+
+fn get(url: &str) -> ureq::Request {
+    agent_for(ureq::AgentBuilder::new(), url).build().get(url)
+}
 
 fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Result<Value, Error> {
     let r = authorize(req.timeout(timeout), key)
@@ -18,7 +22,7 @@ fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Resu
 /// `GET {url}/models`.
 fn models(url: &str, key: &Option<String>, timeout: Duration) -> Result<Value, Error> {
     let url = format!("{}/models", url.trim_end_matches('/'));
-    get_json(ureq::get(&url), key, timeout)
+    get_json(get(&url), key, timeout)
 }
 
 /// The model ids the server offers.
@@ -40,7 +44,10 @@ pub fn embed(ep: &Endpoint, input: &[String]) -> Option<Vec<Vec<f32>>> {
     let (base, key) = ep.route().ok()?;
     let url = format!("{}/embeddings", base.trim_end_matches('/'));
     let body = serde_json::json!({"model": ep.model, "input": input}).to_string();
-    let req = ureq::post(&url).set("Content-Type", "application/json");
+    let req = agent_for(ureq::AgentBuilder::new(), &url)
+        .build()
+        .post(&url)
+        .set("Content-Type", "application/json");
     let r = authorize(req.timeout(Duration::from_secs(3)), &key)
         .send_string(&body)
         .ok()?;
@@ -80,7 +87,7 @@ fn props_url(url: &str) -> String {
 /// `?model=` makes a router answer for that model (it says 0 without it).
 pub fn fetch_n_ctx(ep: &Endpoint) -> Option<u64> {
     let (base, key) = ep.route().ok()?;
-    let req = ureq::get(&props_url(&base)).query("model", &ep.model);
+    let req = get(&props_url(&base)).query("model", &ep.model);
     parse_props(&get_json(req, &key, Duration::from_millis(1500)).ok()?)
 }
 

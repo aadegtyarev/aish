@@ -11,6 +11,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ### Changed
 
+- One proxy policy for every outgoing request (model calls, embeddings, web tools, the `aish ssh`
+  gateway upstream, `aish update`): `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` and `NO_PROXY`
+  (hosts, `.domain`, `*`, CIDR). Loopback always goes direct. Before, only `aish update` used it.
+
 - Config switches (`ssh.alias`, `ssh.memory`, `skills.auto`, `tools.*`, `update_check`, a model's
   `tools`) take on/off, yes/no or true/false. `run:` and `coach:` take their mode names: write
   `off`, not `false`. A bad value is an error that names its line and column.

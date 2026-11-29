@@ -69,7 +69,7 @@ pub fn parse(html: &str) -> Vec<Hit> {
 }
 
 pub fn search(base: &str, q: &str) -> Result<Vec<Hit>, String> {
-    let resp = agent()
+    let resp = agent(base)
         .post(base)
         .send_form(&[("q", q)])
         .map_err(|e| super::short_err(&e))?;

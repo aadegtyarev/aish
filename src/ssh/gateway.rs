@@ -289,7 +289,7 @@ fn handle(mut s: UnixStream, gw: &Gateway) -> io::Result<()> {
         .unwrap_or(0);
     let mut body = Vec::new();
     r.take(len.min(MAX_BODY)).read_to_end(&mut body)?;
-    let agent = ureq::AgentBuilder::new()
+    let agent = aish_llm::agent_for(ureq::AgentBuilder::new(), &url)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(600))
         .redirects(0)

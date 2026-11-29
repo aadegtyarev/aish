@@ -30,12 +30,9 @@ fn reason(e: &ureq::Error) -> String {
 }
 
 pub fn fetch(start: &str, allow: &[String]) -> Result<Page, String> {
-    let agent = super::agent_builder()
-        .resolver(Vetted {
-            allow: allow.to_vec(),
-        })
-        .redirects(0)
-        .build();
+    let vetted = Vetted {
+        allow: allow.to_vec(),
+    };
     let mut url = url::Url::parse(start).map_err(|_| "invalid URL".to_owned())?;
     for _ in 0..=MAX_HOPS {
         if !matches!(url.scheme(), "http" | "https") {
@@ -44,7 +41,22 @@ pub fn fetch(start: &str, allow: &[String]) -> Result<Page, String> {
         if url.host_str().is_none() {
             return Err("URL has no host".into());
         }
-        let resp = agent
+        // A proxy resolves the target itself, so vet the target here first;
+        // direct requests are vetted by the resolver at connect time.
+        let mut b = super::agent_builder().redirects(0);
+        if let Some(p) = aish_llm::proxy_for(url.as_str()) {
+            let h = url.host_str().unwrap_or("");
+            let port = url.port_or_known_default().unwrap_or(80);
+            ureq::Resolver::resolve(&vetted, &format!("{h}:{port}"))
+                .map_err(|_| "blocked: not a public address".to_owned())?;
+            b = b.proxy(p);
+        } else {
+            b = b.resolver(Vetted {
+                allow: allow.to_vec(),
+            });
+        }
+        let resp = b
+            .build()
             .get(url.as_str())
             .set(
                 "Accept",
