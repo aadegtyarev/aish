@@ -413,6 +413,7 @@ mod tests {
             kind: aish_llm::Kind::Chat,
             url: "http://x/v1".into(),
             via: None,
+            gw: None,
             key: None,
             model: "m".into(),
             effort: None,

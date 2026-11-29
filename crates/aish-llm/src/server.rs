@@ -15,10 +15,11 @@ fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Opti
 /// `POST <url>/embeddings` (OpenAI format): one vector per input, in order;
 /// any failure (or a wrong count) is `None`.
 pub fn embed(ep: &Endpoint, input: &[String]) -> Option<Vec<Vec<f32>>> {
-    let url = format!("{}/embeddings", ep.base().trim_end_matches('/'));
+    let (base, key) = ep.route().ok()?;
+    let url = format!("{}/embeddings", base.trim_end_matches('/'));
     let body = serde_json::json!({"model": ep.model, "input": input}).to_string();
     let req = ureq::post(&url).set("Content-Type", "application/json");
-    let r = authorize(req.timeout(Duration::from_secs(3)), &ep.key)
+    let r = authorize(req.timeout(Duration::from_secs(3)), &key)
         .send_string(&body)
         .ok()?;
     let v: Value = serde_json::from_str(&r.into_string().ok()?).ok()?;
@@ -56,15 +57,17 @@ fn props_url(url: &str) -> String {
 /// Ask a llama.cpp server for the model's context size; any failure is `None`.
 /// `?model=` makes a router answer for that model (it says 0 without it).
 pub fn fetch_n_ctx(ep: &Endpoint) -> Option<u64> {
-    let req = ureq::get(&props_url(ep.base())).query("model", &ep.model);
-    parse_props(&get_json(req, &ep.key, Duration::from_millis(1500))?)
+    let (base, key) = ep.route().ok()?;
+    let req = ureq::get(&props_url(&base)).query("model", &ep.model);
+    parse_props(&get_json(req, &key, Duration::from_millis(1500))?)
 }
 
 /// llama.cpp router mode: is the target model `unloaded`/`loading`? None when
 /// the server does not say (the field is absent, or it cannot be asked).
 pub fn model_loading(ep: &Endpoint) -> Option<bool> {
-    let url = format!("{}/models", ep.base().trim_end_matches('/'));
-    let v = get_json(ureq::get(&url), &ep.key, Duration::from_secs(2))?;
+    let (base, key) = ep.route().ok()?;
+    let url = format!("{}/models", base.trim_end_matches('/'));
+    let v = get_json(ureq::get(&url), &key, Duration::from_secs(2))?;
     let m = v["data"]
         .as_array()?
         .iter()

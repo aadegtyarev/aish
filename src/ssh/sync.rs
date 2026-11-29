@@ -59,10 +59,11 @@ fn strip_secrets(v: &mut Value) {
 }
 
 /// The laptop config as the server gets it: every provider keeps its `url` (what
-/// aish checks it by) and gets `via: http://127.0.0.1:<port>/p/<id><original path>`
-/// (the gateway, where requests go) with the session token as its key. Secrets
-/// and every key aish does not know are gone, no update check, no `ssh:`.
-pub fn rewrite_config(src: &str, port: u16, token: &str) -> Result<String, String> {
+/// aish checks it by) and gets `via: http://127.0.0.1:0/p/<id><original path>`
+/// (the gateway, where requests go; the real port and token are picked from
+/// `gw/` at every send). Secrets and every key aish does not know are gone, no
+/// update check, no `ssh:`.
+pub fn rewrite_config(src: &str) -> Result<String, String> {
     let mut v: Value = serde_norway::from_str(src).map_err(|e| e.to_string())?;
     strip_secrets(&mut v);
     let top = v.as_mapping_mut().ok_or("the config is not a mapping")?;
@@ -82,8 +83,8 @@ pub fn rewrite_config(src: &str, port: u16, token: &str) -> Result<String, Strin
             .path()
             .to_owned();
         let id = percent_encoding::utf8_percent_encode(id, percent_encoding::NON_ALPHANUMERIC);
-        p["via"] = format!("http://127.0.0.1:{port}/p/{id}{path}").into();
-        p["key"] = token.into();
+        p["via"] = format!("http://127.0.0.1:0/p/{id}{path}").into();
+        p["key"] = "gateway".into();
     }
     serde_norway::to_string(&v).map_err(|e| e.to_string())
 }
@@ -125,7 +126,9 @@ fn manifest<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> String {
 /// Fill the laptop's dir `dir` (0700, kept between sessions) on the server:
 /// the config, this session's `gw/<pid>` (`port token`) and the files. `.sent`
 /// lists what was sent (hash, name) so that the way back can tell who changed
-/// what. `tar -m`: the new mtime is what makes running aish reload the config.
+/// what. Everything is unpacked aside first and moved in with renames (`tar -m`:
+/// the gw file's mtime is what "newest" means); only the swap of `skills/` is
+/// two renames.
 pub fn push(
     m: &Master,
     dir: &str,
@@ -147,38 +150,36 @@ pub fn push(
             .map_err(|e| e.to_string())?;
     }
     let tar = tar.into_inner().map_err(|e| e.to_string())?;
-    let script = format!("umask 077; mkdir -p {dir} && cd {dir} && rm -rf skills memory.md && tar -xmf - && mkdir -p skills");
+    let script = format!(
+        "umask 077; mkdir -p {dir}/gw && cd {dir} && t=$(mktemp -d .new.XXXXXX) && tar -xmf - -C $t \
+         && mkdir -p $t/skills && mv $t/gw/* gw/ && rm -rf skills.old \
+         && {{ [ ! -d skills ] || mv skills skills.old; }} && mv $t/skills . \
+         && {{ [ -e $t/memory.md ] || rm -f memory.md; }} \
+         && for f in config.yaml .sent memory.md; do [ ! -e $t/$f ] || mv -f $t/$f .; done; \
+         rm -rf $t skills.old"
+    );
     m.run(&script, &tar).map(|_| ())
 }
 
-/// On exit: drop this session's gw file and point config.yaml (from the laptop
-/// config `src`) at the newest session of this laptop that is still alive, or
-/// at the closed port, so that requests are refused. gw files of dead
-/// sessions are removed.
-pub fn release(m: &Master, dir: &str, src: &str) -> Result<(), String> {
-    let list = m.run(
-        &format!(
-            "cd {dir}/gw && rm -f {} && for f in $(ls -t); do echo \"$f $(cat $f)\"; done",
-            std::process::id()
-        ),
-        b"",
-    )?;
-    let rows = list.lines().filter_map(|l| {
-        let mut w = l.split_whitespace();
-        let pid: u32 = w.next()?.parse().ok()?;
-        Some((pid, w.next()?.parse::<u16>().ok()?, w.next()?))
-    });
-    let (live, dead): (Vec<_>, Vec<_>) =
-        rows.partition(|(pid, ..)| Path::new(&format!("/proc/{pid}")).exists());
-    let (port, token) = live
-        .first()
-        .map_or((crate::llm::laptop::CLOSED_PORT, "closed"), |r| (r.1, r.2));
-    let rm: String = dead.iter().map(|r| format!(" {}", r.0)).collect();
-    let cfg = rewrite_config(src, port, token)?;
-    let script = format!(
-        "cd {dir} && cat > config.yaml.new && mv config.yaml.new config.yaml; cd gw && rm -f{rm}"
-    );
-    m.run(&script, cfg.as_bytes()).map(|_| ())
+/// Remove the gw files of laptop sessions that are gone (a dropped connection
+/// leaves one); they belong to this laptop, so a local pid tells.
+pub fn drop_dead_gw(m: &Master, dir: &str) -> Result<(), String> {
+    let list = m.run(&format!("ls {dir}/gw 2>/dev/null; true"), b"")?;
+    let dead: String = list
+        .split_whitespace()
+        .filter(|p| p.bytes().all(|b| b.is_ascii_digit()) && !Path::new("/proc").join(p).exists())
+        .map(|p| format!(" {dir}/gw/{p}"))
+        .collect();
+    if dead.is_empty() {
+        return Ok(());
+    }
+    m.run(&format!("rm -f{dead}"), b"").map(|_| ())
+}
+
+/// On exit: this session's gw file goes (the others stay, as do their files).
+pub fn leave(m: &Master, dir: &str) -> Result<(), String> {
+    m.run(&format!("rm -f {dir}/gw/{}", std::process::id()), b"")
+        .map(|_| ())
 }
 
 #[derive(Debug, PartialEq)]
@@ -209,8 +210,8 @@ fn wanted(name: &str) -> bool {
     matches!(name, ".sent" | "memory.md") || skill
 }
 
-/// The wanted regular files of a tar stream, as (name, text); too big a file
-/// or stream is an error.
+/// The wanted regular files of a tar stream, as (name, text). A file that is
+/// too big (or the stream would be) or not text is skipped, with one dim line.
 fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
     let (mut files, mut total) = (Vec::new(), 0);
     for e in tar::Archive::new(raw)
@@ -224,13 +225,16 @@ fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
         {
             continue;
         }
-        total += e.size();
-        if e.size() > MAX_FILE || total > MAX_TOTAL {
-            return Err(format!("{name} from the server is too big"));
+        if e.size() > MAX_FILE || total + e.size() > MAX_TOTAL {
+            dim(&format!("{name} from the server is too big, skipped"));
+            continue;
         }
+        total += e.size();
         let mut text = String::new();
-        e.read_to_string(&mut text)
-            .map_err(|_| format!("{name} from the server is not text"))?;
+        if e.read_to_string(&mut text).is_err() {
+            dim(&format!("{name} from the server is not text, skipped"));
+            continue;
+        }
         files.push((name, text));
     }
     Ok(files)
@@ -277,10 +281,17 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
                 local.join(format!("{name}.{}", m.short()))
             }
         };
-        if let Some(d) = target.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        let saved = target
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                crate::fsio::write_atomic(&target, text, Some(0o600)).map_err(|e| e.to_string())
+            });
+        if let Err(e) = saved {
+            dim(&format!("{name} from {}: {e}, skipped", m.short()));
+            applied.retain(|a| *a != name.as_str());
         }
-        crate::fsio::write_atomic(&target, text, Some(0o600)).map_err(|e| e.to_string())?;
     }
     if !applied.is_empty() {
         dim(&format!(
@@ -322,7 +333,7 @@ extra: *a
 
     #[test]
     fn config_goes_through_the_gateway_without_secrets() {
-        let out = rewrite_config(CFG, 4242, "TOKEN").unwrap();
+        let out = rewrite_config(CFG).unwrap();
         for s in [
             "sk-REAL",
             "BRAVE-REAL",
@@ -339,16 +350,16 @@ extra: *a
         assert_eq!(c.providers[0].url, "https://api.openai.com/v1");
         assert_eq!(
             c.providers[0].via.as_deref(),
-            Some("http://127.0.0.1:4242/p/cloud/v1")
+            Some("http://127.0.0.1:0/p/cloud/v1")
         );
         assert_eq!(
             c.providers[1].via.as_deref(),
-            Some("http://127.0.0.1:4242/p/local/v1")
+            Some("http://127.0.0.1:0/p/local/v1")
         );
         assert!(c
             .providers
             .iter()
-            .all(|p| p.key.as_deref() == Some("TOKEN")));
+            .all(|p| p.key.as_deref() == Some("gateway")));
         assert_eq!(c.roles["chat"].ids, ["cloud/m"]);
         assert!(out.contains("ctrl-q"), "other settings stay:\n{out}");
         assert!(matches!(c.update_check, crate::config::Setting::Off));
@@ -356,22 +367,13 @@ extra: *a
 
     #[test]
     fn a_cloud_provider_is_still_not_local_on_the_server() {
-        let out = rewrite_config(CFG, 4242, "TOKEN").unwrap();
+        let out = rewrite_config(CFG).unwrap();
         let c = crate::config::Config::parse(&out).unwrap();
         assert!(
             !crate::llm::is_local(&c.providers[0].url),
             "masking stays on"
         );
         assert!(crate::llm::is_local(c.providers[0].via.as_deref().unwrap()));
-        let ep = aish_llm::Endpoint {
-            kind: aish_llm::Kind::Chat,
-            url: c.providers[0].url.clone(),
-            via: c.providers[0].via.clone(),
-            key: None,
-            model: "m".into(),
-            effort: None,
-        };
-        assert_eq!(ep.base(), "http://127.0.0.1:4242/p/cloud/v1");
     }
 
     #[test]
@@ -449,21 +451,24 @@ extra: *a
     }
 
     #[test]
-    fn too_big_files_are_refused() {
+    fn too_big_or_binary_files_are_skipped_not_fatal() {
+        let f = tar::EntryType::Regular;
         let big = "x".repeat(MAX_FILE as usize + 1);
-        let raw = tarball(&[("memory.md", tar::EntryType::Regular, &big)]);
-        assert!(read_tar(&raw, true).unwrap_err().contains("too big"));
+        let raw = tarball(&[("memory.md", f, &big), ("skills/ok.md", f, "ok")]);
+        let got = read_tar(&raw, true).unwrap();
+        assert_eq!(got, [("skills/ok.md".to_owned(), "ok".to_owned())]);
         let part = "x".repeat(MAX_FILE as usize);
-        let many: Vec<_> = (0..9).map(|i| format!("skills/{i}.md")).collect();
-        let e: Vec<_> = many
+        let names: Vec<_> = (0..9).map(|i| format!("skills/{i}.md")).collect();
+        let e: Vec<_> = names
             .iter()
-            .map(|n| (n.as_str(), tar::EntryType::Regular, part.as_str()))
+            .map(|n| (n.as_str(), f, part.as_str()))
             .collect();
-        assert!(
-            read_tar(&tarball(&e), true)
-                .unwrap_err()
-                .contains("too big"),
-            "in total"
-        );
+        assert_eq!(read_tar(&tarball(&e), true).unwrap().len(), 8, "total cap");
+        let mut b = tar::Builder::new(Vec::new());
+        let mut h = tar::Header::new_gnu();
+        h.set_size(2);
+        b.append_data(&mut h, "memory.md", &[0xff, 0xfe][..])
+            .unwrap();
+        assert!(read_tar(&b.into_inner().unwrap(), true).unwrap().is_empty());
     }
 }

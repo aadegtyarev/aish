@@ -600,28 +600,27 @@ release of the same version for the server's architecture, checked against SHA25
 not the laptop's; the copy is skipped when the sha256 there matches, other versions are removed).
 The models are reached through a unix socket here, forwarded to the server's loopback: a small proxy
 that accepts only the session's random token, only the configured providers, and adds the real key
-itself. The server gets a 0700 directory `~/.cache/aish/s-<laptop id>/` (the id is random, made once and kept in this machine's state dir, one directory per laptop, kept between sessions) with a copy of the config (every
-provider url points at the proxy, the key is the session's token, `web.brave_key` and every other secret are
-removed; the url stays what it was, the gateway is the provider's `via:`, so aish still knows a cloud provider from a local one), `memory.md` and `skills/*.md`, sent as one tar stream, and runs `aish` as a login shell with `AISH_CONFIG_DIR` set to it. Your `-A`, `-X`, `-e`, ... go to that session too.
+itself. The server gets a 0700 directory `~/.cache/aish/s-<laptop id>/` (the id is random, made once and kept in this machine's state dir: one directory per laptop, kept between sessions) with a copy of the config (every
+provider url points at the proxy, `web.brave_key` and every other secret are
+removed; the url stays what it was, the gateway is the provider's `via:`, so aish still knows a cloud provider from a local one), `memory.md` and `skills/*.md`, sent as one tar stream (unpacked aside and moved in with renames), and runs `aish` as a login shell with `AISH_CONFIG_DIR` set to it. Your `-A`, `-X`, `-e`, ... go to that session too.
 
 On connect what changed in the directory since the last push (a tmux pane kept working, a dropped connection) is
 taken first, then the laptop's current files are pushed; on exit it is taken again. A file the server changed is applied
 here if it has not changed here meanwhile (only `memory.md` and flat `skills/<name>.md`, size-capped, are taken; one dim line lists what was applied); otherwise your copy stays and the server's is saved as
-`<file>.<host>` (one dim line says so). The directory is not removed.
+`<file>.<host>` (one dim line says so). A file that is too big or not text is skipped with one dim line; the connection goes on. The directory is not removed: `memory.md` and
+`skills/` stay on the server between sessions, readable by whoever can read that account (`ssh: {memory: off}` keeps memory off it), and whoever can write there can have files applied here at the next connect (they are listed in the one dim line).
 
-aish in tmux: `~/.cache/aish/bin/aish` is a symlink to the current `aish-<version>`, and the session
-starts with that directory first in `PATH` and `AISH_CONFIG_DIR` exported (no server file is touched). A
-tmux started in the session inherits both: typing `aish` in any pane gives aish with the laptop's models
-while some `aish ssh` is connected, and survives a dropped connection (tmux keeps the panes). Each session writes
-`gw/<pid>` (its port and token) in the directory and points `config.yaml` at itself; running aish
-instances switch on their next request. On exit its file is removed and `config.yaml` points at the newest
-session of this laptop that is still alive, or, if there is none, at a closed loopback port: `?` then says
-`the laptop is not connected: reconnect with aish ssh`.
+aish in tmux: `~/.cache/aish/bin/aish` is a symlink to the current `aish-<version>`. The session sets `AISH_BIN` (that directory) and
+`AISH_CONFIG_DIR`, runs `"$AISH_BIN/aish"`, and aish's shell defines and exports an `aish` function that runs it. Exported functions travel in the
+environment, so a tmux started in the session gives `aish` in every pane even when `/etc/profile` resets `PATH` in login shells (no server file is touched).
+Typing `aish` in a pane gives aish with the laptop's models while some `aish ssh` is connected, and the panes survive a dropped connection (tmux keeps them).
 
-The forwarded port is free after a dropped connection, and another user of the server could listen on it. So
-before a request to a `127.0.0.1` provider (only when `AISH_CONFIG_DIR` is set) aish reads `/proc/net/tcp`: there must be a
-LISTEN socket on that port that belongs to the same user (sshd runs the forward as that user); if not, nothing is sent and
-the same one-line error is shown. Linux only; without `/proc/net/tcp` the request is sent.
+Which laptop session answers is decided at every request, on the server. Each session writes `gw/<pid>` (its port and token, 0600) in the directory, and
+the server's aish takes the newest one whose port has a LISTEN socket in `/proc/net/tcp` that belongs to the same user (or root: dropbear;
+on 127.0.0.1 or 0.0.0.0). After a dropped connection the forwarded port is free and another user of the server could listen on it; such a port is never used, and
+nothing is sent to it, not even in the middle of a conversation. With no live gateway `?` says
+`the laptop is not connected: reconnect with aish ssh` (no fallback to the next model: they all go through the laptop). On exit the session removes its gw file; the gw
+file of a dropped session is removed on the next connect. Linux only (needs `/proc/net/tcp`; without it nothing is sent).
 
 Plain ssh instead, with the same arguments (options after the host, as in `ssh host -p 2222`, count as a remote command): a remote command, any of `-N -T -W -f -O -G -V -Q -n -s`,
 or no terminal on stdin/stdout. If something fails on the way (an unsupported architecture, no bash

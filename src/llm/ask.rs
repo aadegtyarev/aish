@@ -32,9 +32,6 @@ pub struct Parsed {
 /// Short, user-facing reason for an error.
 pub fn short_reason(e: &Error, t: &Target) -> String {
     match e {
-        Error::Connect(_) if t.ep.via.as_deref().and_then(super::laptop::port).is_some() => {
-            super::laptop::NOT_CONNECTED.into()
-        }
         Error::Connect(_) | Error::Timeout => format!("no answer from {}", t.label),
         Error::Http {
             status: status @ (401 | 403),
@@ -49,6 +46,7 @@ pub fn short_reason(e: &Error, t: &Target) -> String {
         }
         Error::Api(m) => format!("{}: {}", t.label, m.chars().take(60).collect::<String>()),
         Error::Cancelled => "⏹".into(),
+        Error::NotConnected => e.to_string(),
     }
 }
 

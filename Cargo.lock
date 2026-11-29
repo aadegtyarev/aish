@@ -49,8 +49,11 @@ dependencies = [
 name = "aish-llm"
 version = "0.4.10"
 dependencies = [
+ "nix 0.29.0",
  "serde_json",
+ "tempfile",
  "ureq",
+ "url",
 ]
 
 [[package]]

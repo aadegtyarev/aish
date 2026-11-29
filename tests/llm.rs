@@ -3364,20 +3364,37 @@ fn new_skill_needs_tools() {
 }
 
 #[test]
-fn a_refused_laptop_connection_says_the_laptop_is_not_connected() {
+fn a_request_after_the_gateway_went_away_is_refused_without_failover() {
     let home = TempDir::new().unwrap();
-    // laptop mode (AISH_CONFIG_DIR) with the forward's port closed
-    let cfg = mock_config("http://127.0.0.1:1/v1").replace(
-        "    type: chat\n",
-        "    type: chat\n    via: http://127.0.0.1:1/p/mock/v1\n",
-    );
-    write_config(home.path(), &cfg);
-    let mut c = base(&home);
-    c.env("AISH_CONFIG_DIR", home.path().join(".config/aish"));
-    let mut p = spawn(c);
+    let m = Mock::start(|_, c| mock::chat_stream(c, &["Hello\n"], Duration::from_millis(10)));
+    // laptop mode: the gateway is whatever `gw/` says; the mock's listener is ours
+    let port = m
+        .url()
+        .split(':')
+        .nth(2)
+        .unwrap()
+        .trim_end_matches("/v1")
+        .to_owned();
+    let gw = home.path().join(".config/aish/gw");
+    std::fs::create_dir_all(&gw).unwrap();
+    std::fs::write(gw.join("1"), format!("{port} TOKEN")).unwrap();
+    let cfg = "providers:\n  - id: mock\n    url: https://api.example.com/v1\n    via: http://127.0.0.1:0/p/mock/v1\n    type: chat\n    models: {m: {id: a, tools: off}, n: {id: b, tools: off}}\nroles:\n  chat: {id: [m, n]}\n  complete: {id: m}\n";
+    write_config(home.path(), cfg);
+    let mut p = spawn(base(&home));
     p.expect("E> ").unwrap();
     settle();
     p.send("? hi\r").unwrap();
-    p.expect("the laptop is not connected: reconnect with aish ssh")
+    p.expect("Hello").unwrap();
+    p.expect("E> ").unwrap();
+    let sent = m.requests().len();
+    std::fs::remove_file(gw.join("1")).unwrap(); // the session is gone
+    settle();
+    p.send("? again\r").unwrap();
+    let c = p
+        .expect("the laptop is not connected: reconnect with aish ssh")
         .unwrap();
+    let before = String::from_utf8_lossy(c.before()).into_owned();
+    assert!(!before.contains('↪'), "no failover row: {before:?}");
+    p.expect("E> ").unwrap();
+    assert_eq!(m.requests().len(), sent, "nothing was sent after it");
 }

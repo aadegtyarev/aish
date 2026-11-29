@@ -394,6 +394,7 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     )?;
     let dir = format!("$HOME/.cache/aish/s-{}", laptop_id()?);
     sync::pull(m, &dir, cfg_dir, memory)?;
+    sync::drop_dead_gw(m, &dir)?;
 
     let token = rand_hex(32)?;
     let _ = std::fs::remove_file(&m.gw_sock);
@@ -406,16 +407,16 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let port = m.forward()?;
 
     let files = sync::collect(cfg_dir, memory);
-    let config = sync::rewrite_config(&src, port, &token)?;
+    let config = sync::rewrite_config(&src)?;
     sync::push(m, &dir, &config, &format!("{port} {token}"), &files)?;
 
     dim(&mode_line(m.short(), false));
     passthrough_mark();
     let code = m.tty(&format!(
-        "export AISH_LOGIN=1 AISH_CONFIG_DIR={dir} AISH_BIN=$HOME/.cache/aish/bin; PATH=$AISH_BIN:$PATH; exec aish"
+        "export AISH_LOGIN=1 AISH_CONFIG_DIR={dir} AISH_BIN=$HOME/.cache/aish/bin; exec \"$AISH_BIN/aish\""
     ));
-    let synced = sync::pull(m, &dir, cfg_dir, memory).and_then(|()| sync::release(m, &dir, &src));
-    if let Err(e) = synced {
+    let (pulled, left) = (sync::pull(m, &dir, cfg_dir, memory), sync::leave(m, &dir));
+    if let Some(e) = pulled.err().or(left.err()) {
         dim(&format!("aish ssh: {e} · synced next time"));
     }
     Ok(code)

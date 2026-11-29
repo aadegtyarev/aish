@@ -15,7 +15,6 @@ pub mod firstrun;
 pub mod hard;
 pub mod jobs;
 pub mod judge;
-pub mod laptop;
 mod lex;
 pub mod mask;
 pub mod opts;
@@ -320,7 +319,11 @@ impl Llm {
                     ProviderType::Responses => Kind::Responses,
                 },
                 url: r.provider.url.clone(),
-                via: r.provider.via.clone().map(laptop::checked),
+                via: r.provider.via.clone(),
+                gw: self
+                    .path
+                    .as_ref()
+                    .and_then(|p| Some(p.parent()?.join("gw"))),
                 key: r.provider.api_key(),
                 model: r.model.id.clone(),
                 effort: r.effort.clone(),
@@ -597,6 +600,10 @@ mod tests {
         }));
         assert!(!failover(&Error::Api("x".into())));
         assert!(!failover(&Error::Cancelled));
+        assert!(
+            !failover(&Error::NotConnected),
+            "all models share the laptop"
+        );
     }
 
     #[test]

@@ -131,7 +131,7 @@ fn session_copies_and_syncs() {
     p.expect("ok1").unwrap();
     p.send_line("grep -h via: $AISH_CONFIG_DIR/config.yaml")
         .unwrap();
-    p.expect("via: http://127.0.0.1:4242/p/cloud/v1").unwrap();
+    p.expect("via: http://127.0.0.1:0/p/cloud/v1").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 
@@ -202,13 +202,6 @@ fn dir(e: &Env) -> PathBuf {
     all[0].path()
 }
 
-fn via(dir: &Path) -> String {
-    let cfg = std::fs::read_to_string(dir.join("config.yaml")).unwrap();
-    cfg.lines()
-        .find_map(|l| l.trim().strip_prefix("via: ").map(str::to_owned))
-        .unwrap()
-}
-
 #[test]
 fn the_same_dir_is_reused_and_a_change_in_it_is_pulled_on_connect() {
     let e = Env::new("");
@@ -234,48 +227,75 @@ fn the_same_dir_is_reused_and_a_change_in_it_is_pulled_on_connect() {
 }
 
 #[test]
-fn exit_points_the_config_at_a_closed_port_when_no_session_is_live() {
+fn a_session_writes_its_gw_file_and_removes_only_its_own() {
     let e = Env::new("");
-    with_session(&e, |p| {
-        p.send_line("grep -h via: $AISH_CONFIG_DIR/config.yaml")
-            .unwrap();
-        p.expect("via: http://127.0.0.1:4242/p/cloud/v1").unwrap();
-    });
-    let d = dir(&e);
-    assert_eq!(via(&d), "http://127.0.0.1:1/p/cloud/v1");
-    assert_eq!(std::fs::read_dir(d.join("gw")).unwrap().count(), 0);
-}
-
-#[test]
-fn exit_hands_the_config_to_another_live_session() {
-    let e = Env::new("");
-    let other = std::process::id(); // a live laptop pid
+    let live = std::process::id(); // another live laptop session
+    let dead = 999_999_999; // a dropped one
     with_session(&e, |p| {
         p.send_line(format!(
-            "echo '5555 TOK' > $AISH_CONFIG_DIR/gw/{other}; echo ok\"\"1"
+            "cd $AISH_CONFIG_DIR/gw; echo '5555 TOK' > {live}; echo '6666 OLD' > {dead}; echo ok\"\"1"
         ))
         .unwrap();
         p.expect("ok1").unwrap();
     });
-    let d = dir(&e);
-    assert_eq!(via(&d), "http://127.0.0.1:5555/p/cloud/v1");
-    assert!(std::fs::read_to_string(d.join("config.yaml"))
+    let gw = dir(&e).join("gw");
+    let left: Vec<_> = std::fs::read_dir(&gw).unwrap().flatten().collect();
+    assert_eq!(left.len(), 2, "its own file is gone, the others stay");
+    // the next connect drops the dead one, keeps the live one
+    with_session(&e, |_| {});
+    let mut names: Vec<_> = std::fs::read_dir(&gw)
         .unwrap()
-        .contains("key: TOK"));
-    assert_eq!(
-        std::fs::read_dir(d.join("gw")).unwrap().count(),
-        1,
-        "only the other session's file is left"
-    );
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, [live.to_string()], "dead gw files are dropped");
 }
 
 #[test]
-fn aish_is_on_the_path_of_the_session() {
+fn the_gw_file_holds_the_forwarded_port_and_a_token() {
     let e = Env::new("");
     with_session(&e, |p| {
-        p.send_line("case $(command -v aish) in */.cache/aish/bin/aish) echo AT\"\"BIN ;; esac")
-            .unwrap();
-        p.expect("ATBIN").unwrap();
+        p.send_line(
+            "cat $AISH_CONFIG_DIR/gw/* | cut -c1-5; ls -l $AISH_CONFIG_DIR/gw | cut -c1-10",
+        )
+        .unwrap();
+        p.expect("4242 ").unwrap();
+        p.expect("-rw-------").unwrap();
+    });
+}
+
+#[test]
+fn bad_files_from_the_server_are_skipped_not_fatal() {
+    let e = Env::new("");
+    with_session(&e, |_| {});
+    let d = dir(&e);
+    std::fs::write(d.join("memory.md"), "laptop memory\nfrom a pane\n").unwrap();
+    std::fs::write(d.join("skills/bad.md"), [0xff, 0xfe, 0x00]).unwrap();
+    std::fs::write(d.join("skills/huge.md"), "x".repeat(300 << 10)).unwrap();
+    let mut p = e.session(&["box"]);
+    p.expect("bad.md from the server is not text, skipped")
+        .unwrap();
+    p.expect("huge.md from the server is too big, skipped")
+        .unwrap();
+    p.expect("R> ").unwrap(); // laptop mode, not plain ssh
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
+        "laptop memory\nfrom a pane\n",
+        "the good file still came"
+    );
+    assert!(!e.cfg().join("skills/bad.md").exists());
+}
+
+#[test]
+fn aish_is_a_function_that_survives_a_login_shells_path_reset() {
+    let e = Env::new("");
+    with_session(&e, |p| {
+        // /etc/profile resets PATH in a login shell; the exported function is still there
+        p.send_line("echo FN=$(bash -lc 'type -t aish')").unwrap();
+        p.expect("FN=function").unwrap();
     });
     assert_eq!(
         std::fs::read_link(e.cache().join("bin/aish")).unwrap(),
@@ -284,8 +304,8 @@ fn aish_is_on_the_path_of_the_session() {
     let log = e.log();
     assert!(
         log.contains("AISH_CONFIG_DIR=$HOME/.cache/aish/s-")
-            && log.contains("AISH_BIN=$HOME/.cache/aish/bin; PATH=$AISH_BIN:$PATH"),
-        "the remote command exports both:\n{log}"
+            && log.contains("AISH_BIN=$HOME/.cache/aish/bin; exec \"$AISH_BIN/aish\""),
+        "the remote command exports both and runs the symlink:\n{log}"
     );
 }
 

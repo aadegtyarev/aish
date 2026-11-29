@@ -9,6 +9,7 @@ fn ep(kind: Kind, m: &Mock) -> Endpoint {
         kind,
         url: m.url(),
         via: None,
+        gw: None,
         key: Some("sk-test".into()),
         model: "m1".into(),
         effort: Some("low".into()),
@@ -380,6 +381,21 @@ fn responses_native_search_tool_and_status_events() {
     r.native_search = true;
     let _ = run(&ep(Kind::Chat, &m3), &r);
     assert!(!m3.requests()[0].body.contains("web_search"));
+}
+
+#[test]
+fn laptop_mode_without_a_live_gateway_sends_nothing() {
+    let m = Mock::start(|_, c| chat_stream(c, &["x"], Duration::ZERO));
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("1"), "1 TOKEN").unwrap(); // port 1: no listener
+    let e = Endpoint {
+        via: Some(m.url()), // on 127.0.0.1
+        gw: Some(d.path().to_owned()),
+        ..ep(Kind::Chat, &m)
+    };
+    assert_eq!(run(&e, &req()).0, Err(Error::NotConnected));
+    assert!(m.requests().is_empty(), "nothing was sent");
+    assert_eq!(embed(&e, &["x".into()]), None);
 }
 
 #[test]

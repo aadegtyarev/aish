@@ -6,6 +6,7 @@
 //! first-token timeout are honoured even while the server is silent.
 
 mod chat;
+mod gateway;
 #[cfg(feature = "mock")]
 pub mod mock;
 mod responses;
@@ -42,15 +43,30 @@ pub struct Endpoint {
     /// Where requests really go instead of `url` (`aish ssh`'s gateway); `url`
     /// stays what every check about the provider looks at.
     pub via: Option<String>,
+    /// `aish ssh` laptop mode: the dir of the gateway files. With a `via` on
+    /// 127.0.0.1 the port and the key are picked from it at every send.
+    pub gw: Option<std::path::PathBuf>,
     pub key: Option<String>,
     pub model: String,
     pub effort: Option<String>,
 }
 
 impl Endpoint {
-    /// The base URL requests are sent to.
-    pub fn base(&self) -> &str {
-        self.via.as_deref().unwrap_or(&self.url)
+    /// The base URL and key of the next request: `via` and `key`, or, in laptop
+    /// mode, the newest live gateway (checked now: see [`gateway`]). With none
+    /// the laptop is not connected and nothing may be sent.
+    pub fn route(&self) -> Result<(String, Option<String>), Error> {
+        let local = self.via.as_deref().and_then(|v| url::Url::parse(v).ok());
+        let local = local.filter(|u| u.host_str() == Some("127.0.0.1"));
+        let (Some(dir), Some(mut via)) = (&self.gw, local) else {
+            let base = self.via.as_deref().unwrap_or(&self.url);
+            return Ok((base.to_owned(), self.key.clone()));
+        };
+        let tcp = std::fs::read_to_string("/proc/net/tcp").unwrap_or_default();
+        let euid = nix::unistd::geteuid().as_raw();
+        let (port, token) = gateway::live(dir, &tcp, euid).ok_or(Error::NotConnected)?;
+        let _ = via.set_port(Some(port));
+        Ok((via.into(), Some(token)))
     }
 }
 
@@ -211,6 +227,8 @@ pub enum Error {
     /// No first token (or the stream went silent) in time.
     Timeout,
     Cancelled,
+    /// `aish ssh` laptop mode, no live gateway: nothing was sent.
+    NotConnected,
 }
 
 impl std::fmt::Display for Error {
@@ -221,6 +239,9 @@ impl std::fmt::Display for Error {
             Error::Api(m) => write!(f, "api: {m}"),
             Error::Timeout => write!(f, "timeout"),
             Error::Cancelled => write!(f, "cancelled"),
+            Error::NotConnected => {
+                write!(f, "the laptop is not connected: reconnect with aish ssh")
+            }
         }
     }
 }
@@ -361,11 +382,12 @@ pub fn stream_tools(
         Kind::Chat => ("chat/completions", chat::body(ep, req)),
         Kind::Responses => ("responses", responses::body(ep, req)),
     };
-    let url = format!("{}/{path}", ep.base().trim_end_matches('/'));
+    let (base, key) = ep.route()?;
+    let url = format!("{}/{path}", base.trim_end_matches('/'));
     let (tx, rx) = mpsc::channel::<Msg>();
     let closed = Arc::new(AtomicBool::new(false));
     {
-        let (key, kind, closed) = (ep.key.clone(), ep.kind, closed.clone());
+        let (kind, closed) = (ep.kind, closed.clone());
         let read = req.first_token_timeout;
         std::thread::spawn(move || worker(&url, key, kind, body, read, tx, &closed));
     }
