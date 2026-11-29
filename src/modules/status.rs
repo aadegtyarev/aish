@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use aish_editor::plugins::HintText;
 
-use super::Locked;
+use crate::llm::Locked;
 
 const SHOW_AFTER: Duration = Duration::from_millis(300);
 const MIN_SHOWN: Duration = Duration::from_millis(200);
@@ -46,6 +46,10 @@ impl Status {
             after,
             min,
         }))
+    }
+
+    pub fn hint(&self) -> HintText {
+        self.0.hint.clone()
     }
 
     fn normal(&self) -> String {

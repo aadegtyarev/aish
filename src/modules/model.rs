@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use std::sync::{Arc, Mutex};
 
+use super::status::Status;
 use crate::blocks::BlockTracker;
 use crate::llm::cmd::{self, is_aish_line, is_short_line, Cmd};
 use crate::llm::prefix::toggle_prefix;
@@ -63,6 +64,8 @@ impl Plugin for AskToggle {
 
 pub struct Model {
     llm: Arc<Llm>,
+    /// The right-edge hint of the input line.
+    status: Status,
     tracker: Arc<Mutex<BlockTracker>>,
     ls: Arc<LsCache>,
 }
@@ -94,24 +97,26 @@ fn spawned(t: Task, f: impl FnOnce(Task)) -> Arc<TaskShared> {
 
 impl Model {
     pub fn new(env: &Env) -> Self {
+        let p = env.llm.prefix();
         Self {
+            status: Status::new(HintText::new(&p.to_string()), p),
             llm: env.llm.clone(),
             tracker: env.tracker.clone(),
             ls: Arc::default(),
         }
     }
 
+    /// The number of background jobs shown in the hint.
+    pub fn set_jobs(&self, n: usize) {
+        self.status.set_jobs(n);
+    }
+
     pub fn plugins(&self, env: &Env) -> Vec<Box<dyn Plugin>> {
         let llm = env.llm.clone();
         let p = env.llm.prefix();
-        let hint = HintText::new(&p.to_string());
-        let _ = env
-            .llm
-            .status
-            .set(crate::llm::status::Status::new(hint.clone(), p));
         vec![
             Box::new(Answering { llm, skip: false }),
-            Box::new(RightHint::new(hint)),
+            Box::new(RightHint::new(self.status.hint())),
             Box::new(Accent(p)),
             Box::new(AskToggle(p)),
             Box::new(crate::llm::cmdsuggest::CmdSuggest::new(env.llm.clone())),
@@ -120,6 +125,7 @@ impl Model {
                 env.history.clone(),
                 env.tracker.clone(),
                 self.ls.clone(),
+                self.status.clone(),
             )),
         ]
     }

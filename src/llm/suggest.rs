@@ -20,6 +20,7 @@ use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::Coach;
+use crate::modules::status::Status;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE: usize = 256;
@@ -150,10 +151,11 @@ impl ModelSuggest {
         history: SharedHistory,
         tracker: Arc<Mutex<BlockTracker>>,
         ls: Arc<LsCache>,
+        status: Status,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let l2 = llm.clone();
-        std::thread::spawn(move || worker(&l2, &tracker, &ls, &rx));
+        std::thread::spawn(move || worker(&l2, &tracker, &ls, &status, &rx));
         ModelSuggest {
             llm,
             history,
@@ -256,6 +258,7 @@ fn worker(
     llm: &Arc<Llm>,
     tracker: &Arc<Mutex<BlockTracker>>,
     ls: &Arc<LsCache>,
+    status: &Status,
     rx: &mpsc::Receiver<Job>,
 ) {
     let mut fails = 0u32;
@@ -279,9 +282,7 @@ fn worker(
         if ts.is_empty() {
             continue;
         }
-        if let Some(s) = llm.status.get() {
-            s.begin();
-        }
+        status.begin();
         let sentence = is_sentence(&job.line, llm)
             .then(|| sentence_system(&super::reply_language(llm.config().as_deref())));
         // a model that is down: the next one, silently
@@ -298,9 +299,7 @@ fn worker(
                 _ => break,
             }
         }
-        if let Some(s) = llm.status.get() {
-            s.end();
-        }
+        status.end();
         match res {
             Ok(full) => {
                 fails = 0;

@@ -328,8 +328,8 @@ impl Controller {
             .lock()
             .map(|mut j| j.apply(&rows, &ends))
             .unwrap_or_default();
-        if let Some(s) = self.llm.status.get() {
-            s.set_jobs(rows.len());
+        if let Some(m) = &self.modules.model {
+            m.set_jobs(rows.len());
         }
         if !ends.is_empty() {
             self.job_window = None;

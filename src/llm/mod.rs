@@ -22,7 +22,6 @@ pub mod opts;
 pub mod prefix;
 pub mod render;
 pub mod skills;
-pub mod status;
 pub mod suggest;
 pub mod wait;
 pub mod web;
@@ -135,7 +134,6 @@ pub struct Llm {
     pub jobs: Mutex<jobs::Jobs>,
     /// Session overrides of `run:` and `tools:`.
     pub opts: Mutex<opts::Opts>,
-    pub status: std::sync::OnceLock<status::Status>,
     /// The job poller found a dead pid: the controller should poke the shell.
     pub job_poll: AtomicBool,
     /// The question prefix, read once per session.
@@ -172,7 +170,6 @@ impl Llm {
             pending: agent::PendingCell::default(),
             jobs: Mutex::default(),
             opts: Mutex::default(),
-            status: std::sync::OnceLock::new(),
             job_poll: AtomicBool::new(false),
             prefix: std::sync::OnceLock::new(),
             summary_raw: AtomicBool::new(false),
