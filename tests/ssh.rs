@@ -274,11 +274,17 @@ fn bad_files_from_the_server_are_skipped_not_fatal() {
     std::fs::write(d.join("skills/bad.md"), [0xff, 0xfe, 0x00]).unwrap();
     std::fs::write(d.join("skills/huge.md"), "x".repeat(300 << 10)).unwrap();
     let mut p = e.session(&["box"]);
-    p.expect("bad.md from the server is not text, skipped")
-        .unwrap();
-    p.expect("huge.md from the server is too big, skipped")
-        .unwrap();
-    p.expect("R> ").unwrap(); // laptop mode, not plain ssh
+    // the order of the two lines follows the server's directory order
+    let seen = p.expect("R> ").unwrap(); // laptop mode, not plain ssh
+    let seen = String::from_utf8_lossy(seen.before());
+    assert!(
+        seen.contains("bad.md from the server is not text, skipped"),
+        "{seen}"
+    );
+    assert!(
+        seen.contains("huge.md from the server is too big, skipped"),
+        "{seen}"
+    );
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
     assert_eq!(
