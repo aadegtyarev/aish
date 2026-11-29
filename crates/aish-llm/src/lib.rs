@@ -308,9 +308,6 @@ pub(crate) enum Item {
     Skip,
 }
 
-/// `read` is the socket read timeout: it bounds the wait for response headers
-/// (the first token) and doubles as the poll interval of the body reader,
-/// which re-checks the cancel flag whenever a read times out.
 /// Resolves like the system and tells the caller the request goes out now.
 struct Notify(mpsc::Sender<Msg>);
 
@@ -323,6 +320,9 @@ impl ureq::Resolver for Notify {
     }
 }
 
+/// `read` is the socket read timeout: it bounds the wait for response headers
+/// (the first token) and doubles as the poll interval of the body reader,
+/// which re-checks the cancel flag whenever a read times out.
 fn agent(read: Duration, tx: Option<mpsc::Sender<Msg>>) -> ureq::Agent {
     let mut b = ureq::AgentBuilder::new();
     if let Some(tx) = tx {

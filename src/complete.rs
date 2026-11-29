@@ -1,6 +1,7 @@
 //! Tab completion through a long-lived `bash` sidecar (pipes, no pty) that
 //! loads bash-completion and the user's ~/.bashrc and answers requests, plus
-//! the pure helpers around it (word splitting, quoting, filename fallback).
+//! the pure helpers around it (quoting, filename fallback; word splitting is
+//! in aish-editor).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

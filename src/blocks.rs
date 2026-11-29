@@ -1,7 +1,7 @@
 //! Command blocks built from OSC 133 marks in the PTY output stream.
 //!
 //! Marks: A prompt start, B input start, C output start, D;<exit> finished.
-//! Private `1337;aish;{t,b}=<cmd>` (plain / base64) arrives just before D.
+//! Private `1337;aish;p=<cmd>` (percent-encoded) arrives just before D.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

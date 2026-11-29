@@ -24,7 +24,7 @@ tempfile = "3"
 # master fd for a zero-copy blocking read/write loop, and portable-pty's
 # reader/writer wrappers add nothing for that. No tokio either: two blocking
 # threads on raw fds have the lowest latency and no runtime to initialise
-# (startup time matters); revisit when network/LLM I/O arrives.
+# (startup time matters).
 nix = { version = "0.29", features = ["term", "ioctl", "fs", "process", "poll", "signal"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
