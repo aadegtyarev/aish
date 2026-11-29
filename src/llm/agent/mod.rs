@@ -28,7 +28,7 @@ pub use pending::{
     abandon, answer, asking, not_run, on_block, refuse_inject, resumable, resume, take_inject,
     waiting, Pending,
 };
-pub use prompt::{request_parts, Offer};
+pub use prompt::{request_parts, web_of, Offer};
 use tools::{cwd_of, exec_tool, short, Env, ToolOut};
 
 pub const MAX_STEPS: usize = 12;
@@ -43,7 +43,7 @@ fn remember_turn(llm: &Llm, turn: &Turn, cap_tokens: usize) {
     let mut c = llm.convo.locked();
     c.push(Message::user(turn.q.clone()));
     c.extend(turn.msgs.iter().skip(1).cloned());
-    crate::llm::compact::drop_oldest(&mut c, cap_tokens);
+    crate::llm::convo::drop_oldest(&mut c, cap_tokens);
 }
 
 /// One `?` question being worked on.
@@ -106,10 +106,7 @@ pub fn drive(
     turn: Turn,
     task: &Task,
 ) -> Option<String> {
-    let web = llm
-        .config()
-        .filter(|_| llm.tool_on("web"))
-        .and_then(|c| Web::from_config(&c));
+    let web = web_of(llm);
     // native search needs `provider` in the search chain
     let offer = Offer::for_target(t, web.as_ref(), true);
     Drive {
@@ -211,7 +208,7 @@ impl Drive<'_> {
             native_search: self.offer.native && self.offer.tools,
             ..Request::chat(
                 system,
-                masked_history(&crate::llm::compact::merge_user_runs(all), t.local),
+                masked_history(&crate::llm::convo::merge_user_runs(all), t.local),
             )
         };
         let mut s = Streamed {
@@ -330,6 +327,7 @@ impl Drive<'_> {
             cancel: &task.shared.cancel,
             overlay: self.turn.overlay,
             web: self.web.as_ref(),
+            offer: &self.offer,
         };
         let mut paused: Option<(String, String, Option<PathBuf>, Stage)> = None;
         for c in calls {
@@ -482,7 +480,7 @@ mod tests {
         }
         let c = llm.convo.locked();
         assert!(
-            crate::llm::compact::convo_chars(&c) <= 450
+            crate::llm::convo::convo_chars(&c) <= 450
                 && c.len().is_multiple_of(2)
                 && c[0].text().starts_with('q')
         );

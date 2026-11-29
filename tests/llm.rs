@@ -3333,11 +3333,7 @@ fn unoffered_skill_tools_do_nothing() {
     ask(&mut p, "? go");
     assert!(!dir.join("evil.md").exists());
     let b = chat_bodies(&m);
-    assert!(
-        b[1].contains("not available") && b[1].contains("skills are off"),
-        "{}",
-        b[1]
-    );
+    assert!(b[1].contains("not available"), "{}", b[1]);
     assert!(!b[1].contains("prod only from main"));
 }
 

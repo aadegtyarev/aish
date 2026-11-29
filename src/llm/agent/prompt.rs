@@ -3,7 +3,6 @@
 use crate::config::{PromptEdit, RunMode};
 use crate::llm::skills;
 use crate::llm::web::{self, Web};
-use crate::llm::Locked;
 use crate::llm::{reply_language, Llm, Target};
 use aish_llm::Tool;
 
@@ -16,6 +15,13 @@ pub struct Offer {
     pub native: bool,
     pub search: bool,
     pub read: bool,
+}
+
+/// The web tools' settings; `None` when `tools.web` is off.
+pub fn web_of(llm: &Llm) -> Option<Web> {
+    llm.config()
+        .filter(|_| llm.tool_on("web"))
+        .and_then(|c| Web::from_config(&c))
 }
 
 impl Offer {
@@ -149,19 +155,7 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
     }
     let tools = TOOLS
         .iter()
-        .filter(|s| match s.name {
-            "skill" => sk
-                .as_deref()
-                .is_some_and(|(c, v)| c.auto_on() && v.iter().any(|s| s.valid())),
-            "skill_save" => sk.is_some() && llm.pinned.locked().contains(skills::PIN_NEW),
-            "run" => run.is_some(),
-            "read_file" => files,
-            "web_search" => o.search,
-            "web_read" => o.read,
-            "memory" => limit.is_some(),
-            _ => true,
-        })
-        .filter(|s| s.overlay_ok || !overlay)
+        .filter(|s| (s.offered)(llm, o) && (s.overlay_ok || !overlay))
         .map(|s| Tool {
             name: s.name.into(),
             description: if s.name == "run" && run.is_some_and(|m| m != RunMode::Off) {
@@ -179,6 +173,7 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
 mod tests {
     use super::*;
     use crate::llm::agent::tools::{tool_memory, ToolOut};
+    use crate::llm::Locked;
 
     #[test]
     fn one_instruction_per_mode() {
@@ -244,5 +239,55 @@ mod tests {
         let (sys, tools) = request_parts(&llm, false, &on);
         assert!(sys.starts_with("BASE") && !sys.contains("NAS") && !sys.contains("with memory"));
         assert!(tools.iter().all(|t| t.name != "memory"));
+    }
+
+    /// The whole prompt and tool list for each mode, byte for byte.
+    #[test]
+    fn request_parts_match_the_golden_file() {
+        let d = tempfile::TempDir::new().unwrap();
+        let cfg = d.path().join("config.yaml");
+        std::fs::write(&cfg, "memory: 20\nskills: {auto: on}\n").unwrap();
+        std::fs::create_dir(d.path().join("skills")).unwrap();
+        std::fs::write(d.path().join("skills/deploy.md"), "when: deploy\nrun it\n").unwrap();
+        let llm = Llm::at(cfg);
+        llm.pinned.locked().insert(skills::PIN_NEW.into());
+        let all = Offer {
+            tools: true,
+            native: false,
+            search: true,
+            read: true,
+        };
+        let mut got = String::new();
+        for (name, overlay, o) in [
+            ("all", false, all),
+            ("overlay", true, all),
+            (
+                "no-web",
+                false,
+                Offer {
+                    search: false,
+                    read: false,
+                    ..all
+                },
+            ),
+            (
+                "plain",
+                false,
+                Offer {
+                    tools: false,
+                    ..all
+                },
+            ),
+        ] {
+            let (system, tools) = request_parts(&llm, overlay, &o);
+            got.push_str(&format!("=== {name}\n{system}\n"));
+            for t in tools {
+                got.push_str(&format!(
+                    "--- {}\n{}\n{}\n",
+                    t.name, t.description, t.parameters
+                ));
+            }
+        }
+        assert!(got == include_str!("request.golden"), "request changed");
     }
 }

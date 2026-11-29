@@ -1,5 +1,6 @@
 //! The tools the model can call and their handlers.
 
+use super::prompt::Offer;
 use crate::blocks::{Block, BlockTracker};
 use crate::config::RunMode;
 use crate::fsio::write_atomic;
@@ -23,112 +24,130 @@ use std::sync::{Arc, Mutex};
 pub(super) const FILE_LINES: usize = 200;
 pub(super) const FILE_BYTES: usize = 32 * 1024;
 
-/// One tool: the config switch that turns it off (`""`: always on), whether the
-/// Ctrl-Q overlay may use it, and what the model sees.
+/// One tool: whether this request offers it, whether the Ctrl-Q overlay may
+/// use it, what the model sees, and what runs when it calls it.
 pub(super) struct ToolSpec {
     pub(super) name: &'static str,
-    pub(super) switch: &'static str,
+    pub(super) offered: fn(&Llm, &Offer) -> bool,
     pub(super) overlay_ok: bool,
     pub(super) desc: &'static str,
     pub(super) schema: &'static str,
+    run: fn(&Env, &Value, usize) -> ToolOut,
+}
+
+fn always(_: &Llm, _: &Offer) -> bool {
+    true
 }
 
 pub(super) const TOOLS: [ToolSpec; 13] = [
     ToolSpec {
         name: "memory",
-        switch: "",
+        offered: |l, _| l.config().and_then(|c| c.memory_limit()).is_some(),
         overlay_ok: false,
         desc: "Replace your memory notes with this text. They persist across sessions and are shown to you every time: \
                keep only lasting facts about the user and their machines (preferences, hosts, paths), short.",
         schema: r#"{"type":"object","properties":{"content":{"type":"string"}},"required":["content"]}"#,
+        run: |e, v, _| tool_memory(e.llm, v),
     },
     ToolSpec {
         name: "skill",
-        switch: "",
+        offered: |l, _| skills::loaded(l).is_some_and(|s| s.0.auto_on() && s.1.iter().any(|k| k.valid())),
         overlay_ok: false,
         desc: "Load a skill from the catalog in the context: a short note with how to do a task. Load it when it fits the question.",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"#,
+        run: |e, v, _| tool_skill(e.llm, v),
     },
     ToolSpec {
         name: "skill_save",
-        switch: "",
+        offered: |l, _| skills::loaded(l).is_some() && l.pinned.locked().contains(skills::PIN_NEW),
         overlay_ok: false,
         desc: "Save a skill file: name (a-z, 0-9, -) and the whole text (the first line says when to use it).",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"},"text":{"type":"string"}},"required":["name","text"]}"#,
+        run: |e, v, _| tool_skill_save(e.llm, v),
     },
     ToolSpec {
         name: "run",
-        switch: "run",
+        offered: |l, _| l.tool_on("run"),
         overlay_ok: false,
         desc: "Run a shell command. Read-only commands (ls, cat, grep, git status, ...) run immediately and \
                their output is returned. Any other command is placed in the user's input line; the user runs it \
                and you receive its exit code and output.",
         schema: r#"{"type":"object","properties":{"command":{"type":"string"},"background":{"type":"boolean","description":"start as a background job (for long-running commands)"}},"required":["command"]}"#,
+        run: tool_run,
     },
     ToolSpec {
         name: "insert",
-        switch: "",
+        offered: always,
         overlay_ok: false,
         desc: "Hand the user a command to run or edit themselves: after they agree it is placed in their input line, not executed. \
                If they run it you receive its exit code and output.",
         schema: r#"{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}"#,
+        run: |_, v, c| tool_insert(v, c),
     },
     ToolSpec {
         name: "ask",
-        switch: "",
+        offered: always,
         overlay_ok: false,
         desc: "Ask the user a question and wait for the answer; optionally with a short list of choices.",
         schema: r#"{"type":"object","properties":{"question":{"type":"string"},"choices":{"type":"array","items":{"type":"string"}}},"required":["question"]}"#,
+        run: |_, v, _| tool_ask(v),
     },
     ToolSpec {
         name: "read_block",
-        switch: "",
+        offered: always,
         overlay_ok: true,
         desc: "Read the n-th most recent command block from the terminal history (1 = the last one): command, exit code, output \
                (a long output is cut in the middle; start_line/max_lines read a slice, at most 200 lines / 32 KB).",
         schema: r#"{"type":"object","properties":{"n":{"type":"integer","minimum":1},"start_line":{"type":"integer","minimum":1},"max_lines":{"type":"integer","minimum":1}},"required":["n"]}"#,
+        run: |e, v, _| tool_read_block(e, v),
     },
     ToolSpec {
         name: "find",
-        switch: "",
+        offered: always,
         overlay_ok: true,
         desc: "Search the terminal history (last 100 commands and their output) for text or a regex; returns `block N Lk: line` hits for read_block.",
         schema: r#"{"type":"object","properties":{"query":{"type":"string"},"regex":{"type":"boolean"}},"required":["query"]}"#,
+        run: tool_find,
     },
     ToolSpec {
         name: "jobs",
-        switch: "",
+        offered: always,
         overlay_ok: true,
         desc: "List the shell's current background jobs.",
         schema: r#"{"type":"object","properties":{}}"#,
+        run: |e, _, _| done(e.llm.jobs.locked().describe(), "jobs"),
     },
     ToolSpec {
         name: "job_output",
-        switch: "",
+        offered: always,
         overlay_ok: true,
         desc: "Tail of the log of a background job that was started with run(background=true).",
         schema: r#"{"type":"object","properties":{"id":{"type":"integer"},"lines":{"type":"integer"}},"required":["id"]}"#,
+        run: |e, v, _| tool_job_output(e, v),
     },
     ToolSpec {
         name: "read_file",
-        switch: "files",
+        offered: |l, _| l.tool_on("files"),
         overlay_ok: false,
         desc: "Read a text file (at most 200 lines / 32 KB per call).",
         schema: r#"{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"max_lines":{"type":"integer","minimum":1}},"required":["path"]}"#,
+        run: tool_read_file,
     },
     ToolSpec {
         name: "web_search",
-        switch: "web",
+        offered: |_, o| o.search,
         overlay_ok: true,
         desc: "Search the web; returns the top results (title, URL, snippet). Read-only; the query is sent to a search service.",
         schema: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#,
+        run: |e, v, c| tool_web(e, true, v, c),
     },
     ToolSpec {
         name: "web_read",
-        switch: "web",
+        offered: |_, o| o.read,
         overlay_ok: true,
         desc: "Fetch a web page (http/https) and return its readable text (up to ~12000 characters). Read-only.",
         schema: r#"{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}"#,
+        run: |e, v, c| tool_web(e, false, v, c),
     },
 ];
 
@@ -161,6 +180,7 @@ pub(super) struct Env<'a> {
     pub(super) cancel: &'a AtomicBool,
     pub(super) overlay: bool,
     pub(super) web: Option<&'a Web>,
+    pub(super) offer: &'a Offer,
 }
 
 pub(super) fn cwd_of(tracker: &Arc<Mutex<BlockTracker>>) -> String {
@@ -318,48 +338,41 @@ pub(super) fn done(result: impl Into<String>, shown: impl Into<String>) -> ToolO
 
 pub(super) fn exec_tool(env: &Env, call: &ToolCall, cols: usize) -> ToolOut {
     let v: Value = serde_json::from_str(&call.arguments).unwrap_or_default();
-    if let Some(spec) = TOOLS.iter().find(|s| s.name == call.name) {
-        if env.overlay && !spec.overlay_ok {
-            return done(
-                "error: not available now: a program is running, possibly on another machine",
-                format!("{} unavailable", call.name),
-            );
-        }
-        if !spec.switch.is_empty() && !env.llm.tool_on(spec.switch) {
-            return done(
-                format!("error: the {} tool is turned off by the user", call.name),
-                format!("{} is off", call.name),
-            );
-        }
+    let Some(spec) = TOOLS.iter().find(|s| s.name == call.name) else {
+        return done(
+            format!("error: unknown tool {}", call.name),
+            format!("unknown tool {}", call.name),
+        );
+    };
+    if env.overlay && !spec.overlay_ok {
+        return done(
+            "error: not available now: a program is running, possibly on another machine",
+            format!("{} unavailable", call.name),
+        );
     }
-    match call.name.as_str() {
-        "web_search" => tool_web(env, true, &v, cols),
-        "web_read" => tool_web(env, false, &v, cols),
-        "run" => tool_run(env, &v, cols),
-        "insert" => tool_insert(&v, cols),
-        "ask" => tool_ask(&v),
-        "read_block" => {
-            let n = arg_u(&v, "n").unwrap_or(1);
-            let (start, max) = (arg_u(&v, "start_line"), arg_u(&v, "max_lines"));
-            done(read_block(env, n, start, max), format!("read_block {n}"))
-        }
-        "find" => {
-            let q = arg_str(&v, "query").unwrap_or_default();
-            let re = v["regex"].as_bool().unwrap_or(false);
-            let r = find::tool_text(env.tracker.locked().blocks().newest_first(), &q, re);
-            done(r, format!("find {}", short(&q, cols)))
-        }
-        "jobs" => done(env.llm.jobs.locked().describe(), "jobs"),
-        "job_output" => tool_job_output(env, &v),
-        "read_file" => tool_read_file(env, &v, cols),
-        "memory" => tool_memory(env.llm, &v),
-        "skill" => tool_skill(env.llm, &v),
-        "skill_save" => tool_skill_save(env.llm, &v),
-        other => done(
-            format!("error: unknown tool {other}"),
-            format!("unknown tool {other}"),
-        ),
+    if !(spec.offered)(env.llm, env.offer) {
+        return done(
+            format!(
+                "error: the {} tool is not available (turned off by the user, or not loaded)",
+                call.name
+            ),
+            format!("{} is off", call.name),
+        );
     }
+    (spec.run)(env, &v, cols)
+}
+
+fn tool_read_block(env: &Env, v: &Value) -> ToolOut {
+    let n = arg_u(v, "n").unwrap_or(1);
+    let (start, max) = (arg_u(v, "start_line"), arg_u(v, "max_lines"));
+    done(read_block(env, n, start, max), format!("read_block {n}"))
+}
+
+fn tool_find(env: &Env, v: &Value, cols: usize) -> ToolOut {
+    let q = arg_str(v, "query").unwrap_or_default();
+    let re = v["regex"].as_bool().unwrap_or(false);
+    let r = find::tool_text(env.tracker.locked().blocks().newest_first(), &q, re);
+    done(r, format!("find {}", short(&q, cols)))
 }
 
 pub(super) fn tool_web(env: &Env, search: bool, v: &Value, cols: usize) -> ToolOut {
@@ -488,9 +501,6 @@ pub(super) fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
     let (Some(l), Some(dir)) = (skills::loaded(llm), llm.skills_dir()) else {
         return fail("skills are off");
     };
-    if !llm.pinned.locked().contains(skills::PIN_NEW) {
-        return fail("not available: the user has not loaded @new-skill");
-    }
     if !skills::valid_name(&name) {
         return fail("name: a-z, 0-9, -, up to 32 characters");
     }

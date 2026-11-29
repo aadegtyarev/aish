@@ -3,7 +3,9 @@
 
 use aish_llm::{Error, Event, Message, Part, Request, Role};
 
+use super::agent::{request_parts, web_of, Offer};
 use super::context::{trim_middle, CHARS_PER_TOKEN};
+use super::convo::{drop_oldest, est_tokens, is_summary, tokens_of, SUMMARY_MARK};
 use super::mask::masked_history;
 use super::render::{fit_line, Renderer};
 use super::wait::Waiter;
@@ -18,39 +20,11 @@ pub const DEFAULT_WINDOW: u64 = 32768;
 /// No model this small is in use: below this the window is not looked up.
 const MIN_WINDOW: u64 = 2048;
 
-/// Starts the summary message at the head of the memory.
-pub const SUMMARY_MARK: &str = "[summary of the earlier conversation]";
-
 pub const DEFAULT_PROMPT: &str = "You compress a conversation between a user and an assistant in a bash terminal into notes \
 that replace it. Keep: the user's goal and constraints; commands that were run with their key results and exit codes; \
 errors and their causes; the current cwd, host and state; decisions made; open questions and next steps. \
 Drop chit-chat and repeated output. Use terse bullet points. Never invent anything that is not in the conversation. \
 If an earlier summary is included, fold it into the new one. Reply with the notes only.";
-
-fn msg_chars(m: &Message) -> usize {
-    m.parts
-        .iter()
-        .map(|p| match p {
-            Part::Text(t) => t.len(),
-            Part::ToolCall(c) => c.arguments.len() + c.name.len(),
-            Part::ToolResult { content, .. } => content.len(),
-        })
-        .sum()
-}
-
-pub fn convo_chars(c: &[Message]) -> usize {
-    c.iter().map(msg_chars).sum()
-}
-
-/// Tokens in `chars` characters (a rough estimate).
-pub fn tokens_of(chars: usize) -> usize {
-    chars.div_ceil(CHARS_PER_TOKEN)
-}
-
-/// Estimated size of the memory in tokens.
-pub fn est_tokens(c: &[Message]) -> usize {
-    tokens_of(convo_chars(c))
-}
 
 /// Does a conversation of `tokens` exceed the share `at` (0..1) of `window`?
 pub fn needs_compaction(tokens: usize, window: u64, at: f64) -> bool {
@@ -69,14 +43,8 @@ pub fn summary_tokens(window: u64, size: f64, summariser_window: u64) -> u32 {
 /// Tokens a turn costs besides the memory: the context budget, the system
 /// prompt and the tool schemas.
 pub fn overhead_tokens(llm: &Llm, t: &Target, window: u64) -> usize {
-    let web = llm.tool_on("web");
-    let offer = super::agent::Offer {
-        tools: t.tools,
-        native: false,
-        search: web,
-        read: web,
-    };
-    let (system, tools) = super::agent::request_parts(llm, false, &offer);
+    let offer = Offer::for_target(t, web_of(llm).as_ref(), true);
+    let (system, tools) = request_parts(llm, false, &offer);
     let chars = tools.iter().fold(system.len(), |n, d| {
         n + d.name.len() + d.description.len() + d.parameters.to_string().len()
     });
@@ -123,10 +91,6 @@ pub fn fmt_window(w: u64) -> String {
     }
 }
 
-pub fn is_summary(m: &Message) -> bool {
-    m.role == Role::User && m.text().starts_with(SUMMARY_MARK)
-}
-
 /// The conversation as plain text for the summary request.
 pub fn transcript(c: &[Message]) -> String {
     let mut s = String::new();
@@ -147,43 +111,6 @@ pub fn transcript(c: &[Message]) -> String {
         }
     }
     s
-}
-
-/// Consecutive plain user messages become one (a summary followed by the
-/// next question: some chat templates insist on alternating roles).
-pub fn merge_user_runs(v: Vec<Message>) -> Vec<Message> {
-    let plain =
-        |m: &Message| m.role == Role::User && m.parts.iter().all(|p| matches!(p, Part::Text(_)));
-    let mut out: Vec<Message> = Vec::with_capacity(v.len());
-    for m in v {
-        match out.last_mut() {
-            Some(last) if plain(last) && plain(&m) => {
-                let joined = format!("{}\n\n{}", last.text(), m.text());
-                *last = Message::user(joined);
-            }
-            _ => out.push(m),
-        }
-    }
-    out
-}
-
-/// Drop whole old turns until the memory is within `max_tokens` (the last
-/// turn always stays). True if anything was dropped.
-pub fn drop_oldest(c: &mut Vec<Message>, max_tokens: usize) -> bool {
-    let mut dropped = false;
-    while c.len() > 1 && est_tokens(c) > max_tokens {
-        let next = c.iter().skip(1).position(|m| {
-            m.role == Role::User && matches!(m.parts.first(), Some(Part::Text(_))) && !is_summary(m)
-        });
-        match next {
-            Some(i) => {
-                c.drain(..=i);
-                dropped = true;
-            }
-            None => break,
-        }
-    }
-    dropped
 }
 
 fn prompt_of(llm: &Llm) -> String {
@@ -341,33 +268,6 @@ mod tests {
         assert_eq!(fmt_window(8192), "8k");
         assert_eq!(fmt_window(128000), "128k");
         assert_eq!(fmt_window(512), "512");
-    }
-
-    #[test]
-    fn summary_and_merging() {
-        let s = Message::user(format!("{SUMMARY_MARK}\n- goal"));
-        assert!(is_summary(&s) && !is_summary(&Message::user("hi")));
-        let m = merge_user_runs(vec![s, Message::user("q")]);
-        assert_eq!(m.len(), 1);
-        assert!(m[0].text().ends_with("\n\nq") && m[0].text().contains("goal"));
-        let m = merge_user_runs(vec![
-            Message::user("a"),
-            Message::assistant("b"),
-            Message::user("c"),
-        ]);
-        assert_eq!(m.len(), 3);
-    }
-
-    #[test]
-    fn dropping_keeps_whole_turns_and_the_last_one() {
-        let mut c = Vec::new();
-        for i in 0..4 {
-            c.push(Message::user(format!("q{i} {}", "x".repeat(400))));
-            c.push(Message::assistant(format!("a{i} {}", "y".repeat(400))));
-        }
-        assert!(drop_oldest(&mut c, 250));
-        assert!(c.len() == 2 && c[0].text().starts_with("q3"), "{}", c.len());
-        assert!(!drop_oldest(&mut c, 1)); // never the last turn
     }
 
     #[test]
