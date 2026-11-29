@@ -41,7 +41,8 @@ If something goes wrong, `AISH_DISABLE=1 bash` starts plain bash.
 - `? why is the build failing` asks the model about the last command. The answer streams under
   your line; a proposed command lands in your input line, and Enter runs it.
 - A bare `?` turns on chat mode: every line starts with `? `. Esc leaves it.
-- **Ctrl-Q** while a program runs opens a small question box over it.
+- **Ctrl-Q** while a program runs opens a question screen over it; the program's screen comes
+  back when it closes.
 - → accepts the grey suggestion. Tab completes, Ctrl-R searches history.
 - `aish help` lists the commands, `aish config` opens the config. The first run detects local
   models (llama.cpp, ollama, LM Studio) and `$OPENAI_API_KEY` / `$DEEPSEEK_API_KEY`.

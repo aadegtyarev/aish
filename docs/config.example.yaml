@@ -1,6 +1,7 @@
 # aish configuration: ~/.config/aish/config.yaml (`aish config` opens it).
 # Everything except `providers` and `roles` is optional; commented lines show the defaults
-# or an example. Switches accept on, off, yes, no, true, false. Edits apply at once.
+# or an example. Switches accept on, off, yes, no, true, false. Edits apply at once,
+# except `prefix`, `keys`, `modules` and `ssh.alias`: those need a new session.
 
 # Providers and their models. `type: chat` is /chat/completions (ollama, llama.cpp, most
 # APIs); `responses` is the OpenAI Responses API. Write a key as a $VAR reference.
@@ -109,8 +110,8 @@ roles:
 # system: {append: "Answer briefly."}
 
 # Conversation compaction. When the conversation passes `at` of the chat model's context
-# window, the next `?` first summarises it to about `size` of the window. The window is
-# `context_window`, else a local llama.cpp's own value, else 32768.
+# window, the next `?` first summarises it to about `size` of the window (at most 2048
+# tokens). The window is `context_window`, else a local llama.cpp's own value, else 32768.
 # compact:
 #   model: local/big          # default: the chat model in use
 #   at: 70%

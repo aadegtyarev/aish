@@ -1,7 +1,7 @@
 # Plugins and modules
 
-Two layers, both compile-time Rust traits. Contributor material: see
-[DEVELOPMENT.md](DEVELOPMENT.md).
+Two layers: editor plugins (a Rust trait) and aish modules (plain structs built at startup).
+Contributor material: see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Editor plugins (`crates/aish-editor`, crate `aish-editor`)
 
@@ -16,7 +16,7 @@ Two layers, both compile-time Rust traits. Contributor material: see
 | `suggest(ctx) -> Option<&str>` | each redraw, cursor at end | ghost text; first plugin (by priority) with a hit wins |
 | `highlight(text, out)` | each redraw | layers; higher priority paints over lower |
 | `decorate(ctx, width, out)` | each redraw | rows below the input, an alternative input line (search query), or `right_hint` (transient dim text at the right edge, only if it fits) |
-| `on_submit(ctx, line) -> Submit/Intercept/Edit` | Enter | all plugins consulted; any `Intercept` makes `Event::Intercepted` |
+| `on_submit(ctx, line) -> Submit/Intercept` | Enter | all plugins consulted; any `Intercept` makes `Event::Intercepted` |
 | `on_delivery(ctx, payload)` | a result arrived through the plugin's `Handle` | only if the line did not change since the request |
 
 Plugin offsets are clamped to character boundaries (`Ctx`), and the host runs the editor under
@@ -28,14 +28,14 @@ results whose generation is stale and the host's `waker` is called so it can
 
 ## aish modules (`src/module.rs`, `src/modules/`)
 
-Each module builds its editor plugins once at startup (`module::build`). The Controller calls the
+There is no module trait: `module::build` creates the modules once at startup and returns their
+editor plugins plus the `highlight` and `model` structs. The Controller calls the
 `model` part directly (`on_block`, `resume`, `intercept(line, out, mk)`: a slow reply makes the
 `Task`, a worker thread streams rows to the terminal and calls `finish(prefill)`; meanwhile keys
 are buffered and Ctrl-C sets the task's cancel flag) and the `highlight` part on each prompt.
 Built-ins: `history`, `highlight`, `completion` (bash sidecar), `model`
 (`?` questions, `aish` command, model suggestions). Config `modules: [history, completion]` selects
-a subset;
-absent means all.
+a subset; absent means all.
 
 Lifecycle: startup (config, modules build editor plugins) -> output stream
 (OSC 133 B + 10 ms quiet = prompt shown, `Highlight::on_prompt`, editor takes the line)

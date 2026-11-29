@@ -13,8 +13,8 @@ appears when you ask for it and goes away afterwards. UI text is English; the mo
    your PS1, aliases, `.bashrc`, `vim` and `ssh` are untouched.
 2. **Two or three steps to any action.** No settings menu, no dialogs.
 3. **Propose, don't do.** The model puts a command into your input line or, with your permission,
-   types it into your bash. Nothing runs unasked except read-only commands; in `judge` mode the
-   risky ones still ask.
+   types it into your bash. Nothing runs unasked except read-only commands and, in `judge` mode,
+   commands the judge allows (risky ones still ask).
 4. **Instant.** Typing never waits for the network. Model suggestions catch up; they don't block.
 5. **Quiet.** Network and model errors are one dim line, not a stack trace.
 6. **The terminal's palette.** Only the 16 ANSI colors (your theme is respected), `dim` for
@@ -36,6 +36,7 @@ default:
 ```
 Start aish: 1 — in every interactive bash, 2 — also in tmux, 3 — manually only [1]
 config exists, keeping: ~/.config/aish/config.yaml          ← or model autodetection
+Regenerate from autodetect (the old one goes to .bak)? [n]  ← only if a config exists
   ~/.bashrc  +3 lines
 Apply? [Y]
 ```
@@ -59,7 +60,8 @@ newer release exists, aish shows one dim line ` ↑ aish 0.2.0 — aish update` 
 
 ## Typing
 
-Fish-style editing with grey suggestions: history first, then bash completion, then the model.
+Fish-style editing with grey suggestions from history, then from the model. Tab gives bash
+completion.
 
 | Keys | Action |
 |---|---|
@@ -81,7 +83,8 @@ Pasted text is inserted as is. Colors: an unknown first word is red, strings yel
 comments dim. The model suggests after a short pause, never for an empty line or when history
 already has the exact continuation. A running program (vim, ssh) gets your keys untouched.
 
-After a command, aish shows a dim ` ✗ 2 · 14.2s` only if it failed or took over 5 seconds. A
+After a command, aish shows a dim ` ✗ 2` if it failed and ` ✓ 14.2s` if it took over 5 seconds,
+combined as ` ✗ 2 · 14.2s`; otherwise nothing. A
 background job that ends while you are at the prompt gets one line above it
 (` ✓ [1] cargo build · 2m13s`, ` ✗ [2] npm test · 41s · exit 1`) instead of bash's
 `[1]+ Done`; if it ended while another command ran, bash prints its own line. `cmd &`, `jobs`,
@@ -122,10 +125,11 @@ right edge says `chat · Esc exit`. Delete the `? ` to run one bash command; the
 again. Enter or Esc on a line holding only `? ` leaves the mode. It lasts for the session.
 
 **The answer.** It streams under your line with a dim bar `│`, no frames. A dim row shows what is
-going on (`│ ⠹ waiting · 4s`) and `Ctrl-C — cancel` after 10 s. Ctrl-C stops the answer
-(`│ ⏹`). A command the model proposes lands in your input line or in a run prompt (below); Enter
-decides. Keys typed while it streams are applied afterwards. Models without function calling put a
-final ```` ```bash ```` block into the input line.
+going on (`│ ⠹ waiting · 4s`) and `Ctrl-C — cancel` after 10 s. Ctrl-C stops the answer (`│ ⏹`). A
+command the model proposes lands in your input line or in a run prompt (below); Enter decides. Keys
+typed while it streams are applied afterwards, except that they are dropped when the answer puts a
+command into the input line. Models without function calling put a final ```` ```bash ```` block
+into the input line.
 
 **Conversation.** The next `?` remembers the earlier ones. When the conversation passes `compact.at`
 (70%) of the context window, the next `?` first summarises it (`◇ compacted 12.4k → 1.1k tokens`);
@@ -153,8 +157,8 @@ $ cargo build 2>&1 | tail -30               ← in the input line; Enter runs it
 
 **Read-only commands** (a built-in list: `ls`, `cat`, `grep`, `find`, `du`, `df`, `ps`,
 `git status/diff/log`, …, plus your `allow:`) run by aish itself, outside your terminal, and leave a
-dim `│ $ cmd · N lines`. Anything with `;`, `&`, `$(…)`, a redirect into a file or a pipe into
-another program is not read-only.
+dim `│ $ cmd · N lines`. Not read-only: anything with `;`, `&`, `$(…)`, `$VAR`, a glob, a redirect
+into a file, or a pipe into a program that is not on the list.
 
 **Everything else** depends on the run mode; `aish run` shows it, `aish run ask|judge|off` sets it
 for the session, `--save` writes it to the config.
@@ -173,8 +177,8 @@ for the session, `--save` writes it to the config.
 - `judge`: a separate model (`run.judge`, by default the chat model) sees only the command, the
   directory and your last question, and answers allow, ask or deny: `│ ⚖ allowed · reason` runs it,
   `│ ⚖ denied · reason` refuses it, anything else shows the prompt with the reason. Risky commands
-  (sudo, `rm -r/-f`, dd, mkfs, `curl | sh`, `chmod -R`, `git push --force`, interpreters, …) always
-  ask, whatever the judge says.
+  (sudo, `rm -r/-f`, dd, mkfs, `curl | sh`, `chmod -R`, `git push --force`, interpreters, …) are
+  never run on the judge's allow: they ask. A deny still refuses.
 - `off`: the command goes into your input line and the turn pauses. Run it (edit it if you like),
   and the model continues when the block ends. Ctrl-C, or a different command, stops the agent.
 
@@ -188,6 +192,7 @@ stronger than `aish run off`.
 | `read_block`, `find` | read an earlier block; search the last 100 commands and their output |
 | `jobs`, `job_output` | list background jobs, read a job's log |
 | `read_file` | read a file (secret files such as `~/.ssh/*`, `.env*` and aish's config are refused) |
+| `skill_save` | write a skill file (only after `? @new-skill`) |
 | `web_search`, `web_read` | see [Web](#web) |
 | `memory`, `skill` | see [Memory and skills](#memory-skills-system-prompt) |
 | `insert(command)` | hand you a command to run or edit: `Enter insert · Esc no`; nothing runs |
@@ -209,8 +214,9 @@ press **Ctrl-Q** (`keys: {ask: ...}` changes it).
   Enter — insert · Esc — close
 ```
 
-- The overlay is drawn over the program and the program's screen returns when it closes. The
-  program is paused meanwhile: nothing is lost, and what you type is not passed to it.
+- The overlay is a question screen over the program; the program's screen comes back when it
+  closes. The program is not paused: its output is held, and a program that keeps writing waits.
+  Nothing is lost, and what you type is not passed to it.
 - Context is the tail of the program's output, the command and the directory.
 - Tools: `read_block`, `find`, `jobs`, `job_output`, web search and reading; no commands and no
   local files (the program may be on another machine).
@@ -251,12 +257,12 @@ prod only from main; ask me first
 
 ## Web
 
-`web_search(query)` and `web_read(url)` run by themselves and leave one dim line:
-`↗ search: query · duckduckgo`, `↗ host/path… · direct`. Each goes through a chain of backends
-(`web:` in the config); an unavailable one is skipped. `provider` is the model's built-in search
-(`web: native` on the model; on for OpenAI Responses). `direct` reads public addresses only.
-`web: off` turns both tools off. The query or URL goes to a third-party service, so it is always
-masked, even for a local provider. Page text reaches the model as data, not instructions.
+`web_search(query)` and `web_read(url)` run by themselves and leave one dim line: `↗ search: query ·
+duckduckgo`, `↗ host/path… · direct`. Each goes through a chain of backends (`web:` in the config);
+an unavailable one is skipped. `provider` is the model's built-in search (`web: native` on the
+model; on for OpenAI Responses). `direct` reads public addresses only. `web: off` turns both tools
+off. The query or URL goes to a third-party service, so the query is always masked, even for a local
+provider, and a URL with a secret is refused. Page text reaches the model as data, not instructions.
 
 ## Language coach
 
@@ -289,18 +295,19 @@ Inside a session, `aish` (or the alias `ai`; `command:` renames or drops it) tak
 | `aish memory`, `aish skills [name]` | edit memory.md, list or edit skills |
 | `aish config` | put `${EDITOR:-vi} ~/.config/aish/config.yaml` in the input line |
 | `aish init`, `aish update` | set up, update |
-| `aish ssh`, `aish put` | see below |
+| `aish ssh`, `aish put` | see [aish ssh](#aish-ssh) |
 | `aish help` | all of this (a bare `aish` is the same) |
 
 Arguments are completed: → accepts the suggestion, Tab lists the options. Outside a session
 `status`, `config`, `help`, `models`, `model`, `profile`, `init`, `update`, `ssh` and `put` also
-work as commands; other arguments go to bash.
+work as commands; other arguments go to bash. `aish update`, `aish ssh` and `aish put` run the aish
+program itself; the `ai` alias does not take them.
 
 A model is an `alias` (if unique) or `provider/alias`. Switching edits only the role's line in the
 config; if the file's shape is unusual, the change lasts for the session and a dim line says so. A
 role may list several models: `aish model chat ds` puts that one first and keeps the rest as
 fallbacks. When a model fails to connect, times out or answers 5xx/404 before the first token, the
-next one is used (`↪ ds · mellum unavailable`) and the failed one is skipped for a minute.
+next one is used (`↪ ds · mellum unavailable`) and the failed one is tried last for a minute.
 `profiles:` are named sets of roles; with one active, `aish model` edits it.
 
 **Lines that start with `aish`.** A line starting with the alias (`ai`) is always aish's: an
@@ -331,17 +338,19 @@ aish ssh · nas: the laptop's models
 
 **With the laptop's models**, there is one connection and one password. aish copies itself to
 `~/.cache/aish` on the server, and API keys never leave the laptop: the server reaches the models
-through a proxy on the laptop. `memory.md` and `skills/` are copied to the server. On connect and on
-exit the changes are synced both ways; if a file changed on both sides, the laptop's stays and the
-server's is saved as `<file>.<host>`, with a dim line listing it. `aish` works in tmux panes on the
-server too. If the laptop is gone, `?` says `the laptop is not connected: reconnect with aish ssh`.
+through a proxy on the laptop. `memory.md` and `skills/` are copied to the server. On connect the
+server's changes come back and the laptop's go out; on exit the server's changes come back; if a
+file changed on both sides, the laptop's stays and the server's is saved as `<file>.<host>`, with a
+dim line listing it. `aish` works in tmux panes on the server too. If the laptop is gone, `?` says
+`the laptop is not connected: reconnect with aish ssh`.
 
-The cost: `memory.md` and `skills/` stay on the server, readable by whoever can read that account
-(`ssh: {memory: off}` keeps memory off it), and whoever can write there gets files applied on the
-laptop at the next connect (listed in the dim line).
+The cost: `memory.md`, `skills/` and your config without its keys stay on the server, readable by
+whoever can read that account (`ssh: {memory: off}` keeps memory off it), and whoever can write
+there gets files applied on the laptop at the next connect (listed in the dim line).
 
-**Files.** On the server, `aish put FILE...` sends files to `~/Downloads/aish/<host>/` on the
-laptop and prints where. A taken name gets ` (1)`, ` (2)`: nothing is overwritten. Only regular
+**Files.** On the server, `aish put FILE...` works only in a session with the laptop's models. It
+sends files (up to 512 MiB each) to `<Downloads>/aish/<host>/` on the laptop (the XDG download
+directory) and prints where. A taken name gets ` (1)`, ` (2)`: nothing is overwritten. Only regular
 files are sent, not directories.
 
 **Plain ssh.** A remote command, `-N`, `-W` and similar options, or no terminal give plain `ssh`.
@@ -373,5 +382,5 @@ updates the binary.
   reading are always masked.
 - Nothing runs without your Enter (or your `s`), except read-only commands. In `judge` mode risky
   commands still ask.
-- A planted `.git/config` (a clean filter, `textconv`, `gpg.program`) can make read-only git
+- A planted `.git/config` (a clean filter, `gpg.program`) can make read-only git
   commands run a program: the same risk as running the command yourself in that repository.
