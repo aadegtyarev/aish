@@ -10,7 +10,7 @@ use std::path::Path;
 use serde_norway::Value;
 
 use super::Master;
-use crate::update::sha256_hex;
+use crate::fsio::sha256_hex;
 
 const MAX_FILE: u64 = 256 << 10;
 const MAX_TOTAL: u64 = 2 << 20;

@@ -16,9 +16,9 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use crate::config::{self, Config};
-use crate::fsio::write_atomic;
+use crate::fsio::{sha256_hex, write_atomic};
 use crate::shell::quote;
-use crate::update::{self, sha256_hex};
+use crate::update;
 
 const VER: &str = env!("CARGO_PKG_VERSION");
 const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";

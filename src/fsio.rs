@@ -4,6 +4,7 @@ use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 /// `~` and `~/x` with `$HOME` (when set and non-empty); anything else as is.
@@ -29,6 +30,14 @@ pub fn tilde(p: &Path) -> String {
         Some(r) if !h.is_empty() && r.starts_with('/') => format!("~{r}"),
         _ => s,
     }
+}
+
+/// Lower-case hex SHA-256 of `data`.
+pub fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// An XDG base dir: `$var` if set and non-empty, else `$HOME/fallback`.

@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
-
 use crate::llm::Llm;
 
 const API: &str = "https://api.github.com/repos/aadegtyarev/aish/releases/latest";
@@ -211,15 +209,8 @@ fn sum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-pub fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 fn verify(data: &[u8], want: &str) -> Result<(), String> {
-    let got = sha256_hex(data);
+    let got = crate::fsio::sha256_hex(data);
     if got == want.to_ascii_lowercase() {
         Ok(())
     } else {
