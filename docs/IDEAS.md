@@ -4,8 +4,7 @@
 
 - Asked to kill a process, gpt-oss-20b often finds the PID and shows `kill <pid>` as text instead of
   running it (2 of 6 in the task probe). The "do it with run" nudge fixed other tasks; a wording
-  that
-  names risky commands did not help here.
+  that names risky commands did not help here.
 - `aish put` without a test of the `$XDG_DOWNLOAD_DIR` environment path (the `user-dirs.dirs` parse
   is tested).
 - 0.4.10 leftovers are not cleaned: random `~/.cache/aish/s-*` directories on servers and the
@@ -22,8 +21,8 @@ Each needs a design pass before work starts.
 
 ## Out-of-process plugins
 
-JSON-RPC 2.0 over stdio, LSP-style framing (`Content-Length`). The hooks above
-map to requests/notifications with plain data: `suggest`/`highlight`/`decorate`
+JSON-RPC 2.0 over stdio, LSP-style framing (`Content-Length`). The editor plugin hooks
+(docs/PLUGINS.md) map to requests/notifications with plain data: `suggest`/`highlight`/`decorate`
 are requests carrying `{text, cursor, generation}` and returning
 suggestions/spans/rows; `on_key`, `on_buffer_change`, `on_submit`,
 `on_block_finished` are notifications or requests; async answers are
