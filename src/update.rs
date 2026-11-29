@@ -212,11 +212,15 @@ fn sum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-fn verify(data: &[u8], want: &str) -> Result<(), String> {
-    let got: String = Sha256::digest(data)
+pub fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect();
+        .collect()
+}
+
+fn verify(data: &[u8], want: &str) -> Result<(), String> {
+    let got = sha256_hex(data);
     if got == want.to_ascii_lowercase() {
         Ok(())
     } else {
@@ -341,7 +345,12 @@ fn install(rel: &Release, exe: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", exe.display()))?
         .uid();
     check_owner(owner, me)?;
-    let arch = std::env::consts::ARCH;
+    let bin = download(rel, std::env::consts::ARCH)?;
+    replace_exe(exe, &bin, &rel.version)
+}
+
+/// The verified `aish` binary of release `rel` for `arch` (`x86_64`, `aarch64`).
+fn download(rel: &Release, arch: &str) -> Result<Vec<u8>, String> {
     let dir = format!("aish-{}-{arch}-linux", rel.version);
     let tar = format!("{dir}.tar.gz");
     let (Some(tar_url), Some(sums_url)) = (rel.asset(&tar), rel.asset("SHA256SUMS")) else {
@@ -351,8 +360,13 @@ fn install(rel: &Release, exe: &Path) -> Result<(), String> {
     let want = sum_for(&sums, &tar).ok_or_else(|| format!("no checksum for {tar}"))?;
     let data = get(tar_url)?;
     verify(&data, &want)?;
-    let bin = extract(&data, &format!("{dir}/aish"))?;
-    replace_exe(exe, &bin, &rel.version)
+    extract(&data, &format!("{dir}/aish"))
+}
+
+/// The binary of release `version` (the running one's) for another `arch`, for `aish ssh`.
+pub fn binary_for(version: &str, arch: &str) -> Result<Vec<u8>, String> {
+    let url = api_url().replace("/latest", &format!("/tags/v{version}"));
+    download(&parse_release(&String::from_utf8_lossy(&get(&url)?))?, arch)
 }
 
 fn dpkg_owned(exe: &Path) -> bool {

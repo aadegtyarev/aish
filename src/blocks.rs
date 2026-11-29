@@ -162,6 +162,8 @@ struct Collector {
     /// A prompt came back with no command started since the last one.
     empty_prompt: bool,
     pending_cmd: Option<String>,
+    /// `aish ssh` runs in the foreground: the remote aish owns the keys until the next prompt mark.
+    passthrough: bool,
     run: Option<Run>,
     blocks: Blocks,
 }
@@ -232,8 +234,10 @@ impl Perform for Collector {
                         .first()
                         .and_then(|p| std::str::from_utf8(p).ok()?.parse().ok());
                     self.empty_prompt |= self.run.is_none();
+                    self.passthrough = false;
                     self.finish(exit);
                 }
+                Some(b'A') => self.passthrough = false,
                 _ => {}
             },
             [b"7", url, ..] => {
@@ -277,6 +281,10 @@ impl Perform for Collector {
                         }
                     }
                     self.jobs_changed = true;
+                    return;
+                }
+                if payload == b"ssh" {
+                    self.passthrough = true;
                     return;
                 }
                 if let Some(p) = payload.strip_prefix(b"path=") {
@@ -330,6 +338,11 @@ impl BlockTracker {
 
     pub fn blocks(&self) -> &Blocks {
         &self.state.blocks
+    }
+
+    /// `aish ssh` is running: the local aish must not intercept keys.
+    pub fn passthrough(&self) -> bool {
+        self.state.passthrough
     }
 
     pub fn cwd(&self) -> &str {

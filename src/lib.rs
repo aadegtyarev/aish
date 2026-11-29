@@ -15,6 +15,7 @@ mod osc;
 mod pty;
 mod resolve;
 mod shell;
+mod ssh;
 mod task;
 mod term;
 mod update;
@@ -68,6 +69,7 @@ pub fn run() -> Result<i32> {
         }
         None => Some(editor::overlay::AskKey::DEFAULT),
     };
+    let ssh_alias = cfg.as_ref().is_some_and(|c| c.ssh.alias_on());
     let enabled_modules = cfg.and_then(|c| c.modules.clone());
     llm::firstrun::spawn(llm.clone());
     update::spawn_check(llm.clone());
@@ -92,6 +94,9 @@ pub fn run() -> Result<i32> {
         .env("AISH_NONCE", &nonce);
     if is_login() {
         cmd.env("AISH_LOGIN", "1");
+    }
+    if ssh_alias {
+        cmd.env("AISH_SSH_ALIAS", "1");
     }
     let (mut child, master) = pty::spawn(cmd, &term::window_size())?;
 

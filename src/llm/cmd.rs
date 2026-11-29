@@ -211,6 +211,10 @@ const HELP: &[(&str, &str)] = &[
     ("memory", "edit the model's memory"),
     ("skills [name]", "list skills, edit one"),
     ("init", "set up launch"),
+    (
+        "ssh [options] host",
+        "ssh with aish on the server; models and memory stay here",
+    ),
     ("help", "this help"),
 ];
 

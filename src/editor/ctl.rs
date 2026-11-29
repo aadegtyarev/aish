@@ -240,6 +240,7 @@ impl Controller {
             && !self.prompt
             && self.task.is_none()
             && !self.scan.b_seen
+            && !self.tracker.lock().is_ok_and(|t| t.passthrough())
     }
 
     /// State for the overlay, taken once the output thread is parked. `None`

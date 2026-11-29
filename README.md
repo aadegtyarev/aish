@@ -178,6 +178,13 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
   columns, when it wraps, and with `NO_COLOR`); it is erased on submit. Library: `plugins::RightHint` +
   `HintText` (host-settable text).
 
+## ssh
+
+`aish ssh [ssh options] host` opens an interactive ssh session with aish running on the server,
+while the models, memory and skills are this machine's; API keys stay here. `aish ssh --server host`
+uses the aish already installed there, `aish ssh --install host` installs one. Anything that is not
+an interactive login (a remote command, `-N`, `-W`, ...) is plain ssh. See docs/UX.md, "aish ssh".
+
 ## License
 
 MIT.

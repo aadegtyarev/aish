@@ -150,5 +150,11 @@ roles:
 #   prompt: |            # override the default summary prompt
 #     Summarise the conversation as terse bullet points ...
 
+# `aish ssh host`: ssh with aish on the server, your models/memory/skills (docs/UX.md).
+# ssh:
+#   alias: on          # `ssh` means `aish ssh` in aish's shells (aish init asks)
+#   memory: off        # do not send memory.md to servers
+#   server: [nas, web1]   # these hosts: use the aish installed on the server (its own models)
+
 # Daily background check for a newer release (one dim line); off disables.
 # update_check: off

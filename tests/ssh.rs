@@ -1,0 +1,342 @@
+//! `aish ssh` against a fake `ssh` on PATH that runs the "remote" commands
+//! locally with a separate HOME (no real network, no real keys).
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{aish_cmd, spawn, write_config};
+use expectrl::{Eof, Session};
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+
+const VER: &str = env!("CARGO_PKG_VERSION");
+const KEY: &str = "sk-REAL-KEY-123";
+const BRAVE: &str = "BRAVE-REAL-456";
+
+/// The fake ssh: logs its arguments; a master start and `-O` calls just succeed
+/// (`-O forward` prints a port), anything else runs on the "server".
+const FAKE_SSH: &str = r#"#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case " $* " in *" -fN "*) exit 0 ;; esac
+op=
+while :; do
+  case "$1" in -S|-o|-R) shift 2 ;; -t) shift ;; -O) op=$2; shift 2 ;; *) break ;; esac
+done
+[ "$op" = forward ] && { echo 4242; exit 0; }
+[ -n "$op" ] && exit 0
+shift
+export HOME="$FAKE_REMOTE" XDG_STATE_HOME="$FAKE_REMOTE/state" PATH="$FAKE_REMOTE_BIN:$PATH"
+cd "$HOME" || exit 1
+[ $# -eq 0 ] && PS1='plain> ' exec sh -i
+exec sh -c "$*"
+"#;
+
+struct Env {
+    laptop: TempDir,
+    remote: TempDir,
+    bin: TempDir,
+    log: PathBuf,
+}
+
+impl Env {
+    fn new(extra_cfg: &str) -> Env {
+        let mut e = Env {
+            laptop: tempfile::tempdir().unwrap(),
+            remote: tempfile::tempdir().unwrap(),
+            bin: tempfile::tempdir().unwrap(),
+            log: PathBuf::new(),
+        };
+        e.log = e.laptop.path().join("fake.log");
+        script(&e.bin.path().join("ssh"), FAKE_SSH);
+        std::fs::write(e.remote.path().join(".bashrc"), "PS1='R> '\n").unwrap();
+        write_config(
+            e.laptop.path(),
+            &format!(
+                "providers:\n  - id: cloud\n    url: https://api.example.com/v1\n    type: chat\n    key: {KEY}\n    models: {{m: {{id: t}}}}\nroles:\n  chat: {{id: cloud/m}}\nweb: {{brave_key: {BRAVE}}}\n{extra_cfg}"
+            ),
+        );
+        let cfg = e.laptop.path().join(".config/aish");
+        std::fs::create_dir_all(cfg.join("skills")).unwrap();
+        std::fs::write(cfg.join("memory.md"), "laptop memory\n").unwrap();
+        std::fs::write(cfg.join("skills/s1.md"), "when: x\nskill one\n").unwrap();
+        e
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.remote.path().join(".cache/aish")
+    }
+
+    fn cfg(&self) -> PathBuf {
+        self.laptop.path().join(".config/aish")
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    /// `aish ssh <args>` with the fake ssh first on PATH.
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = aish_cmd(self.laptop.path(), "");
+        let path = format!(
+            "{}:{}",
+            self.bin.path().display(),
+            std::env::var("PATH").unwrap()
+        );
+        c.env("PATH", path)
+            .env("FAKE_LOG", &self.log)
+            .env("FAKE_REMOTE", self.remote.path())
+            .env("FAKE_REMOTE_BIN", self.remote.path().join("bin"))
+            .env("XDG_RUNTIME_DIR", self.laptop.path())
+            .arg("ssh")
+            .args(args);
+        c
+    }
+
+    fn session(&self, args: &[&str]) -> Session {
+        spawn(self.cmd(args))
+    }
+}
+
+/// Write an executable script.
+fn script(path: &Path, body: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+/// A shell command in the remote aish whose output can be told from its echo.
+fn ls_session_dir() -> &'static str {
+    "echo cfg=$(ls -A $AISH_CONFIG_DIR | tr '\\n' ' '); grep -rl 'sk-REAL\\|BRAVE-REAL' $AISH_CONFIG_DIR || echo NO\"\"KEY"
+}
+
+#[test]
+fn session_copies_syncs_and_cleans_up() {
+    let e = Env::new("");
+    let old = e.cache().join("aish-0.0.1");
+    std::fs::create_dir_all(e.cache()).unwrap();
+    std::fs::write(&old, "old").unwrap();
+
+    let mut p = e.session(&["box"]);
+    p.expect("R> ").unwrap();
+    p.send_line(ls_session_dir()).unwrap();
+    p.expect("NOKEY").unwrap(); // no key, no brave key anywhere in the session dir
+    p.send_line("echo remote >> $AISH_CONFIG_DIR/memory.md; echo ok\"\"1")
+        .unwrap();
+    p.expect("ok1").unwrap();
+    p.send_line("grep -h url $AISH_CONFIG_DIR/config.yaml")
+        .unwrap();
+    p.expect("http://127.0.0.1:4242/p/cloud/v1").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+
+    let bin = e.cache().join(format!("aish-{VER}"));
+    assert_eq!(
+        std::fs::read(&bin).unwrap(),
+        std::fs::read(env!("CARGO_BIN_EXE_aish")).unwrap()
+    );
+    assert!(!old.exists(), "other versions are removed");
+    assert_eq!(
+        std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
+        "laptop memory\nremote\n"
+    );
+    let left: Vec<_> = std::fs::read_dir(e.cache())
+        .unwrap()
+        .flatten()
+        .map(|f| f.file_name())
+        .collect();
+    assert_eq!(left.len(), 1, "no s-* dir is left: {left:?}");
+    let log = e.log();
+    assert!(log.contains("-O exit"), "the master is closed:\n{log}");
+    assert_eq!(log.matches("chmod 700").count(), 1);
+
+    // second run: the binary is already there (same sha), a change on both sides is a conflict
+    let mut p = e.session(&["box"]);
+    p.expect("R> ").unwrap();
+    std::fs::write(e.cfg().join("memory.md"), "laptop edited\n").unwrap();
+    p.send_line("echo server >> $AISH_CONFIG_DIR/memory.md; echo ok\"\"2")
+        .unwrap();
+    p.expect("ok2").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    assert_eq!(e.log().matches("chmod 700").count(), 1, "no second copy");
+    assert_eq!(
+        std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
+        "laptop edited\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.cfg().join("memory.md.box")).unwrap(),
+        "laptop memory\nremote\nserver\n"
+    );
+}
+
+#[test]
+fn memory_off_sends_no_memory() {
+    let e = Env::new("ssh: {memory: off}\n");
+    let mut p = e.session(&["box"]);
+    p.expect("R> ").unwrap();
+    p.send_line("ls $AISH_CONFIG_DIR/memory.md || echo NO\"\"MEM")
+        .unwrap();
+    p.expect("NOMEM").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
+fn leftover_session_dir_is_pulled_on_the_next_run() {
+    let e = Env::new("");
+    let dead = e.cache().join("s-dead");
+    std::fs::create_dir_all(dead.join("skills")).unwrap();
+    // what a dropped session left: it was sent "laptop memory\n", the server changed it
+    let sent = "laptop memory\n";
+    let h: String = Sha256::digest(sent)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    std::fs::write(dead.join(".sent"), format!("{h}  memory.md\n")).unwrap();
+    std::fs::write(
+        dead.join("memory.md"),
+        "laptop memory\nfrom the dropped session\n",
+    )
+    .unwrap();
+    let state = e.laptop.path().join("state/aish/ssh");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("s-dead"), "999999 box").unwrap();
+
+    let mut p = e.session(&["box"]);
+    p.expect("R> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
+        "laptop memory\nfrom the dropped session\n"
+    );
+    assert!(!dead.exists() && !state.join("s-dead").exists());
+}
+
+#[test]
+fn remote_command_runs_plain_ssh() {
+    let e = Env::new("");
+    let out = e.cmd(&["box", "echo", "hi"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hi\n");
+    assert_eq!(
+        e.log().trim(),
+        "box echo hi",
+        "ssh got the arguments unchanged, no master"
+    );
+}
+
+#[test]
+fn unknown_arch_falls_back_to_plain_ssh_over_the_master() {
+    let e = Env::new("");
+    script(
+        &e.remote.path().join("bin/uname"),
+        "#!/bin/sh\necho riscv64\n",
+    );
+    let mut p = e.session(&["box"]);
+    p.expect("unsupported architecture riscv64").unwrap();
+    p.expect("plain> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    assert!(!e.cache().join(format!("aish-{VER}")).exists());
+}
+
+/// A "server aish" that is a script saying who it is.
+fn server_aish(e: &Env) {
+    let body = "#!/bin/sh\necho SERVER\"\"AISH\nPS1='S> ' exec sh -i\n";
+    script(&e.remote.path().join(".local/bin/aish"), body);
+}
+
+#[test]
+fn server_flag_uses_the_servers_aish_without_gateway_or_copy() {
+    let e = Env::new("");
+    server_aish(&e);
+    let mut p = e.session(&["--server", "box"]);
+    p.expect("SERVERAISH").unwrap();
+    p.expect("S> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    let log = e.log();
+    assert!(
+        !log.contains("-O forward") && !log.contains("chmod 700"),
+        "{log}"
+    );
+    assert!(!e.cache().exists(), "no session dir, no binary");
+}
+
+#[test]
+fn server_list_without_server_aish_says_so_and_uses_the_laptop() {
+    let e = Env::new("ssh: {server: [box]}\n");
+    let mut p = e.session(&["box"]);
+    let c = p.expect("R> ").unwrap();
+    let said = String::from_utf8_lossy(c.before()).into_owned();
+    assert!(
+        said.contains("no aish on box, using the laptop's models"),
+        "{said:?}"
+    );
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
+fn install_puts_aish_in_local_bin_and_runs_init_there() {
+    let e = Env::new("");
+    let mut p = e.session(&["--install", "box"]);
+    p.expect("Start aish").unwrap(); // init's first question, asked on the server
+    drop(p);
+    let bin = e.remote.path().join(".local/bin/aish");
+    assert_eq!(
+        std::fs::read(bin).unwrap(),
+        std::fs::read(env!("CARGO_BIN_EXE_aish")).unwrap()
+    );
+    assert!(!e.cache().exists(), "nothing else is put there");
+}
+
+#[test]
+fn no_host_prints_usage() {
+    let e = Env::new("");
+    let out = e.cmd(&[]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("usage: aish ssh"));
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn init_ssh_writes_the_setting() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "roles: {}\n");
+    let mut c = aish_cmd(home.path(), "");
+    c.args(["init", "ssh"]);
+    let mut p = spawn(c);
+    p.expect("ssh through aish (alias ssh='aish ssh'): y/n")
+        .unwrap();
+    p.send_line("y").unwrap();
+    p.expect(Eof).unwrap();
+    let cfg = std::fs::read_to_string(home.path().join(".config/aish/config.yaml")).unwrap();
+    assert!(cfg.contains("ssh:") && cfg.contains("alias: on"), "{cfg}");
+    // with the setting on, it is the default; --yes keeps it
+    let mut c = aish_cmd(home.path(), "");
+    c.args(["init", "ssh", "--yes"]);
+    assert!(c.status().unwrap().success());
+    assert!(
+        std::fs::read_to_string(home.path().join(".config/aish/config.yaml"))
+            .unwrap()
+            .contains("alias: on")
+    );
+}
+
+#[test]
+fn rc_defines_the_alias_only_when_on() {
+    for (on, cfg) in [(true, "ssh: {alias: on}\n"), (false, "ssh: {alias: off}\n")] {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), cfg);
+        let mut p = spawn(aish_cmd(home.path(), "PS1='E> '\n"));
+        p.expect("E> ").unwrap();
+        p.send_line("alias ssh || echo NO\"\"ALIAS").unwrap();
+        if on {
+            p.expect("alias ssh='aish ssh'").unwrap();
+        } else {
+            p.expect("NOALIAS").unwrap();
+        }
+    }
+}

@@ -4,6 +4,9 @@
 # marks of foreign shells (ssh, docker exec, nested integrations) are ignored.
 __aish_n=${AISH_NONCE-}
 unset AISH_NONCE
+# ssh through aish (config `ssh: {alias: on}`); before ~/.bashrc, so the user's own alias wins.
+[[ -n ${AISH_SSH_ALIAS-} ]] && alias ssh='aish ssh'
+unset AISH_SSH_ALIAS
 if [[ -n ${AISH_LOGIN-} ]]; then
   [[ -f /etc/profile ]] && source /etc/profile
   for __aish_f in ~/.bash_profile ~/.bash_login ~/.profile; do

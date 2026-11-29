@@ -384,7 +384,7 @@ pub fn set_run(src: &str, mode: &str) -> Option<String> {
 }
 
 /// Set `name: value` inside the top-level mapping `top` (block or flow).
-fn set_nested(src: &str, top: &str, name: &str, value: &str) -> Option<String> {
+pub fn set_nested(src: &str, top: &str, name: &str, value: &str) -> Option<String> {
     let eol = eol_of(src);
     let mut lines = split(src);
     let Some(i) = find_top(&lines, top) else {

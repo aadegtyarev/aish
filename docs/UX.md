@@ -574,6 +574,55 @@ blocks. Without a terminal the command only prints what it would do and exits
 with code 1 (`--yes` applies the defaults). Keys from the environment are written
 to the config as `$VAR`, never as a value. `chsh` is not called.
 
+## aish ssh
+
+`aish ssh [ssh options] host` is `ssh` with aish on the server. The server needs only bash 4.4+ and
+a Linux on x86_64 or aarch64; nothing is installed there and no key is copied. In a local aish
+session the local aish takes no keys (Ctrl-Q, ...) while it runs: the remote aish does.
+
+```
+aish ssh -p 2222 me@nas            # a login with aish on nas
+aish ssh --server nas              # use the aish installed on nas: its models, memory, config
+aish ssh --install nas             # install aish on nas, then run its `aish init` there
+```
+
+How it works. One ssh connection (a ControlMaster, your own `ssh` and arguments, authentication as
+usual) carries everything. aish copies itself to `~/.cache/aish/aish-<version>` on the server (the
+release of the same version for the server's architecture, checked against SHA256SUMS, when it is
+not the laptop's; the copy is skipped when the sha256 there matches, other versions are removed).
+The models are reached through a unix socket here, forwarded to the server's loopback: a small proxy
+that accepts only the session's random token, only the configured providers, and adds the real key
+itself. The server gets a 0700 directory `~/.cache/aish/s-<random>/` with a copy of the config (every
+provider url points at the proxy, the key is the token, `web.brave_key` and every other secret are
+removed), `memory.md` and `skills/*.md`, and runs `aish` with `AISH_CONFIG_DIR` set to it.
+
+When the session ends, `memory.md` and `skills/` come back: a file the server changed is applied
+here if it has not changed here meanwhile; otherwise your copy stays and the server's is saved as
+`<file>.<host>` (one dim line says so). The directory is removed. After a dropped connection the
+next `aish ssh` to that host does the same for the leftover directory.
+
+Plain ssh instead, with the same arguments: a remote command, any of `-N -T -W -f -O -G -V -Q -n -s`,
+or no terminal on stdin/stdout. If something fails on the way (an unsupported architecture, no bash
+4.4+, the copy failed, no exec permission) one dim line says why and you get plain `ssh` over the
+same connection (no second password prompt).
+
+Settings (`ssh:` in the config):
+
+- `memory: off` — memory.md is not sent to the server (and nothing comes back).
+- `alias: on` — aish's shells define `alias ssh='aish ssh'` before reading `~/.bashrc`, so your own
+  alias wins. `aish init` asks once, `aish init ssh` asks only this.
+- `server: [nas, web1]` — on these hosts (as typed, or without `user@`) the server's aish is used,
+  as with `--server`: no copy, no directory, no proxy, its own models and memory. If the server
+  has no aish (`~/.local/bin/aish`, else `aish` on its PATH) one dim line says
+  `no aish on <host>, using the laptop's models` and the session goes on as usual.
+
+`aish ssh --install host` puts the same binary at `~/.local/bin/aish` and runs `aish init` there,
+over the terminal, so its questions are answered on the server (its models by autodetect, its own
+memory; nothing is copied from here). A rerun updates the binary. The `.bashrc` block `aish init`
+writes does nothing inside an `aish ssh` session (`AISH` is set there).
+
+Not yet: `aish get`/`aish put`, opening a URL on the laptop, armv7 servers (docs/IDEAS.md).
+
 ## First run
 
 No config → aish probes `localhost:11434` (ollama), `localhost:1234`

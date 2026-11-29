@@ -9,6 +9,18 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `aish ssh [ssh options] host`: an interactive ssh session with aish on the server, using this
+  machine's models, memory and skills; API keys never leave it (a key-holding proxy here, reached
+  through an ssh remote forward). `ssh: {memory: off}` keeps memory.md off the server;
+  `ssh: {alias: on}` (asked by `aish init`, or `aish init ssh`) makes `ssh` mean `aish ssh` in aish's
+  shells. `aish ssh --server host` (or `ssh: {server: [host]}`) uses the aish already installed on
+  the server instead, with its own models and memory. `aish ssh --install host` installs aish
+  there and runs its `aish init`. Anything else (a remote command, `-N`, `-W`, no terminal, an
+  unsupported server) is plain ssh.
+- `AISH_CONFIG_DIR` points aish at another config directory.
+
 ### Changed
 
 - The `memory` and `skill_save` rows show the lines removed and added (`memory (-1 +2 lines)`)

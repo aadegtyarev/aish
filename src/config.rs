@@ -238,6 +238,9 @@ pub struct Config {
     /// `skills: off` or `{auto, desc, body, pick, keep, match}` (docs/UX.md).
     #[serde(default)]
     pub skills: Setting<SkillsCfg>,
+    /// `ssh: {alias, memory}` — `aish ssh` (docs/UX.md).
+    #[serde(default)]
+    pub ssh: SshCfg,
     /// `system: {append|replace}` — changes the base system prompt.
     #[serde(default)]
     pub system: Option<PromptEdit>,
@@ -262,6 +265,29 @@ impl Config {
             Setting::Value(c) => Some(c.clone()),
             Setting::Unset => Some(SkillsCfg::default()),
         }
+    }
+}
+
+/// `ssh:` section: `alias: on` defines `alias ssh='aish ssh'`; `memory: off`
+/// keeps the laptop's memory.md off the server.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SshCfg {
+    #[serde(default)]
+    pub alias: Setting<String>,
+    #[serde(default)]
+    pub memory: Setting<String>,
+    /// Hosts where the server's own aish (its models, memory, config) is used.
+    #[serde(default)]
+    pub server: Vec<String>,
+}
+
+impl SshCfg {
+    pub fn alias_on(&self) -> bool {
+        matches!(&self.alias, Setting::Value(v) if v == "on")
+    }
+
+    pub fn memory_on(&self) -> bool {
+        !matches!(self.memory, Setting::Off)
     }
 }
 
@@ -800,6 +826,10 @@ impl Config {
 }
 
 pub fn config_path() -> Option<PathBuf> {
+    // `aish ssh` points the remote aish at a per-session dir.
+    if let Some(d) = std::env::var_os("AISH_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(d).join("config.yaml"));
+    }
     let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(x) => PathBuf::from(x),
         None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),

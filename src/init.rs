@@ -222,8 +222,11 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    if flags.iter().any(|f| f != "--remove" && f != "--yes") {
-        eprintln!("aish init [--remove] [--yes]");
+    if flags
+        .iter()
+        .any(|f| !["--remove", "--yes", "ssh"].contains(&f.as_str()))
+    {
+        eprintln!("aish init [ssh] [--remove] [--yes]");
         return 2;
     }
     let remove = flags.iter().any(|f| f == "--remove");
@@ -234,10 +237,19 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
     };
     let bashrc = home.join(".bashrc");
     let tmux = home.join(".tmux.conf");
+    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if flags.iter().any(|f| f == "ssh") {
+        if !interactive && !yes_all {
+            eprintln!(
+                "aish init: input is not a terminal — nothing changed (--yes applies the defaults)"
+            );
+            return 1;
+        }
+        return ssh_step(!yes_all);
+    }
     if remove {
         return do_remove(&[bashrc, tmux]);
     }
-    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let st = style();
 
     // 1. where to start
@@ -291,7 +303,7 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
     }
     if changes.is_empty() && new_cfg.is_none() {
         println!("{}already set up{}", st.dim, st.off);
-        return 0;
+        return ssh_step(interactive && !yes_all);
     }
     if !interactive && !yes_all {
         eprintln!(
@@ -331,6 +343,9 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
             return 1;
         }
     }
+    if ssh_step(interactive && !yes_all) != 0 {
+        return 1;
+    }
     println!(
         "{}done. A new bash starts aish; to skip once: AISH_DISABLE=1 bash{}",
         st.dim, st.off
@@ -340,6 +355,44 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
         st.dim, st.off
     );
     0
+}
+
+/// The `ssh: {alias}` question: `alias ssh='aish ssh'` in aish's shells. The
+/// default is the current setting; without `prompt` nothing changes.
+fn ssh_step(prompt: bool) -> i32 {
+    let st = style();
+    let Some(path) = crate::config::config_path() else {
+        eprintln!("aish: no HOME");
+        return 1;
+    };
+    let Ok(src) = std::fs::read_to_string(&path) else {
+        println!("{}no config yet: run aish init first{}", st.dim, st.off);
+        return 0;
+    };
+    let on = crate::config::Config::parse(&src).is_ok_and(|c| c.ssh.alias_on());
+    let want = if prompt {
+        let q = "ssh through aish (alias ssh='aish ssh'): y/n";
+        match ask(q, if on { "y" } else { "n" }) {
+            Some(a) => yes(&a),
+            None => return 1,
+        }
+    } else {
+        on
+    };
+    if want == on {
+        return 0;
+    }
+    let value = if want { "on" } else { "off" };
+    match crate::config_edit::set_nested(&src, "ssh", "alias", value) {
+        Some(new) if crate::fsio::write_atomic(&path, &new, None).is_ok() => 0,
+        _ => {
+            eprintln!(
+                "aish: cannot set ssh: alias in {}; add it by hand",
+                tilde(&path)
+            );
+            1
+        }
+    }
 }
 
 fn do_remove(files: &[PathBuf]) -> i32 {
@@ -393,5 +446,7 @@ mod tests {
         let b = bashrc_block("/opt/it's/aish");
         assert!(b.ends_with("exec '/opt/it'\\''s/aish'"), "{b}");
         assert!(b.contains("-x '/opt/it'\\''s/aish'"), "{b}");
+        // the remote aish of `aish ssh` sets AISH: the server's own block must stay quiet
+        assert!(b.contains("-z ${AISH-}") && b.contains("$- == *i*"), "{b}");
     }
 }
