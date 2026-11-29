@@ -98,7 +98,6 @@ impl EditorBuilder {
             waker: self.waker,
             rend: Renderer::default(),
             dec: Decoder::default(),
-            scratch: Vec::with_capacity(4096),
             ghost_buf: String::with_capacity(128),
             spans: Vec::with_capacity(32),
             tmp_spans: Vec::with_capacity(32),
@@ -121,7 +120,6 @@ pub struct Editor {
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     rend: Renderer,
     dec: Decoder,
-    scratch: Vec<u8>,
     ghost_buf: String,
     spans: Vec<Span>,
     tmp_spans: Vec<Span>,
@@ -193,20 +191,17 @@ impl Editor {
         if !self.theme.enabled || !self.buf.at_end() || self.buf.is_empty() {
             return;
         }
-        let mut plugins = std::mem::take(&mut self.plugins);
-        let mut ghost = std::mem::take(&mut self.ghost_buf);
-        for (i, p) in plugins.iter_mut().enumerate() {
-            let mut ctx = make_ctx(&mut self.buf, &self.theme, &self.queue, &self.waker, i);
-            if let Some(s) = p.suggest(&mut ctx) {
-                let t = ctx.text();
-                if s.len() > t.len() && s.starts_with(t) {
-                    ghost.push_str(&s[t.len()..]);
-                    break;
-                }
+        let mut ghost = String::new();
+        self.each_plugin(|p, c| {
+            let Some(s) = p.suggest(c) else { return false };
+            let t = c.text();
+            let ok = s.len() > t.len() && s.starts_with(t);
+            if ok {
+                ghost.push_str(&s[t.len()..]);
             }
-        }
+            ok
+        });
         self.ghost_buf = ghost;
-        self.plugins = plugins;
     }
 
     fn accept_ghost(&mut self, word: bool) -> bool {
@@ -229,15 +224,10 @@ impl Editor {
     fn finish_line(&mut self) -> Event {
         let line = self.buf.take();
         let mut intercepted = false;
-        let mut plugins = std::mem::take(&mut self.plugins);
-        for (i, p) in plugins.iter_mut().enumerate() {
-            let mut ctx = make_ctx(&mut self.buf, &self.theme, &self.queue, &self.waker, i);
-            match p.on_submit(&mut ctx, &line) {
-                SubmitAction::Submit => {}
-                SubmitAction::Intercept => intercepted = true,
-            }
-        }
-        self.plugins = plugins;
+        self.each_plugin(|p, c| {
+            intercepted |= p.on_submit(c, &line) == SubmitAction::Intercept;
+            false
+        });
         self.buf.clear();
         self.last_rev = self.buf.rev();
         if intercepted {
@@ -515,8 +505,7 @@ impl Editor {
             }
         }
         // decorations
-        self.deco = Decoration::default();
-        let mut deco = std::mem::take(&mut self.deco);
+        let mut deco = Decoration::default();
         self.each_plugin(|p, c| {
             p.decorate(c, width, &mut deco);
             false
@@ -598,23 +587,18 @@ impl Editor {
     pub fn draw(&mut self, out: &mut dyn Write, width: u16) -> std::io::Result<()> {
         self.prepare(width);
         let mut rend = std::mem::take(&mut self.rend);
-        let mut buf = std::mem::take(&mut self.scratch);
-        buf.clear();
+        let mut buf = Vec::new();
         rend.draw(&mut buf, &self.view(), width);
         let r = out.write_all(&buf);
         self.rend = rend;
-        self.scratch = buf;
         r
     }
 
     /// Erase the input area; the cursor returns to where the input starts.
     pub fn erase(&mut self, out: &mut dyn Write) -> std::io::Result<()> {
-        let mut buf = std::mem::take(&mut self.scratch);
-        buf.clear();
+        let mut buf = Vec::new();
         self.rend.erase(&mut buf);
-        let r = out.write_all(&buf);
-        self.scratch = buf;
-        r
+        out.write_all(&buf)
     }
 
     /// Erase after the terminal was resized to `width` columns (assumes the
@@ -623,12 +607,9 @@ impl Editor {
     /// The cursor is left at the top of the prompt: the shell is expected to
     /// repaint it, and drawing before that would land on the wrong row.
     pub fn erase_resized(&mut self, out: &mut dyn Write, width: u16) -> std::io::Result<()> {
-        let mut buf = std::mem::take(&mut self.scratch);
-        buf.clear();
+        let mut buf = Vec::new();
         self.rend.erase_resized(&mut buf, width);
-        let r = out.write_all(&buf);
-        self.scratch = buf;
-        r
+        out.write_all(&buf)
     }
 
     /// Draw `line` as final text (no suggestion or popup) with the cursor at
@@ -645,8 +626,7 @@ impl Editor {
         self.deco_nrows = 0;
         self.spans.clear();
         let mut rend = std::mem::take(&mut self.rend);
-        let mut buf = std::mem::take(&mut self.scratch);
-        buf.clear();
+        let mut buf = Vec::new();
         let mut v = self.view();
         v.text = line;
         v.cursor = line.len();
@@ -656,7 +636,6 @@ impl Editor {
         rend.draw(&mut buf, &v, width);
         let r = out.write_all(&buf);
         self.rend = rend;
-        self.scratch = buf;
         r
     }
 }

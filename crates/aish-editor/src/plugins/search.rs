@@ -21,59 +21,27 @@ struct State {
 pub struct HistorySearch {
     hist: SharedHistory,
     st: Option<State>,
-    pos: Vec<usize>,
 }
 
 impl HistorySearch {
     /// Search in `hist`.
     pub fn new(hist: SharedHistory) -> Self {
-        HistorySearch {
-            hist,
-            st: None,
-            pos: Vec::new(),
-        }
+        HistorySearch { hist, st: None }
     }
 
     /// Recompute results. `narrow`: the query only grew, so the old pool is a
     /// superset of the new matches.
     fn requery(&mut self, narrow: bool) {
         let Some(s) = &mut self.st else { return };
-        let q = s.query.clone();
-        let ci = !q.bytes().any(|b| b.is_ascii_uppercase());
-        self.hist.with(|h| {
-            let n = h.len();
-            if q.is_empty() {
-                s.pool = None;
-                s.results.clear();
-                s.results.extend((0..n).rev().take(ROWS));
-                return;
-            }
+        if s.query.is_empty() {
+            s.pool = None;
+            s.results = (0..self.hist.with(|h| h.len())).rev().take(ROWS).collect();
+        } else {
             let old = if narrow { s.pool.take() } else { None };
-            let candidates: Box<dyn Iterator<Item = usize>> = match old {
-                Some(p) => Box::new(p.into_iter()),
-                None => Box::new(0..n),
-            };
-            let mut pool = Vec::new();
-            let mut top: Vec<(i32, usize)> = Vec::with_capacity(ROWS + 1);
-            for i in candidates {
-                let e = h.get(i);
-                if e.contains('\n') {
-                    continue;
-                }
-                if let Some(m) = fuzzy(q.as_bytes(), e.as_bytes(), ci, None) {
-                    pool.push(i);
-                    let sc = m + (i * 24 / n.max(1)) as i32;
-                    if top.len() == ROWS && (sc, i) <= *top.last().unwrap_or(&(i32::MIN, 0)) {
-                        continue;
-                    }
-                    let at = top.partition_point(|&(ts, ti)| (ts, ti) > (sc, i));
-                    top.insert(at, (sc, i));
-                    top.truncate(ROWS);
-                }
-            }
+            let (pool, top) = self.hist.with(|h| h.rank(&s.query, ROWS, old));
             s.pool = Some(pool);
-            s.results = top.iter().map(|&(_, i)| i).collect();
-        });
+            s.results = top;
+        }
         s.sel = 0;
     }
 }
@@ -138,7 +106,7 @@ impl Plugin for HistorySearch {
             Key::Enter | Key::Tab | Key::Right | Key::End => {
                 let pick = s.results.get(s.sel).copied();
                 self.st = None;
-                if let Some(text) = pick.and_then(|i| self.hist.with(|h| h.get(i).into_owned())) {
+                if let Some(text) = pick.map(|i| self.hist.with(|h| h.get(i).to_owned())) {
                     ctx.set_text(&text);
                 }
                 return Handled::Yes;
@@ -161,11 +129,9 @@ impl Plugin for HistorySearch {
         let ci = !s.query.bytes().any(|b| b.is_ascii_uppercase());
         for (row, &i) in s.results.iter().enumerate() {
             let sel = row == s.sel;
-            let Some(cand) = self.hist.with(|h| h.get(i).into_owned()) else {
-                continue;
-            };
-            fuzzy(s.query.as_bytes(), cand.as_bytes(), ci, Some(&mut self.pos));
-            let pos = &self.pos;
+            let cand = self.hist.with(|h| h.get(i).to_owned());
+            let mut pos = Vec::new();
+            fuzzy(s.query.as_bytes(), cand.as_bytes(), ci, Some(&mut pos));
             out.push_row(|r| {
                 let base = if sel {
                     RowStyle::Selected

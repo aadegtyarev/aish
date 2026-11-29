@@ -25,7 +25,7 @@ mod theme;
 
 pub use editor::{Editor, EditorBuilder, Event};
 pub use highlight::{Class, Span};
-pub use history::{fuzzy, History, MemHistory};
+pub use history::{fuzzy, MemHistory};
 pub use keymap::{Binding, Command, Keymap};
 pub use keys::{CursorReportFilter, Key};
 pub use plugin::{Ctx, Decoration, Handle, Handled, Plugin, Row, RowStyle, SubmitAction};

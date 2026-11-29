@@ -15,7 +15,7 @@ use aish_editor::plugins::{HistorySearch, HistorySuggest, SharedHistory, SyntaxH
 use aish_editor::{Editor, MemHistory};
 
 fn main() -> std::io::Result<()> {
-    let hist = SharedHistory::new(Box::new(MemHistory::parse("ls -la\ngit status\n")));
+    let hist = SharedHistory::new(MemHistory::parse("ls -la\ngit status\n"));
     let editor = Editor::builder()
         .with(HistorySuggest::new(hist.clone())) // ghost text, Up/Down
         .with(HistorySearch::new(hist)) // Ctrl-R

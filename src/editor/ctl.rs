@@ -104,7 +104,6 @@ pub struct Controller {
     outbox: Vec<u8>,
     stdout: File,
     modules: Modules,
-    events: Vec<Event>,
     llm: Arc<Llm>,
     tasks: TaskMaker,
     /// An answer is streaming: keys are buffered, Ctrl-C cancels.
@@ -170,7 +169,7 @@ impl Controller {
             llm: llm.clone(),
             tracker: tracker.clone(),
             resolver: Resolver::default(),
-            history: SharedHistory::new(Box::new(MemHistory::default())),
+            history: SharedHistory::new(MemHistory::default()),
         };
         let (plugins, modules) = module::build(&env, enabled);
         // A late plugin result writes a byte to the wake pipe; the input thread
@@ -199,7 +198,6 @@ impl Controller {
             outbox: Vec::new(),
             stdout,
             modules,
-            events: Vec::with_capacity(8),
             llm,
             tasks,
             task: None,
@@ -520,7 +518,7 @@ impl Controller {
         if !self.prompt {
             return self.running_input(buf);
         }
-        let mut ev = std::mem::take(&mut self.events);
+        let mut ev = Vec::new();
         // the kitty form of the ask key is the plain control key for the editor
         let normal;
         let data: &[u8] = match self.ask.and_then(|k| k.find(buf).map(|r| (k, r))) {
@@ -532,8 +530,7 @@ impl Controller {
         };
         self.ed.input(data, &mut ev);
         self.ed.poll();
-        self.handle_events(&mut ev);
-        self.events = ev;
+        self.handle_events(ev);
         Input::Handled(self.ed.has_pending_input())
     }
 
@@ -631,12 +628,11 @@ impl Controller {
                 return;
             }
         }
-        let mut ev = std::mem::take(&mut self.events);
+        let mut ev = Vec::new();
         self.ed.flush_input(&mut ev);
         if self.prompt {
-            self.handle_events(&mut ev);
+            self.handle_events(ev);
         }
-        self.events = ev;
     }
 
     /// A plugin delivered something (async completion...).
@@ -667,9 +663,7 @@ impl Controller {
             return;
         }
         self.ed.poll();
-        let mut ev = std::mem::take(&mut self.events);
-        self.handle_events(&mut ev);
-        self.events = ev;
+        self.handle_events(Vec::new());
     }
 
     fn send(&mut self, bytes: &[u8]) {
@@ -716,9 +710,9 @@ impl Controller {
         }
     }
 
-    fn handle_events(&mut self, events: &mut Vec<Event>) {
+    fn handle_events(&mut self, events: Vec<Event>) {
         let mut left = false;
-        for ev in events.drain(..) {
+        for ev in events {
             match ev {
                 Event::CursorReport(_, c) => {
                     if self.dsr.take().is_some() && !left && c >= 1 && !self.scan.moved_after_b {

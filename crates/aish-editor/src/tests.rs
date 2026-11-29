@@ -7,7 +7,7 @@ use crate::plugins::{
 use crate::*;
 
 fn editor_with(hist: &str) -> Editor {
-    let h = SharedHistory::new(Box::new(MemHistory::parse(hist)));
+    let h = SharedHistory::new(MemHistory::parse(hist));
     Editor::builder()
         .theme(Theme::default())
         .with(HistorySuggest::new(h.clone()))
@@ -45,7 +45,7 @@ fn ghost_text_accept_all_and_word() {
 
 #[test]
 fn no_ghost_without_colors_or_mid_line() {
-    let h = SharedHistory::new(Box::new(MemHistory::parse("echo hi\n")));
+    let h = SharedHistory::new(MemHistory::parse("echo hi\n"));
     let mut p = Editor::builder()
         .theme(Theme::plain())
         .with(HistorySuggest::new(h))
@@ -132,7 +132,7 @@ impl Plugin for Claim {
 
 #[test]
 fn intercept_action_claims_lines() {
-    let h = SharedHistory::new(Box::new(MemHistory::default()));
+    let h = SharedHistory::new(MemHistory::default());
     let mut e = Editor::builder()
         .with(HistorySuggest::new(h))
         .with(Claim(|l| l.starts_with("? ")))
@@ -149,7 +149,7 @@ fn intercept_action_claims_lines() {
 
 #[test]
 fn keymap_rebinding_and_named_actions() {
-    let h = SharedHistory::new(Box::new(MemHistory::parse("one\n")));
+    let h = SharedHistory::new(MemHistory::parse("one\n"));
     let mut km = Keymap::emacs();
     km.bind_action(Key::Ctrl(b'o'), "history-prev");
     km.bind(Key::Ctrl(b'j'), Command::KillToStart);
@@ -284,7 +284,7 @@ fn key_to_render_cost() {
     for i in 0..100_000 {
         data.push_str(&format!("some-command --opt {i} /path/to/file{}\n", i % 89));
     }
-    let h = SharedHistory::new(Box::new(MemHistory::parse(&data)));
+    let h = SharedHistory::new(MemHistory::parse(&data));
     let mut e = Editor::builder()
         .theme(Theme::default())
         .with(HistorySuggest::new(h))

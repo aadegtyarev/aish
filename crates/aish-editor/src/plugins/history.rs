@@ -1,40 +1,35 @@
 use std::sync::{Arc, RwLock};
 
-use crate::history::History;
+use crate::history::MemHistory;
 use crate::keys::Key;
 use crate::plugin::{Ctx, Handled, Plugin, SubmitAction};
 
-/// A history source shared between plugins and the host (which can swap in a
+/// The history shared between plugins and the host (which can swap in a
 /// freshly loaded one from any thread).
 #[derive(Clone)]
-pub struct SharedHistory(Arc<RwLock<Box<dyn History>>>);
+pub struct SharedHistory(Arc<RwLock<MemHistory>>);
 
 impl SharedHistory {
-    /// Wrap a history source.
-    pub fn new(h: Box<dyn History>) -> Self {
+    /// Wrap a history.
+    pub fn new(h: MemHistory) -> Self {
         SharedHistory(Arc::new(RwLock::new(h)))
     }
-    /// Replace the source.
-    pub fn set(&self, h: Box<dyn History>) {
-        if let Ok(mut g) = self.0.write() {
-            *g = h;
-        }
+    /// Replace the history.
+    pub fn set(&self, h: MemHistory) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = h;
     }
     /// The most recent history line that extends `prefix` (and is longer).
     pub fn suggest(&self, prefix: &str) -> Option<String> {
         self.with(|h| {
             let i = h.suggest_before(prefix, h.len())?;
-            Some(h.get(i).into_owned())
+            Some(h.get(i).to_owned())
         })
-        .flatten()
     }
-    pub(crate) fn with<R>(&self, f: impl FnOnce(&dyn History) -> R) -> Option<R> {
-        self.0.read().ok().map(|g| f(&**g))
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&MemHistory) -> R) -> R {
+        f(&self.0.read().unwrap_or_else(|e| e.into_inner()))
     }
     pub(crate) fn add(&self, line: &str) {
-        if let Ok(mut g) = self.0.write() {
-            g.add(line);
-        }
+        self.0.write().unwrap_or_else(|e| e.into_inner()).add(line);
     }
 }
 
@@ -70,17 +65,14 @@ impl HistorySuggest {
 
     fn up(&mut self, ctx: &mut Ctx) {
         let mut nav = self.nav.take().unwrap_or_else(|| Nav {
-            pos: self.hist.with(|h| h.len()).unwrap_or(0),
+            pos: self.hist.with(|h| h.len()),
             prefix: ctx.text().to_owned(),
             draft: ctx.text().to_owned(),
         });
-        let hit = self
-            .hist
-            .with(|h| {
-                h.prev_matching(nav.pos, &nav.prefix, &nav.draft)
-                    .map(|i| (i, h.get(i).into_owned()))
-            })
-            .flatten();
+        let hit = self.hist.with(|h| {
+            h.prev_matching(nav.pos, &nav.prefix, &nav.draft)
+                .map(|i| (i, h.get(i).to_owned()))
+        });
         if let Some((i, text)) = hit {
             nav.pos = i;
             ctx.set_text(&text);
@@ -93,13 +85,10 @@ impl HistorySuggest {
         let Some(mut nav) = self.nav.take() else {
             return;
         };
-        let hit = self
-            .hist
-            .with(|h| {
-                h.next_matching(nav.pos, &nav.prefix, &nav.draft)
-                    .map(|i| (i, h.get(i).into_owned()))
-            })
-            .flatten();
+        let hit = self.hist.with(|h| {
+            h.next_matching(nav.pos, &nav.prefix, &nav.draft)
+                .map(|i| (i, h.get(i).to_owned()))
+        });
         match hit {
             Some((i, text)) => {
                 nav.pos = i;
@@ -139,39 +128,29 @@ impl Plugin for HistorySuggest {
     }
     fn suggest(&mut self, ctx: &mut Ctx) -> Option<&str> {
         let q = ctx.text();
-        let hit = self.hist.with(|h| {
+        let (hit, len) = self.hist.with(|h| {
             let len = h.len();
             let before = match &self.cache {
                 Some((cq, clen, chit)) if *clen == len && q.starts_with(cq.as_str()) => {
                     match chit {
                         // Still matches: it is the most recent match for `q` too.
                         Some(i) if h.get(*i).starts_with(q) && h.get(*i).len() > q.len() => {
-                            return Some(*i);
+                            return (Some(*i), len);
                         }
                         Some(i) => *i,
-                        None => return None,
+                        None => return (None, len),
                     }
                 }
                 _ => len,
             };
-            h.suggest_before(q, before)
-        })?;
-        match &mut self.cache {
-            Some((cq, clen, chit)) => {
-                cq.clear();
-                cq.push_str(q);
-                *clen = self.hist.with(|h| h.len()).unwrap_or(0);
-                *chit = hit;
-            }
-            None => {
-                self.cache = Some((q.to_owned(), self.hist.with(|h| h.len()).unwrap_or(0), hit));
-            }
-        }
+            (h.suggest_before(q, before), len)
+        });
+        self.cache = Some((q.to_owned(), len, hit));
         let i = hit?;
         self.hist.with(|h| {
             self.last.clear();
-            self.last.push_str(&h.get(i));
-        })?;
+            self.last.push_str(h.get(i));
+        });
         Some(&self.last)
     }
     fn on_submit(&mut self, _ctx: &mut Ctx, line: &str) -> SubmitAction {

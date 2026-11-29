@@ -18,7 +18,7 @@ pub fn plugins(env: &Env) -> Vec<Box<dyn Plugin>> {
         let data = histfile()
             .and_then(|p| std::fs::read(p).ok())
             .unwrap_or_default();
-        hist.set(Box::new(MemHistory::parse(&String::from_utf8_lossy(&data))));
+        hist.set(MemHistory::parse(&String::from_utf8_lossy(&data)));
     });
     vec![
         Box::new(HistorySuggest::new(env.history.clone())),
