@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-11-29
+
 ### Added
 
 - `aish ssh [ssh options] host`: an interactive ssh session with aish on the server, using this
@@ -354,7 +356,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.10...HEAD
+[0.4.10]: https://github.com/aadegtyarev/aish/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/aadegtyarev/aish/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/aadegtyarev/aish/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/aadegtyarev/aish/compare/v0.4.6...v0.4.7
