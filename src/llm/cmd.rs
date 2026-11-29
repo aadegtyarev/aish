@@ -666,7 +666,7 @@ fn editor_command(path: Option<&PathBuf>) -> String {
 
 fn probe(t: &Target) -> String {
     let t0 = Instant::now();
-    match aish_llm::list_models(&t.ep.url, &t.ep.key, Duration::from_secs(1)) {
+    match aish_llm::list_models(t.ep.base(), &t.ep.key, Duration::from_secs(1)) {
         Ok(_) => format!("ok {}ms", t0.elapsed().as_millis()),
         Err(aish_llm::Error::Http { status, .. }) => format!("{status}"),
         Err(_) => "no answer".into(),

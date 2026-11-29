@@ -12,8 +12,20 @@ use std::time::Duration;
 use crate::config::Config;
 
 const MAX_BODY: u64 = 64 << 20;
-/// Request headers that are ours to set, not the client's.
-const OWN: &[&str] = &["host", "authorization", "connection", "content-length"];
+const MAX_LINE: u64 = 8192;
+const MAX_HEADERS: usize = 100;
+/// Request headers that are not the client's to pass on: ours to set, or hop-by-hop.
+const OWN: &[&str] = &[
+    "host",
+    "authorization",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "te",
+    "expect",
+    "upgrade",
+    "keep-alive",
+];
 
 pub struct Upstream {
     id: String,
@@ -43,12 +55,12 @@ impl Gateway {
         Gateway { token, providers }
     }
 
-    /// Where a request goes, or the status to refuse it with.
+    fn authorized(&self, req: &Req) -> bool {
+        req.header("authorization") == Some(format!("Bearer {}", self.token).as_str())
+    }
+
+    /// Where a request goes (the provider and the url), or the status to refuse it with.
     fn route(&self, req: &Req) -> Result<(String, &Upstream), u16> {
-        let want = format!("Bearer {}", self.token);
-        if req.header("authorization") != Some(want.as_str()) {
-            return Err(403);
-        }
         let (id, rest) = req
             .path
             .strip_prefix("/p/")
@@ -62,12 +74,15 @@ impl Gateway {
 
 /// Answer connections on `l`, one thread each, until the process ends.
 pub fn serve(l: UnixListener, gw: Arc<Gateway>) {
-    std::thread::spawn(move || {
-        for c in l.incoming().flatten() {
-            let gw = gw.clone();
-            std::thread::spawn(move || {
-                let _ = handle(c, &gw);
-            });
+    std::thread::spawn(move || loop {
+        match l.accept() {
+            Ok((c, _)) => {
+                let gw = gw.clone();
+                std::thread::spawn(move || {
+                    let _ = handle(c, &gw);
+                });
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     });
 }
@@ -76,7 +91,6 @@ struct Req {
     method: String,
     path: String,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
 }
 
 impl Req {
@@ -88,35 +102,42 @@ impl Req {
     }
 }
 
-fn read_req(s: &UnixStream) -> io::Result<Req> {
-    let mut r = BufReader::new(s);
-    let mut line = String::new();
-    r.read_line(&mut line)?;
-    let mut first = line.split_whitespace();
-    let bad = || io::Error::new(io::ErrorKind::InvalidData, "bad request line");
-    let method = first.next().ok_or_else(bad)?.to_owned();
-    let path = first.next().ok_or_else(bad)?.to_owned();
+fn bad(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.to_owned())
+}
+
+/// One line, at most `MAX_LINE` bytes.
+fn line(r: &mut impl BufRead) -> io::Result<String> {
+    let mut l = String::new();
+    r.take(MAX_LINE).read_line(&mut l)?;
+    if l.len() as u64 == MAX_LINE && !l.ends_with('\n') {
+        return Err(bad("line too long"));
+    }
+    Ok(l)
+}
+
+/// The request line and the headers (the body is left in `r`).
+fn read_head(r: &mut impl BufRead) -> io::Result<Req> {
+    let first = line(r)?;
+    let mut first = first.split_whitespace();
+    let method = first.next().ok_or_else(|| bad("request line"))?.to_owned();
+    let path = first.next().ok_or_else(|| bad("request line"))?.to_owned();
     let mut headers = Vec::new();
     loop {
-        line.clear();
-        r.read_line(&mut line)?;
-        let Some((k, v)) = line.split_once(':') else {
+        let l = line(r)?;
+        let Some((k, v)) = l.split_once(':') else {
             break;
         };
         headers.push((k.trim().to_owned(), v.trim().to_owned()));
+        if headers.len() > MAX_HEADERS {
+            return Err(bad("too many headers"));
+        }
     }
-    let mut req = Req {
+    Ok(Req {
         method,
         path,
         headers,
-        body: Vec::new(),
-    };
-    let len: u64 = req
-        .header("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    r.take(len.min(MAX_BODY)).read_to_end(&mut req.body)?;
-    Ok(req)
+    })
 }
 
 fn status(mut s: &UnixStream, code: u16, msg: &str) -> io::Result<()> {
@@ -128,38 +149,63 @@ fn status(mut s: &UnixStream, code: u16, msg: &str) -> io::Result<()> {
 }
 
 fn handle(mut s: UnixStream, gw: &Gateway) -> io::Result<()> {
-    let req = read_req(&s)?;
+    s.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let mut r = BufReader::new(&s);
+    let req = read_head(&mut r)?;
+    if !gw.authorized(&req) {
+        return status(&s, 403, "");
+    }
     let (url, up) = match gw.route(&req) {
         Ok(v) => v,
         Err(code) => return status(&s, code, ""),
     };
+    let len: u64 = req
+        .header("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = Vec::new();
+    r.take(len.min(MAX_BODY)).read_to_end(&mut body)?;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(600))
         .redirects(0)
         .build();
     let mut call = agent.request(&req.method, &url);
-    for (k, v) in req
-        .headers
-        .iter()
-        .filter(|(k, _)| !OWN.contains(&k.to_lowercase().as_str()))
-    {
-        call = call.set(k, v);
+    for (k, v) in &req.headers {
+        let k = k.to_lowercase();
+        if !OWN.contains(&k.as_str()) && !k.starts_with("proxy-") {
+            call = call.set(&k, v);
+        }
     }
     if let Some(k) = &up.key {
         call = call.set("Authorization", &format!("Bearer {k}"));
     }
-    let resp = match call.send_bytes(&req.body) {
+    let resp = match call.send_bytes(&body) {
         Ok(r) | Err(ureq::Error::Status(_, r)) => r,
         Err(e) => return status(&s, 502, &e.to_string()),
     };
     let ctype = resp
         .header("content-type")
-        .unwrap_or("application/octet-stream");
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    let code = resp.status();
+    if code >= 400 {
+        // an error text may quote the key back: it does not leave this machine
+        let mut text = String::new();
+        resp.into_reader().take(1 << 16).read_to_string(&mut text)?;
+        let text = match up.key.as_deref() {
+            Some(k) if !k.is_empty() => text.replace(k, "***"),
+            _ => text,
+        };
+        return write!(
+            s,
+            "HTTP/1.1 {code} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+            text.len()
+        );
+    }
     write!(
         s,
-        "HTTP/1.1 {} {}\r\nContent-Type: {ctype}\r\nConnection: close\r\n\r\n",
-        resp.status(),
+        "HTTP/1.1 {code} {}\r\nContent-Type: {ctype}\r\nConnection: close\r\n\r\n",
         resp.status_text()
     )?;
     io::copy(&mut resp.into_reader(), &mut s).map(|_| ())
@@ -251,5 +297,31 @@ mod tests {
             r.starts_with("HTTP/1.1 401") && r.ends_with(r#"{"error":"no"}"#),
             "{r}"
         );
+    }
+
+    #[test]
+    fn the_key_is_not_echoed_back_in_errors() {
+        let m = Mock::start(|r, c| {
+            let key = r.header("authorization").unwrap_or("").to_owned();
+            mock::json(c, 401, &format!(r#"{{"error":"bad key {key}"}}"#));
+        });
+        let (_d, sock) = start(&m, "real-key");
+        let r = call(&sock, "/p/mock/v1/models", "tok");
+        assert!(
+            r.contains("bad key Bearer ***") && !r.contains("real-key"),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn oversized_heads_are_dropped() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        let mut s = UnixStream::connect(&sock).unwrap();
+        let junk = "x".repeat(10_000);
+        let _ = write!(s, "GET /p/mock/v1/models HTTP/1.1\r\nX: {junk}\r\n\r\n");
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        assert!(out.is_empty() && m.requests().is_empty(), "{out}");
     }
 }

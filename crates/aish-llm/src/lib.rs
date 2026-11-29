@@ -39,9 +39,19 @@ pub struct Endpoint {
     pub kind: Kind,
     /// Base URL, e.g. `https://api.openai.com/v1`.
     pub url: String,
+    /// Where requests really go instead of `url` (`aish ssh`'s gateway); `url`
+    /// stays what every check about the provider looks at.
+    pub via: Option<String>,
     pub key: Option<String>,
     pub model: String,
     pub effort: Option<String>,
+}
+
+impl Endpoint {
+    /// The base URL requests are sent to.
+    pub fn base(&self) -> &str {
+        self.via.as_deref().unwrap_or(&self.url)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,7 +361,7 @@ pub fn stream_tools(
         Kind::Chat => ("chat/completions", chat::body(ep, req)),
         Kind::Responses => ("responses", responses::body(ep, req)),
     };
-    let url = format!("{}/{path}", ep.url.trim_end_matches('/'));
+    let url = format!("{}/{path}", ep.base().trim_end_matches('/'));
     let (tx, rx) = mpsc::channel::<Msg>();
     let closed = Arc::new(AtomicBool::new(false));
     {

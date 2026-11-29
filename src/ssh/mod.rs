@@ -15,52 +15,77 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use crate::config::{self, Config};
+use crate::shell::quote;
 use crate::update::{self, sha256_hex};
 
 const VER: &str = env!("CARGO_PKG_VERSION");
 const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server, models and memory from here\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";
 /// ssh options that take a value.
-const WITH_VALUE: &str = "bcDEeFIiJLlmOopQRSWw";
+const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 /// ssh options that mean "not an interactive login": plain ssh.
 const NOT_LOGIN: &str = "NTWfOGVQns";
+/// The master leaves by itself this long after its last client (a killed aish
+/// leaves no authenticated ssh behind).
+const PERSIST: &str = "120s";
+/// For the clients of the master: the master already holds the forwards.
+const MUX: [&str; 2] = ["-o", "ClearAllForwardings=yes"];
 
-/// The destination, when these ssh arguments ask for an interactive login:
-/// no remote command and no option that makes it something else.
-fn destination(args: &[String]) -> Option<&str> {
+/// `aish ssh` arguments: our own flags, the ssh arguments without them, and
+/// the destination when they ask for an interactive login (no remote command,
+/// no option that makes it something else).
+#[derive(Debug, Default, PartialEq)]
+struct Parsed {
+    install: bool,
+    local: bool,
+    ssh: Vec<String>,
+    dest: Option<String>,
+}
+
+/// Our flags count anywhere before the destination; after it the words belong to the remote command.
+fn parse(args: &[String]) -> Parsed {
+    let mut p = Parsed::default();
+    let mut login = true;
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let flags = match a.strip_prefix('-') {
-            Some("-") => return it.next().filter(|_| it.len() == 0).map(String::as_str),
-            Some(f) if !f.is_empty() => f,
-            _ => return Some(a.as_str()).filter(|_| it.len() == 0),
-        };
-        for (i, c) in flags.char_indices() {
-            if NOT_LOGIN.contains(c) {
-                return None;
-            }
-            if WITH_VALUE.contains(c) {
-                if i + 1 == flags.len() {
-                    it.next();
+        match a.as_str() {
+            "--install" => p.install = true,
+            "--local" => p.local = true,
+            _ => {
+                p.ssh.push(a.clone());
+                let flags = match a.strip_prefix('-') {
+                    Some("-") => {
+                        p.dest = it.next().cloned();
+                        p.ssh.extend(p.dest.clone());
+                        break;
+                    }
+                    Some(f) if !f.is_empty() => f,
+                    _ => {
+                        p.dest = Some(a.clone());
+                        break;
+                    }
+                };
+                for (i, c) in flags.char_indices() {
+                    login &= !NOT_LOGIN.contains(c);
+                    if WITH_VALUE.contains(c) {
+                        if i + 1 == flags.len() {
+                            p.ssh.extend(it.next().cloned());
+                        }
+                        break;
+                    }
                 }
-                break;
             }
         }
     }
-    None
+    login &= it.len() == 0;
+    p.ssh.extend(it.cloned());
+    p.dest = p.dest.filter(|_| login);
+    p
 }
 
 /// One dim line on stderr.
 pub fn dim(msg: &str) {
-    if std::env::var_os("NO_COLOR").is_some() {
-        eprintln!("{msg}");
-    } else {
-        eprintln!("\x1b[2m{msg}\x1b[0m");
-    }
-}
-
-/// `s` as one word for a POSIX shell.
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+    let s = crate::init::style();
+    eprintln!("{}{msg}{}", s.dim, s.off);
 }
 
 fn rand_hex(n: usize) -> Result<String, String> {
@@ -79,6 +104,8 @@ pub struct Master {
     sock: PathBuf,
     gw_sock: PathBuf,
     host: String,
+    /// The user's ssh arguments (they end with the host).
+    args: Vec<String>,
 }
 
 impl Master {
@@ -91,11 +118,14 @@ impl Master {
             sock: base.clone(),
             gw_sock: base.with_extension("gw"),
             host: host.to_owned(),
+            args: args.to_vec(),
         };
         let st = Command::new("ssh")
             .args(["-o", "ControlMaster=yes", "-o"])
             .arg(format!("ControlPath={}", m.sock.display()))
-            .args(["-o", "ControlPersist=no", "-fN"])
+            .arg("-o")
+            .arg(format!("ControlPersist={PERSIST}"))
+            .arg("-fN")
             .args(args)
             .status();
         match exit_code(st) {
@@ -106,7 +136,7 @@ impl Master {
 
     fn ssh(&self) -> Command {
         let mut c = Command::new("ssh");
-        c.arg("-S").arg(&self.sock);
+        c.arg("-S").arg(&self.sock).args(MUX);
         c
     }
 
@@ -116,10 +146,11 @@ impl Master {
     }
 
     /// Run `script` (POSIX sh, whatever the login shell is) on the server with
-    /// `input` on stdin; its stdout, or the error text.
-    fn run(&self, script: &str, input: &[u8]) -> Result<String, String> {
+    /// `input` on stdin, no terminal and no prompts; its stdout, or the error text.
+    fn run_bytes(&self, script: &str, input: &[u8]) -> Result<Vec<u8>, String> {
         let mut ch = self
             .ssh()
+            .args(["-T", "-o", "BatchMode=yes"])
             .arg(&self.host)
             .arg(format!("sh -c {}", quote(script)))
             .stdin(Stdio::piped())
@@ -136,18 +167,29 @@ impl Master {
             let err = String::from_utf8_lossy(&out.stderr);
             return Err(format!("{}: {}", self.host, err.trim()));
         }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        Ok(out.stdout)
     }
 
-    /// An interactive `script` on the server over the master; its exit code.
+    fn run(&self, script: &str, input: &[u8]) -> Result<String, String> {
+        let out = self.run_bytes(script, input)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// An interactive `script` on the server over the master, with the user's
+    /// own client options (`-A`, `-X`, `-e`, ...); its exit code.
     fn tty(&self, script: &str) -> i32 {
         let st = self
             .ssh()
             .arg("-t")
-            .arg(&self.host)
+            .args(&self.args)
             .arg(format!("sh -c {}", quote(script)))
             .status();
         exit_code(st)
+    }
+
+    /// Plain ssh with the user's arguments over the master.
+    fn plain(&self) -> i32 {
+        exit_code(self.ssh().args(&self.args).status())
     }
 
     /// Forward a port on the server's loopback to the gateway socket; the port.
@@ -201,22 +243,39 @@ fn bash_ok(v: &str) -> bool {
     (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (4, 4)
 }
 
-/// This aish for `arch`: the running binary, or that arch's release (cached).
+/// Write `data` to `path` through a temp file and a rename.
+fn write_replace(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// The cached release binary in `dir`, if it still matches the sha256 kept next to it.
+fn cached(dir: &Path) -> Option<Vec<u8>> {
+    let b = std::fs::read(dir.join("aish")).ok()?;
+    let sum = std::fs::read_to_string(dir.join("aish.sha256")).ok()?;
+    (sum.trim() == sha256_hex(&b)).then_some(b)
+}
+
+/// This aish for `arch`: the running binary, or that arch's release. The
+/// release is downloaded (and checked against SHA256SUMS) once; the copy in
+/// the cache is trusted only while its own sha256, kept next to it, matches.
 fn binary(arch: &str) -> Result<Vec<u8>, String> {
     if arch == std::env::consts::ARCH {
         return std::fs::read("/proc/self/exe").map_err(|e| format!("cannot read myself: {e}"));
     }
-    let cache = std::env::var_os("XDG_CACHE_HOME")
+    let dir = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
         .ok_or("no HOME")?
-        .join(format!("aish/remote/{VER}-{arch}/aish"));
-    if let Ok(b) = std::fs::read(&cache) {
+        .join(format!("aish/remote/{VER}-{arch}"));
+    if let Some(b) = cached(&dir) {
         return Ok(b);
     }
     let bin = update::binary_for(VER, arch)?;
-    let _ = cache.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(&cache, &bin);
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = write_replace(&dir.join("aish"), &bin)
+        .and_then(|()| write_replace(&dir.join("aish.sha256"), sha256_hex(&bin).as_bytes()));
     Ok(bin)
 }
 
@@ -266,8 +325,9 @@ fn rm(marker: &Option<PathBuf>) {
     }
 }
 
-/// Pull back the session dirs this machine left on `m`'s host (dead pid).
-fn leftovers(m: &Master, local: &Path, memory: bool) {
+/// Pull back the session dirs this machine left on `m`'s host (dead pid). A
+/// dir that is gone counts as done.
+fn leftovers(m: &Master, cfg_dir: &Path, memory: bool) {
     for e in markers()
         .and_then(|d| std::fs::read_dir(d).ok())
         .into_iter()
@@ -279,11 +339,12 @@ fn leftovers(m: &Master, local: &Path, memory: bool) {
         let Some((pid, host)) = text.split_once(' ') else {
             continue;
         };
-        if host.trim() != m.host || Path::new(&format!("/proc/{pid}")).exists() {
+        let ours =
+            name.starts_with("s-") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !ours || host.trim() != m.host || Path::new(&format!("/proc/{pid}")).exists() {
             continue;
         }
-        let ok = sync::pull(m, &format!("~/.cache/aish/{name}"), local, memory);
-        match ok {
+        match sync::pull(m, &format!("~/.cache/aish/{name}"), cfg_dir, memory) {
             Ok(()) => rm(&Some(e.path())),
             Err(e) => dim(&format!("aish ssh: an old session on {}: {e}", m.short())),
         }
@@ -320,9 +381,10 @@ fn own_aish(m: &Master) -> Result<Option<String>, String> {
 }
 
 /// The interactive session; `Err` means plain ssh instead (nothing started).
-/// The server's own aish is used when it has one, unless `local` (`--local`)
-/// or the host is in `ssh: {local}`; else the laptop's models, memory and skills.
-fn session(m: &Master, local: bool) -> Result<i32, String> {
+/// The server's own aish is used when it has one, unless `force_local`
+/// (`--local`) or the host is in `ssh: {local}`; else the laptop's models,
+/// memory and skills. The remote aish is a login shell, like a real ssh login.
+fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let cfg_path = config::config_path().ok_or("no HOME")?;
     let src = std::fs::read_to_string(&cfg_path).ok();
     let cfg = src
@@ -335,19 +397,19 @@ fn session(m: &Master, local: bool) -> Result<i32, String> {
         .ok()
         .and_then(Option::as_ref)
         .is_some_and(|c| in_local_list(&c.ssh.local, &m.host));
-    if !local && !listed {
+    if !force_local && !listed {
         if let Some(path) = own_aish(m)? {
             dim(&mode_line(m.short(), true));
             passthrough_mark();
-            return Ok(m.tty(&format!("exec {}", quote(&path))));
+            return Ok(m.tty(&format!("AISH_LOGIN=1 exec {}", quote(&path))));
         }
     }
     let (src, cfg) = src.zip(cfg?).ok_or("no aish config to share")?;
-    let local = cfg_path.parent().unwrap_or(Path::new("."));
+    let cfg_dir = cfg_path.parent().unwrap_or(Path::new("."));
     let memory = cfg.ssh.memory_on();
     let bin = format!("~/.cache/aish/aish-{VER}");
     install_binary(m, &bin, true)?;
-    leftovers(m, local, memory);
+    leftovers(m, cfg_dir, memory);
 
     let token = rand_hex(32)?;
     let _ = std::fs::remove_file(&m.gw_sock);
@@ -366,7 +428,7 @@ fn session(m: &Master, local: bool) -> Result<i32, String> {
         let _ = std::fs::create_dir_all(p.parent().unwrap_or(Path::new(".")));
         let _ = std::fs::write(p, format!("{} {}", std::process::id(), m.host));
     }
-    let files = sync::collect(local, memory);
+    let files = sync::collect(cfg_dir, memory);
     let sent =
         sync::rewrite_config(&src, port, &token).and_then(|c| sync::push(m, &dir, &c, &files));
     if let Err(e) = sent {
@@ -377,8 +439,10 @@ fn session(m: &Master, local: bool) -> Result<i32, String> {
 
     dim(&mode_line(m.short(), false));
     passthrough_mark();
-    let code = m.tty(&format!("d={dir}; AISH_CONFIG_DIR=$d exec {bin}"));
-    match sync::pull(m, &dir, local, memory) {
+    let code = m.tty(&format!(
+        "d={dir}; AISH_LOGIN=1 AISH_CONFIG_DIR=$d exec {bin}"
+    ));
+    match sync::pull(m, &dir, cfg_dir, memory) {
         Ok(()) => rm(&marker),
         Err(e) => dim(&format!(
             "aish ssh: {e} · the session dir on {} is synced next time",
@@ -400,32 +464,10 @@ fn install(m: &Master) -> i32 {
     }
 }
 
-/// Plain ssh with the same arguments, over `m` when there is a master.
-fn plain(args: &[String], m: Option<&Master>) -> i32 {
-    let mut c = Command::new("ssh");
-    if let Some(m) = m {
-        c.arg("-S").arg(&m.sock);
-    }
-    c.args(args);
-    if m.is_some() {
-        return exit_code(c.status());
-    }
-    eprintln!("aish: exec ssh: {}", c.exec());
+/// Plain ssh with these arguments (no master yet: this process becomes ssh).
+fn exec_plain(args: &[String]) -> i32 {
+    eprintln!("aish: exec ssh: {}", Command::new("ssh").args(args).exec());
     127
-}
-
-/// Our own leading flags: (`--install`, `--local`, the ssh arguments).
-fn flags(args: &[String]) -> (bool, bool, &[String]) {
-    let n = args
-        .iter()
-        .take_while(|a| *a == "--install" || *a == "--local")
-        .count();
-    let ours = &args[..n];
-    (
-        ours.iter().any(|a| a == "--install"),
-        ours.iter().any(|a| a == "--local"),
-        &args[n..],
-    )
 }
 
 /// `aish ssh ...`; the exit code.
@@ -434,31 +476,31 @@ pub fn run(args: &[OsString]) -> i32 {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    let (install_mode, local, args) = flags(&args);
-    if args.is_empty() {
+    let p = parse(&args);
+    if p.ssh.is_empty() {
         println!("{USAGE}");
         return 2;
     }
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let Some(host) = destination(args).filter(|_| tty) else {
-        if install_mode {
+    let Some(host) = p.dest.as_deref().filter(|_| tty) else {
+        if p.install {
             eprintln!("aish ssh --install: needs a host and a terminal\n{USAGE}");
             return 2;
         }
-        return plain(args, None);
+        return exec_plain(&p.ssh);
     };
-    let m = match Master::start(args, host) {
+    let m = match Master::start(&p.ssh, host) {
         Ok(m) => m,
         Err(c) => return c,
     };
-    if install_mode {
+    if p.install {
         return install(&m);
     }
-    match session(&m, local) {
+    match session(&m, p.local) {
         Ok(c) => c,
         Err(e) => {
             dim(&format!("aish ssh: {e} · plain ssh"));
-            plain(args, Some(&m))
+            m.plain()
         }
     }
 }
@@ -467,9 +509,12 @@ pub fn run(args: &[OsString]) -> i32 {
 mod tests {
     use super::*;
 
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(Into::into).collect()
+    }
+
     fn dest(s: &str) -> Option<String> {
-        let a: Vec<String> = s.split_whitespace().map(Into::into).collect();
-        destination(&a).map(Into::into)
+        parse(&args(s)).dest
     }
 
     #[test]
@@ -485,12 +530,18 @@ mod tests {
         assert_eq!(dest("-J jump -L 80:x:80 host"), Some("host".into()));
         assert_eq!(dest("-- host"), Some("host".into()));
         assert_eq!(dest("-l bob host"), Some("host".into()));
+        assert_eq!(dest("-B eth0 -P tag host"), Some("host".into()));
     }
 
     #[test]
     fn everything_else_is_plain_ssh() {
         assert_eq!(dest("host ls -l"), None, "a remote command");
         assert_eq!(dest("-p 22 host uptime"), None);
+        assert_eq!(
+            dest("host -p 2222"),
+            None,
+            "options after the host: plain ssh"
+        );
         for o in [
             "-N",
             "-T",
@@ -513,18 +564,26 @@ mod tests {
     }
 
     #[test]
-    fn own_flags_come_first() {
-        let v = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        let a = v("--local -p 22 host");
-        assert_eq!(flags(&a), (false, true, &a[1..]));
-        let a = v("--install host");
-        assert_eq!(flags(&a), (true, false, &a[1..]));
-        let a = v("-p 22 host --local");
+    fn own_flags_count_anywhere_before_the_destination() {
+        let p = parse(&args("--local -p 22 host"));
         assert_eq!(
-            flags(&a),
-            (false, false, &a[..]),
+            (p.install, p.local, p.dest.as_deref()),
+            (false, true, Some("host"))
+        );
+        assert_eq!(p.ssh, args("-p 22 host"));
+        let p = parse(&args("-F cfg --local host"));
+        assert_eq!((p.local, p.dest.as_deref()), (true, Some("host")));
+        assert_eq!(p.ssh, args("-F cfg host"), "--local does not reach ssh");
+        let p = parse(&args("-p 22 --install -A host"));
+        assert!(p.install);
+        assert_eq!(p.ssh, args("-p 22 -A host"));
+        let p = parse(&args("-p 22 host --local"));
+        assert_eq!(
+            (p.local, p.dest),
+            (false, None),
             "after the host it is the remote command's"
         );
+        assert_eq!(p.ssh, args("-p 22 host --local"));
     }
 
     #[test]
@@ -554,6 +613,17 @@ mod tests {
         assert_eq!(release_arch("armv7l"), None);
         assert!(bash_ok("5.2.15(1)-release") && bash_ok("4.4.20(1)-release") && bash_ok("4.4.0"));
         assert!(!bash_ok("4.3.48(1)-release") && !bash_ok("3.2.57(1)-release") && !bash_ok(""));
-        assert_eq!(quote("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn a_cached_release_binary_must_match_its_sum() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(cached(d.path()), None);
+        write_replace(&d.path().join("aish"), b"bin").unwrap();
+        write_replace(&d.path().join("aish.sha256"), sha256_hex(b"bin").as_bytes()).unwrap();
+        assert!(!d.path().join("aish.tmp").exists());
+        assert_eq!(cached(d.path()).as_deref(), Some(&b"bin"[..]));
+        std::fs::write(d.path().join("aish"), "tampered").unwrap();
+        assert_eq!(cached(d.path()), None, "a changed file is not trusted");
     }
 }

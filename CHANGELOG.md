@@ -20,6 +20,7 @@ version and date, and the release notes on GitHub are taken from it.
   instead. One dim line on connect says which. `aish ssh --install host` installs aish
   there and runs its `aish init`. Anything else (a remote command, `-N`, `-W`, no terminal, an
   unsupported server) is plain ssh.
+- Providers take `via: <url>`: requests go there while `url` stays what aish checks the provider by (used by `aish ssh`).
 - `AISH_CONFIG_DIR` points aish at another config directory.
 
 ### Changed

@@ -70,6 +70,10 @@ pub struct Model {
 pub struct Provider {
     pub id: String,
     pub url: String,
+    /// Where requests go instead of `url` (set by `aish ssh` on the server);
+    /// `url` stays what the checks about the provider (local? openai?) use.
+    #[serde(default)]
+    pub via: Option<String>,
     #[serde(rename = "type")]
     pub kind: ProviderType,
     pub key: Option<String>,

@@ -96,7 +96,9 @@ pub fn run() -> Result<i32> {
         cmd.env("AISH_LOGIN", "1");
     }
     if ssh_alias {
-        cmd.env("AISH_SSH_ALIAS", "1");
+        // the alias runs this very binary
+        let exe = std::env::current_exe().unwrap_or_else(|_| "aish".into());
+        cmd.env("AISH_SSH_ALIAS", exe);
     }
     let (mut child, master) = pty::spawn(cmd, &term::window_size())?;
 

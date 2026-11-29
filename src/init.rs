@@ -16,7 +16,7 @@ pub const END: &str = "# <<< aish <<<";
 /// runs nothing (no banner printed twice, no PATH set-up needed) before aish
 /// takes over and reads ~/.bashrc itself.
 pub fn bashrc_block(exe: &str) -> String {
-    let q = format!("'{}'", exe.replace('\'', "'\\''"));
+    let q = crate::shell::quote(exe);
     format!(
         "[[ $- == *i* && -t 0 && -z ${{AISH-}} && -z ${{AISH_DISABLE-}} && -x {q} ]] && exec {q}"
     )
@@ -131,12 +131,12 @@ fn write_with_backup(path: &Path, content: &str) -> std::io::Result<()> {
     crate::fsio::write_atomic(path, content, None)
 }
 
-struct Style {
-    dim: &'static str,
-    off: &'static str,
+pub struct Style {
+    pub dim: &'static str,
+    pub off: &'static str,
 }
 
-fn style() -> Style {
+pub fn style() -> Style {
     if std::env::var_os("NO_COLOR").is_some() || !std::io::stdout().is_terminal() {
         Style { dim: "", off: "" }
     } else {

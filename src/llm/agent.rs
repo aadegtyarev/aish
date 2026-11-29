@@ -729,7 +729,7 @@ fn shell_path(p: &std::path::Path) -> String {
         Some(r) if !home.is_empty() && r.starts_with('/') && !r.contains(['\'', ' ']) => {
             format!("~{r}")
         }
-        _ => format!("'{}'", s.replace('\'', "'\\''")),
+        _ => crate::shell::quote(&s),
     }
 }
 

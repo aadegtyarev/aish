@@ -412,6 +412,7 @@ mod tests {
         let ep = aish_llm::Endpoint {
             kind: aish_llm::Kind::Chat,
             url: "http://x/v1".into(),
+            via: None,
             key: None,
             model: "m".into(),
             effort: None,

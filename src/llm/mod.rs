@@ -319,6 +319,7 @@ impl Llm {
                     ProviderType::Responses => Kind::Responses,
                 },
                 url: r.provider.url.clone(),
+                via: r.provider.via.clone(),
                 key: r.provider.api_key(),
                 model: r.model.id.clone(),
                 effort: r.effort.clone(),

@@ -43,6 +43,8 @@ url = "2"
 percent-encoding = "2"
 # Release checksums for `aish update`.
 sha2 = "0.10"
+# `aish ssh`: the session dir goes to the server and memory/skills come back as one tar stream.
+tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 expectrl = "0.7"

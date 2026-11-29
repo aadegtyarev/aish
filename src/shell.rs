@@ -8,6 +8,11 @@ use tracing_subscriber::prelude::*;
 
 const RC: &str = include_str!("rc.bash");
 
+/// `s` as one word for a POSIX shell.
+pub fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 pub fn state_dir() -> Option<PathBuf> {
     let base = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
         Some(x) => PathBuf::from(x),

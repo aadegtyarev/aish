@@ -594,7 +594,7 @@ used, as described below. `--local` (or the host in `ssh: {local: [...]}`) force
 that session. On connect one dim line says which:
 `aish ssh · nas: its own aish · --local for the laptop's models` or `aish ssh · nas: the laptop's models`.
 
-How the laptop's models are used. One ssh connection (a ControlMaster, your own `ssh` and arguments, authentication as
+How the laptop's models are used. One ssh connection (it ends by itself 2 minutes after its last use, so a killed aish leaves nothing behind) (a ControlMaster, your own `ssh` and arguments, authentication as
 usual) carries everything. aish copies itself to `~/.cache/aish/aish-<version>` on the server (the
 release of the same version for the server's architecture, checked against SHA256SUMS, when it is
 not the laptop's; the copy is skipped when the sha256 there matches, other versions are removed).
@@ -602,14 +602,14 @@ The models are reached through a unix socket here, forwarded to the server's loo
 that accepts only the session's random token, only the configured providers, and adds the real key
 itself. The server gets a 0700 directory `~/.cache/aish/s-<random>/` with a copy of the config (every
 provider url points at the proxy, the key is the token, `web.brave_key` and every other secret are
-removed), `memory.md` and `skills/*.md`, and runs `aish` with `AISH_CONFIG_DIR` set to it.
+removed; the url stays what it was, the gateway is the provider's `via:`, so aish still knows a cloud provider from a local one), `memory.md` and `skills/*.md`, sent as one tar stream, and runs `aish` as a login shell with `AISH_CONFIG_DIR` set to it. Your `-A`, `-X`, `-e`, ... go to that session too.
 
 When the session ends, `memory.md` and `skills/` come back: a file the server changed is applied
-here if it has not changed here meanwhile; otherwise your copy stays and the server's is saved as
+here if it has not changed here meanwhile (only `memory.md` and flat `skills/<name>.md`, size-capped, are taken; one dim line lists what was applied); otherwise your copy stays and the server's is saved as
 `<file>.<host>` (one dim line says so). The directory is removed. After a dropped connection the
 next `aish ssh` to that host does the same for the leftover directory.
 
-Plain ssh instead, with the same arguments: a remote command, any of `-N -T -W -f -O -G -V -Q -n -s`,
+Plain ssh instead, with the same arguments (options after the host, as in `ssh host -p 2222`, count as a remote command): a remote command, any of `-N -T -W -f -O -G -V -Q -n -s`,
 or no terminal on stdin/stdout. If something fails on the way (an unsupported architecture, no bash
 4.4+, the copy failed, no exec permission) one dim line says why and you get plain `ssh` over the
 same connection (no second password prompt).
@@ -617,7 +617,7 @@ same connection (no second password prompt).
 Settings (`ssh:` in the config):
 
 - `memory: off` — memory.md is not sent to the server (and nothing comes back).
-- `alias: on` — aish's shells define `alias ssh='aish ssh'` before reading `~/.bashrc`, so your own
+- `alias: on` — aish's shells define `alias ssh='<path of this aish> ssh'` before reading `~/.bashrc`, so your own
   alias wins. `aish init` asks once, `aish init ssh` asks only this.
 - `local: [nas, web1]` — these hosts (as typed, or without `user@`) always get the laptop's models,
   as with `--local`, even if the server has its own aish.

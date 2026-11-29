@@ -22,7 +22,7 @@ echo "$*" >> "$FAKE_LOG"
 case " $* " in *" -fN "*) exit 0 ;; esac
 op=
 while :; do
-  case "$1" in -S|-o|-R) shift 2 ;; -t) shift ;; -O) op=$2; shift 2 ;; *) break ;; esac
+  case "$1" in -S|-o|-R|-p|-F) shift 2 ;; -t|-T) shift ;; -O) op=$2; shift 2 ;; *) break ;; esac
 done
 [ "$op" = forward ] && { echo 4242; exit 0; }
 [ -n "$op" ] && exit 0
@@ -51,6 +51,8 @@ impl Env {
         e.log = e.laptop.path().join("fake.log");
         script(&e.bin.path().join("ssh"), FAKE_SSH);
         std::fs::write(e.remote.path().join(".bashrc"), "PS1='R> '\n").unwrap();
+        // the remote aish is a login shell: ~/.profile, as a real server's usually reads .bashrc
+        std::fs::write(e.remote.path().join(".profile"), ". ~/.bashrc\n").unwrap();
         write_config(
             e.laptop.path(),
             &format!(
@@ -125,9 +127,9 @@ fn session_copies_syncs_and_cleans_up() {
     p.send_line("echo remote >> $AISH_CONFIG_DIR/memory.md; echo ok\"\"1")
         .unwrap();
     p.expect("ok1").unwrap();
-    p.send_line("grep -h url $AISH_CONFIG_DIR/config.yaml")
+    p.send_line("grep -h via: $AISH_CONFIG_DIR/config.yaml")
         .unwrap();
-    p.expect("http://127.0.0.1:4242/p/cloud/v1").unwrap();
+    p.expect("via: http://127.0.0.1:4242/p/cloud/v1").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 
@@ -381,7 +383,8 @@ fn rc_defines_the_alias_only_when_on() {
         p.expect("E> ").unwrap();
         p.send_line("alias ssh || echo NO\"\"ALIAS").unwrap();
         if on {
-            p.expect("alias ssh='aish ssh'").unwrap();
+            let exe = env!("CARGO_BIN_EXE_aish");
+            p.expect(format!("alias ssh='{exe} ssh'").as_str()).unwrap();
         } else {
             p.expect("NOALIAS").unwrap();
         }

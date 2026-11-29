@@ -8,6 +8,7 @@ fn ep(kind: Kind, m: &Mock) -> Endpoint {
     Endpoint {
         kind,
         url: m.url(),
+        via: None,
         key: Some("sk-test".into()),
         model: "m1".into(),
         effort: Some("low".into()),
@@ -379,4 +380,17 @@ fn responses_native_search_tool_and_status_events() {
     r.native_search = true;
     let _ = run(&ep(Kind::Chat, &m3), &r);
     assert!(!m3.requests()[0].body.contains("web_search"));
+}
+
+#[test]
+fn requests_go_to_via_while_url_stays_the_provider() {
+    let m = Mock::start(|_, c| chat_stream(c, &["x"], Duration::ZERO));
+    let e = Endpoint {
+        url: "https://api.openai.com/v1".into(),
+        via: Some(m.url()),
+        ..ep(Kind::Chat, &m)
+    };
+    run(&e, &req()).0.unwrap();
+    assert_eq!(m.requests().len(), 1);
+    assert_eq!(e.url, "https://api.openai.com/v1");
 }
