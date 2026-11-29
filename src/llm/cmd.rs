@@ -650,7 +650,7 @@ fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
     if all.is_empty() {
         return vec![Ln::dim("no skills · aish skills <name> makes one")];
     }
-    let pins = llm.pinned.locked().clone();
+    let pins = llm.skills.locked().pinned.clone();
     let head = |n: &str, dim: &str| {
         let mark = if pins.contains(n) { "◆ " } else { "" };
         let room = w.saturating_sub(chars(dim) + chars(mark));
@@ -732,7 +732,7 @@ pub fn status_lines(llm: &Arc<Llm>) -> Vec<String> {
     }
     let on = llm.suggest_on.load(Ordering::Relaxed);
     v.push(format!("suggestions: {}", on_off(on)));
-    let pins: Vec<String> = llm.pinned.locked().iter().cloned().collect();
+    let pins: Vec<String> = llm.skills.locked().pinned.iter().cloned().collect();
     if !pins.is_empty() {
         v.push(format!("skills: ◆ {}", pins.join(", ")));
     }

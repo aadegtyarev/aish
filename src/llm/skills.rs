@@ -1,7 +1,7 @@
 //! Skills: short notes in `~/.config/aish/skills/<name>.md`. The first
 //! non-empty line is the catalog line, the rest is the body.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -80,18 +80,33 @@ impl Skill {
 
 pub type Loaded = (SkillsCfg, Vec<Skill>);
 
+/// The session's skill state, behind one lock.
+#[derive(Default)]
+pub struct State {
+    /// Pinned by hand (`@name`): their bodies ride in every system prompt
+    /// until `@-name`. `new-skill` allows `skill_save`.
+    pub pinned: std::collections::BTreeSet<String>,
+    /// Loaded by the model itself: the question counter and `name -> the
+    /// question it was loaded in` (see `expire`).
+    pub auto: (usize, HashMap<String, usize>),
+    /// The skill files, read once per question (`loaded`, `refresh`).
+    loaded: Option<Arc<Loaded>>,
+    /// Row embeddings (`"url model"`, text), kept for the session.
+    embeds: HashMap<(String, String), Vec<f32>>,
+}
+
 /// The files as read at the start of the question (`None`: `skills: off`).
 pub fn loaded(llm: &Llm) -> Option<Arc<Loaded>> {
-    let mut c = llm.skills.locked();
-    if c.is_none() {
-        *c = load(llm).map(Arc::new);
+    let mut st = llm.skills.locked();
+    if st.loaded.is_none() {
+        st.loaded = load(llm).map(Arc::new);
     }
-    c.clone()
+    st.loaded.clone()
 }
 
 /// Forget the read files: a new question (or a saved skill) reads them again.
 pub fn refresh(llm: &Llm) {
-    *llm.skills.locked() = None;
+    llm.skills.locked().loaded = None;
 }
 
 /// Every `.md` file in the folder by name (a bad name or an unreadable file
@@ -177,12 +192,13 @@ fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>
         .iter()
         .map(|s| format!("{}: {}", s.name, s.line))
         .collect();
-    let mut cache = llm.embeds.locked();
-    let mut ask: Vec<String> = rows
-        .iter()
-        .filter(|r| !cache.contains_key(&key(r)))
-        .cloned()
-        .collect();
+    let mut ask: Vec<String> = {
+        let st = llm.skills.locked();
+        rows.iter()
+            .filter(|r| !st.embeds.contains_key(&key(r)))
+            .cloned()
+            .collect()
+    };
     ask.push(t.outbound(q));
     let Some(mut got) = aish_llm::embed(&t.ep, &ask) else {
         tracing::debug!("skills.match: no embeddings, using word overlap");
@@ -190,6 +206,8 @@ fn by_vectors(llm: &Llm, model: &str, ok: &[&Skill], q: &str) -> Option<Vec<f32>
         return None;
     };
     let qv = got.pop()?;
+    let mut st = llm.skills.locked();
+    let cache = &mut st.embeds;
     for (r, v) in ask.into_iter().zip(got) {
         cache.insert(key(&r), v);
     }
@@ -225,7 +243,7 @@ pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
 
 /// The pinned skills for the system prompt (empty when none).
 pub fn pinned_text(llm: &Llm, c: &SkillsCfg, all: &[Skill]) -> String {
-    let pins = llm.pinned.locked().clone();
+    let pins = llm.skills.locked().pinned.clone();
     let body = |n: &String| match n.as_str() {
         PIN_NEW => Some(
             NEW_SKILL
@@ -257,7 +275,8 @@ pub fn attach(llm: &Llm, q: &str, tools: bool) -> Option<(Option<String>, Vec<St
     }
     let loaded = loaded(llm)?;
     let all = &loaded.1;
-    let mut pins = llm.pinned.locked();
+    let mut st = llm.skills.locked();
+    let pins = &mut st.pinned;
     let (mut rest, mut on, mut off, mut notes, mut seen) = (q, vec![], vec![], vec![], false);
     loop {
         let t = rest.trim_start();
@@ -333,10 +352,11 @@ pub fn tool_load(llm: &Llm, name: &str) -> Result<String, String> {
     if let Some(e) = &s.err {
         return Err(format!("{name}: {e}"));
     }
-    if llm.pinned.locked().contains(name) {
+    let mut st = llm.skills.locked();
+    if st.pinned.contains(name) {
         return Ok(format!("{name} is already loaded in the system prompt"));
     }
-    let mut a = llm.auto_skills.locked();
+    let a = &mut st.auto;
     if a.1.contains_key(name) {
         return Ok(format!("{name} is already loaded above"));
     }
@@ -350,7 +370,8 @@ pub fn tool_load(llm: &Llm, name: &str) -> Result<String, String> {
 /// loaded `keep` questions ago with a stub there.
 pub fn expire(llm: &Llm) {
     let keep = llm.config().and_then(|c| c.skills()).map_or(2, |c| c.keep);
-    let mut a = llm.auto_skills.locked();
+    let mut st = llm.skills.locked();
+    let a = &mut st.auto;
     let mut convo = llm.convo.locked();
     a.0 += 1;
     let n = a.0;

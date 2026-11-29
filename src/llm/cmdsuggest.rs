@@ -293,7 +293,7 @@ impl CmdSuggest {
                 .map(|n| ((*n).to_owned(), self.llm.tool_on(n)))
                 .collect(),
             skills: Vec::new(),
-            pinned: self.llm.pinned.locked().iter().cloned().collect(),
+            pinned: self.llm.skills.locked().pinned.iter().cloned().collect(),
         }
     }
 

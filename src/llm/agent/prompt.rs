@@ -250,7 +250,7 @@ mod tests {
         std::fs::create_dir(d.path().join("skills")).unwrap();
         std::fs::write(d.path().join("skills/deploy.md"), "when: deploy\nrun it\n").unwrap();
         let llm = Llm::at(cfg);
-        llm.pinned.locked().insert(skills::PIN_NEW.into());
+        llm.skills.locked().pinned.insert(skills::PIN_NEW.into());
         let all = Offer {
             tools: true,
             native: false,

@@ -143,16 +143,7 @@ pub struct Llm {
     prefix: std::sync::OnceLock<char>,
     /// The summary at the head of the memory was made from unmasked text.
     pub summary_raw: AtomicBool,
-    /// Skills pinned by hand (`@name`): their bodies ride in every system
-    /// prompt until `@-name`. `new-skill` allows `skill_save`.
-    pub pinned: Mutex<std::collections::BTreeSet<String>>,
-    /// Skills the model loaded itself: the question counter and `name -> the
-    /// question it was loaded in` (see `skills::expire`).
-    pub auto_skills: Mutex<(usize, HashMap<String, usize>)>,
-    /// The skill files, read once per question (`skills::loaded`, `skills::refresh`).
-    skills: Mutex<Option<Arc<skills::Loaded>>>,
-    /// Skill row embeddings (`"url model"`, text), kept for the session.
-    embeds: Mutex<HashMap<(String, String), Vec<f32>>>,
+    pub skills: Mutex<skills::State>,
     /// Context windows asked from the server (`url model` -> `n_ctx`, if it said).
     windows: Mutex<HashMap<String, Option<u64>>>,
 }
@@ -187,10 +178,7 @@ impl Llm {
             job_poll: AtomicBool::new(false),
             prefix: std::sync::OnceLock::new(),
             summary_raw: AtomicBool::new(false),
-            pinned: Mutex::default(),
-            auto_skills: Mutex::default(),
             skills: Mutex::default(),
-            embeds: Mutex::default(),
             windows: Mutex::default(),
         })
     }
@@ -217,8 +205,8 @@ impl Llm {
             return false;
         };
         self.convo.locked().clear();
-        self.pinned.locked().clear();
-        *self.auto_skills.locked() = Default::default();
+        self.skills.locked().pinned.clear();
+        self.skills.locked().auto = Default::default();
         self.summary_raw
             .store(false, std::sync::atomic::Ordering::SeqCst);
         true

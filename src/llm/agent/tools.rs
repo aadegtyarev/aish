@@ -59,7 +59,7 @@ pub(super) const TOOLS: [ToolSpec; 13] = [
     },
     ToolSpec {
         name: "skill_save",
-        offered: |l, _| skills::loaded(l).is_some() && l.pinned.locked().contains(skills::PIN_NEW),
+        offered: |l, _| skills::loaded(l).is_some() && l.skills.locked().pinned.contains(skills::PIN_NEW),
         overlay_ok: false,
         desc: "Save a skill file: name (a-z, 0-9, -) and the whole text (the first line says when to use it).",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"},"text":{"type":"string"}},"required":["name","text"]}"#,

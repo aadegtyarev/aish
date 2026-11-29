@@ -162,7 +162,7 @@ pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), 
     let new = vec![Message::user(format!("{SUMMARY_MARK}\n{summary}"))];
     let after = est_tokens(&new);
     *llm.convo.locked() = new;
-    llm.auto_skills.locked().1.clear(); // the loaded bodies are gone with the old turns
+    llm.skills.locked().auto.1.clear(); // the loaded bodies are gone with the old turns
     llm.summary_raw.store(all_local, SeqCst);
     Ok((before, after))
 }
