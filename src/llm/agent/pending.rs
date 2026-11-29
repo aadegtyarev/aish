@@ -8,7 +8,7 @@ use crate::llm::Locked;
 use crate::task::Task;
 use aish_llm::Message;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::tools::cap;
@@ -31,6 +31,40 @@ pub struct Pending {
     pub(super) stage: Stage,
 }
 
+/// The paused turn of a session, if any.
+#[derive(Default)]
+pub struct PendingCell(Mutex<Option<Pending>>);
+
+impl PendingCell {
+    pub(crate) fn locked(&self) -> MutexGuard<'_, Option<Pending>> {
+        self.0.locked()
+    }
+
+    /// The proposed line was cleared or replaced: the turn ends.
+    pub fn abandon(&self) {
+        *self.locked() = None;
+    }
+
+    /// Does a question of the model wait for the user's answer?
+    pub fn asking(&self) -> bool {
+        self.locked()
+            .as_ref()
+            .is_some_and(|p| matches!(p.stage, Stage::Asked { .. }) && p.at.elapsed() <= ASK_TTL)
+    }
+
+    /// Is a paused turn waiting for its command to be run?
+    pub fn waiting(&self) -> bool {
+        self.locked().is_some()
+    }
+
+    /// Is a paused turn ready to continue?
+    pub fn resumable(&self) -> bool {
+        self.locked()
+            .as_ref()
+            .is_some_and(|p| matches!(p.stage, Stage::Done(_) | Stage::Typed { not_run: true }))
+    }
+}
+
 /// Where the command of a paused turn is.
 #[derive(Debug, PartialEq)]
 pub(super) enum Stage {
@@ -49,9 +83,7 @@ pub(super) enum Stage {
 }
 
 /// The approved command of a paused turn, to be typed into bash now (once).
-/// `refuse`: the line is not empty; the model gets that text as the result
-/// instead and `None` is returned.
-pub fn take_inject(llm: &Llm, refuse: Option<&str>) -> Option<String> {
+pub fn take_inject(llm: &Llm) -> Option<String> {
     let mut g = llm.pending.locked();
     let p = g.as_mut()?;
     if p.at.elapsed() > PENDING_TTL {
@@ -62,10 +94,6 @@ pub fn take_inject(llm: &Llm, refuse: Option<&str>) -> Option<String> {
         return None;
     }
     p.stage = Stage::Typed { not_run: false };
-    if let Some(why) = refuse {
-        p.stage = Stage::Done(why.to_owned());
-        return None;
-    }
     Some(p.proposed.clone())
 }
 
@@ -196,19 +224,6 @@ pub(super) fn squash(s: &str) -> String {
         .collect()
 }
 
-/// The proposed line was cleared or replaced: the turn ends.
-pub fn abandon(llm: &Llm) {
-    *llm.pending.locked() = None;
-}
-
-/// Does a question of the model wait for the user's answer?
-pub fn asking(llm: &Llm) -> bool {
-    llm.pending
-        .locked()
-        .as_ref()
-        .is_some_and(|p| matches!(p.stage, Stage::Asked { .. }) && p.at.elapsed() <= ASK_TTL)
-}
-
 /// The user's line answers the pending question: a number picks that choice,
 /// an empty line skips. The turn is then resumable.
 pub fn answer(llm: &Llm, line: &str) {
@@ -227,19 +242,6 @@ pub fn answer(llm: &Llm, line: &str) {
     } else {
         picked.map_or(line, |c| c.as_str()).to_owned()
     });
-}
-
-/// Is a paused turn waiting for its command to be run?
-pub fn waiting(llm: &Llm) -> bool {
-    llm.pending.locked().is_some()
-}
-
-/// Is a paused turn ready to continue?
-pub fn resumable(llm: &Llm) -> bool {
-    llm.pending
-        .locked()
-        .as_ref()
-        .is_some_and(|p| matches!(p.stage, Stage::Done(_) | Stage::Typed { not_run: true }))
 }
 
 /// Continue a paused turn (runs on the worker thread).
@@ -299,9 +301,9 @@ mod tests {
     #[test]
     fn a_line_that_never_started_resumes_the_turn_with_an_error() {
         let llm = pending_llm("echo 'a");
-        assert!(!resumable(&llm));
+        assert!(!llm.pending.resumable());
         not_run(&llm);
-        assert!(resumable(&llm));
+        assert!(llm.pending.resumable());
     }
 
     #[test]
@@ -339,7 +341,7 @@ mod tests {
             *llm.pending.locked().as_mut().map(|p| &mut p.stage).unwrap() = Stage::Asked {
                 choices: vec!["red".into(), "blue".into()],
             };
-            assert!(asking(&llm));
+            assert!(llm.pending.asking());
             answer(&llm, line);
             match &llm.pending.locked().as_ref().unwrap().stage {
                 Stage::Done(r) => r.clone(),
@@ -350,6 +352,6 @@ mod tests {
         assert_eq!(ask("3"), "3");
         assert_eq!(ask("my own"), "my own");
         assert_eq!(ask("  "), "the user did not answer");
-        assert!(!asking(&llm));
+        assert!(!llm.pending.asking());
     }
 }

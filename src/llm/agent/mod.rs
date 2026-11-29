@@ -25,8 +25,7 @@ use crate::llm::allow::OUT_CAP;
 use approve::{approve, ask_prompt, confirm_with, Approval, INSERT_HINTS};
 use pending::Stage;
 pub use pending::{
-    abandon, answer, asking, not_run, on_block, refuse_inject, resumable, resume, take_inject,
-    waiting, Pending,
+    answer, not_run, on_block, refuse_inject, resume, take_inject, Pending, PendingCell,
 };
 pub use prompt::{request_parts, web_of, Offer};
 use tools::{cwd_of, exec_tool, short, Env, ToolOut};

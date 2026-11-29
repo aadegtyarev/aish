@@ -438,9 +438,9 @@ impl Controller {
             // user, but only into an empty line (nothing typed meanwhile);
             // otherwise the model is told and the turn continues
             let typing = self.typeahead.iter().any(|b| !b.is_ascii_whitespace());
-            if let Some(line) =
-                crate::llm::agent::take_inject(&self.llm, typing.then_some(NOT_EMPTY))
-            {
+            if typing {
+                crate::llm::agent::refuse_inject(&self.llm, NOT_EMPTY);
+            } else if let Some(line) = crate::llm::agent::take_inject(&self.llm) {
                 self.typeahead.clear();
                 self.leave(true);
                 self.send_line(&line);
@@ -470,8 +470,8 @@ impl Controller {
             self.ed.set_text(&p);
             self.typeahead.clear();
             // while the agent waits for this line: clearing it ends the turn
-            self.prefill_watch = crate::llm::agent::waiting(&self.llm);
-        } else if self.llm.chat.load(Relaxed) && !crate::llm::agent::asking(&self.llm) {
+            self.prefill_watch = self.llm.pending.waiting();
+        } else if self.llm.chat.load(Relaxed) && !self.llm.pending.asking() {
             self.ed.set_text(&format!("{} ", self.llm.prefix()));
         }
         let _ = self.stdout.write_all(b"\x1b[?2004h");
@@ -723,7 +723,7 @@ impl Controller {
                 }
                 Event::PassKey(b) => {
                     if b == [0x03] {
-                        crate::llm::agent::abandon(&self.llm); // Ctrl-C drops a waiting question
+                        self.llm.pending.abandon(); // Ctrl-C drops a waiting question
                     }
                     if !left {
                         self.erase();
@@ -738,7 +738,7 @@ impl Controller {
         if self.prefill_watch && self.ed.text().is_empty() {
             // Ctrl-C / Ctrl-U: the proposed command was thrown away
             self.prefill_watch = false;
-            crate::llm::agent::abandon(&self.llm);
+            self.llm.pending.abandon();
         }
         if !left && self.prompt {
             self.draw();

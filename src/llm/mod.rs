@@ -132,7 +132,7 @@ pub struct Llm {
     /// Models that did not answer lately (`provider/alias` -> when): tried last.
     failed: Mutex<HashMap<String, Instant>>,
     /// An agent turn waiting for the user to run a proposed command.
-    pub pending: Mutex<Option<agent::Pending>>,
+    pub pending: agent::PendingCell,
     pub jobs: Mutex<jobs::Jobs>,
     /// Session overrides of `run:` and `tools:`.
     pub opts: Mutex<opts::Opts>,
@@ -180,7 +180,7 @@ impl Llm {
             waker: std::sync::OnceLock::new(),
             no_tools: Mutex::default(),
             failed: Mutex::default(),
-            pending: Mutex::new(None),
+            pending: agent::PendingCell::default(),
             jobs: Mutex::default(),
             opts: Mutex::default(),
             status: std::sync::OnceLock::new(),

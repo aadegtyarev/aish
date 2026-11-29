@@ -134,7 +134,7 @@ impl Model {
     /// resumes after the user ran its command). `mk` makes the task only when
     /// there is something to continue.
     pub fn resume(&self, mk: &dyn Fn() -> Task) -> Option<Arc<TaskShared>> {
-        if !agent::resumable(&self.llm) {
+        if !self.llm.pending.resumable() {
             return None;
         }
         let (llm, tracker) = (self.llm.clone(), self.tracker.clone());
@@ -147,7 +147,7 @@ impl Model {
     /// makes the task and a worker thread answers.
     pub fn intercept(&self, line: &str, out: &mut Vec<u8>, mk: &dyn Fn() -> Task) -> Reply {
         let llm = self.llm.clone();
-        if agent::asking(&llm) && !claims(line, &llm) {
+        if llm.pending.asking() && !claims(line, &llm) {
             agent::answer(&llm, line);
             let note = if line.trim().is_empty() {
                 "skipped"
@@ -181,9 +181,7 @@ impl Model {
             });
             return Reply::Task(s);
         }
-        if let Ok(mut pend) = llm.pending.lock() {
-            *pend = None; // a new question ends a paused turn
-        }
+        llm.pending.abandon(); // a new question ends a paused turn
         if form == Form::New {
             if !llm.reset_memory() {
                 out.extend_from_slice("◇ busy · Ctrl-C first".as_bytes());
@@ -293,7 +291,7 @@ impl Plugin for Answering {
         "answering"
     }
     fn on_key(&mut self, ctx: &mut Ctx, key: &Key) -> Handled {
-        if *key == Key::Esc && ctx.text().is_empty() && agent::asking(&self.llm) {
+        if *key == Key::Esc && ctx.text().is_empty() && self.llm.pending.asking() {
             self.skip = true;
             return Handled::Submit;
         }
@@ -306,7 +304,7 @@ impl Plugin for Answering {
         Handled::Pass
     }
     fn on_submit(&mut self, _ctx: &mut Ctx, line: &str) -> SubmitAction {
-        let answer = agent::asking(&self.llm) && !line.trim().is_empty();
+        let answer = self.llm.pending.asking() && !line.trim().is_empty();
         if std::mem::take(&mut self.skip) || answer || claims(line, &self.llm) {
             SubmitAction::Intercept
         } else {
@@ -314,7 +312,7 @@ impl Plugin for Answering {
         }
     }
     fn decorate(&mut self, _ctx: &mut Ctx, _width: u16, out: &mut Decoration) {
-        if agent::asking(&self.llm) {
+        if self.llm.pending.asking() {
             out.right_hint("answer · Esc skip");
         } else if self.llm.chat.load(Relaxed) {
             out.right_hint("chat · Esc exit");
