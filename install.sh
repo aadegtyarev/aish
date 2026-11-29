@@ -76,9 +76,13 @@ main() {
     shift
   done
   dest=$prefix/bin/aish
-  # A checkout only when this runs as a real file next to Cargo.toml (never curl | bash).
-  if [[ -f ${BASH_SOURCE[0]:-} && -f $(dirname "${BASH_SOURCE[0]}")/Cargo.toml ]]; then
-    src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # A checkout or an unpacked tarball only when this runs as a real file next to Cargo.toml or
+  # a bundled `aish` binary (never curl | bash).
+  if [[ -f ${BASH_SOURCE[0]:-} ]]; then
+    local here; here=$(dirname "${BASH_SOURCE[0]}")
+    if [[ -f $here/Cargo.toml || ( -x $here/aish && ! -d $here/aish ) ]]; then
+      src=$(cd "$here" && pwd)
+    fi
   fi
   if [[ -n $src ]]; then
     cd "$src"
@@ -101,7 +105,10 @@ main() {
     else install_tarball
     fi
   fi
-  if ((init)) && { : </dev/tty; } 2>/dev/null; then
+  if ((init)) && ((yes)); then
+    cleanup
+    PATH=$(dirname "$dest"):$PATH exec "$dest" init --yes
+  elif ((init)) && { : </dev/tty; } 2>/dev/null; then
     cleanup
     PATH=$(dirname "$dest"):$PATH exec "$dest" init </dev/tty >/dev/tty
   fi
