@@ -3,7 +3,8 @@
 ## TODO
 
 - Asked to kill a process, gpt-oss-20b often finds the PID and shows `kill <pid>` as text instead of
-  running it (2 of 6 in the task probe). The "do it with run" nudge fixed other tasks; a wording that
+  running it (2 of 6 in the task probe). The "do it with run" nudge fixed other tasks; a wording
+  that
   names risky commands did not help here.
 - `aish put` without a test of the `$XDG_DOWNLOAD_DIR` environment path (the `user-dirs.dirs` parse
   is tested).
@@ -16,4 +17,16 @@ Each needs a design pass before work starts.
 
 - `aish get` (a server reads a laptop file) and "open this URL on the laptop": both let a server act
   on the laptop, which `aish put` (the laptop only receives into one directory) does not. A safe
-  shape: `get` only from an outbox directory the user fills; URLs only http(s), shown and rate-limited.
+  shape: `get` only from an outbox directory the user fills; URLs only http(s), shown and
+  rate-limited.
+
+## Out-of-process plugins
+
+JSON-RPC 2.0 over stdio, LSP-style framing (`Content-Length`). The hooks above
+map to requests/notifications with plain data: `suggest`/`highlight`/`decorate`
+are requests carrying `{text, cursor, generation}` and returning
+suggestions/spans/rows; `on_key`, `on_buffer_change`, `on_submit`,
+`on_block_finished` are notifications or requests; async answers are
+notifications tagged with the `generation` they were computed for, which maps
+onto `Handle::deliver`. A proxy `Plugin` implementation per process
+keeps the in-process API unchanged.
