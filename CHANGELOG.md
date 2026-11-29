@@ -9,11 +9,20 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-11-29
+
 ### Added
 
 - Variables you export in the session reach aish at the next prompt: keys the config refers to
   (`key: $NAME`) and the proxy settings, so `export DEEPSEEK_API_KEY=...`, `source .env` or
   `export HTTPS_PROXY=...` take effect without restarting aish.
+
+### Fixed
+
+- In a non-English locale bash's own "[1]+ Done" line (e.g. "Завершён") showed next to aish's job
+  line; it is now recognised by the job's number and command, in any language.
+- A background job that ended while another command ran (e.g. `kill %1`) was not reported at all;
+  it now gets aish's job line at the next prompt.
 
 ## [0.4.14] - 2026-11-29
 
@@ -428,7 +437,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.14...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.15...HEAD
+[0.4.15]: https://github.com/aadegtyarev/aish/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/aadegtyarev/aish/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/aadegtyarev/aish/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/aadegtyarev/aish/compare/v0.4.11...v0.4.12
