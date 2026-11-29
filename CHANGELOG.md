@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- 32-bit ARM (armv7, hard-float): a static tarball and an `armhf` apt package, so Wiren Board WB6/WB7 and
+  32-bit Raspberry Pi OS can `apt install aish`; `aish update` and `aish ssh` know the arch too.
+
 ### Fixed
 
 - `aish init` with no models found no longer prints "no config yet: run aish init first" in the middle of

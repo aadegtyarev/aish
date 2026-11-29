@@ -578,7 +578,7 @@ to the config as `$VAR`, never as a value. `chsh` is not called.
 ## aish ssh
 
 `aish ssh [ssh options] host` is `ssh` with aish on the server. The server needs only bash 4.4+ and
-Linux on x86_64 or aarch64; no API key is ever copied there. While it runs, the local aish takes no
+Linux on x86_64, aarch64 or 32-bit ARM (armv7, hard-float); no API key is ever copied there. While it runs, the local aish takes no
 keys (Ctrl-Q, ...): the remote aish does.
 
 ```
@@ -657,7 +657,7 @@ copied from here). A rerun updates the binary. If `init` found models and wrote 
 `aish ssh` uses that server's aish; the `.bashrc` block it writes does nothing inside an `aish ssh`
 session (`AISH` is set there).
 
-Not yet: `aish get`/`aish put`, opening a URL on the laptop, armv7 servers (docs/IDEAS.md).
+Not yet: `aish get`/`aish put`, opening a URL on the laptop (docs/IDEAS.md).
 
 ## First run
 

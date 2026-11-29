@@ -20,7 +20,7 @@ HTML
 touch "$repo/.nojekyll"
 
 cd "$repo"
-for arch in amd64 arm64; do
+for arch in amd64 arm64 armhf; do
   d=dists/stable/main/binary-$arch
   mkdir -p "$d"
   apt-ftparchive --arch "$arch" packages pool > "$d/Packages"
@@ -33,7 +33,7 @@ apt-ftparchive \
   -o APT::FTPArchive::Release::Label=aish \
   -o APT::FTPArchive::Release::Suite=stable \
   -o APT::FTPArchive::Release::Codename=stable \
-  -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+  -o APT::FTPArchive::Release::Architectures="amd64 arm64 armhf" \
   -o APT::FTPArchive::Release::Components=main \
   release dists/stable > dists/stable/Release.tmp
 mv dists/stable/Release.tmp dists/stable/Release

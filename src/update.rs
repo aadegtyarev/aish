@@ -345,11 +345,16 @@ fn install(rel: &Release, exe: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", exe.display()))?
         .uid();
     check_owner(owner, me)?;
-    let bin = download(rel, std::env::consts::ARCH)?;
+    // Rust calls 32-bit ARM "arm"; the release asset is armv7.
+    let arch = match std::env::consts::ARCH {
+        "arm" => "armv7",
+        a => a,
+    };
+    let bin = download(rel, arch)?;
     replace_exe(exe, &bin, &rel.version)
 }
 
-/// The verified `aish` binary of release `rel` for `arch` (`x86_64`, `aarch64`).
+/// The verified `aish` binary of release `rel` for `arch` (`x86_64`, `aarch64`, `armv7`).
 fn download(rel: &Release, arch: &str) -> Result<Vec<u8>, String> {
     let dir = format!("aish-{}-{arch}-linux", rel.version);
     let tar = format!("{dir}.tar.gz");

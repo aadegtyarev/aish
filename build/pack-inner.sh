@@ -6,8 +6,11 @@ ver=$(cargo metadata --no-deps --format-version 1 | python3 -c \
 T=${CARGO_TARGET_DIR:-target}
 rm -rf dist; mkdir -p dist
 for a in "$@"; do
-  case $a in x86_64) deb=amd64 ;; aarch64) deb=arm64 ;; esac
-  triple=$a-unknown-linux-musl
+  case $a in
+    x86_64) deb=amd64 triple=$a-unknown-linux-musl ;;
+    aarch64) deb=arm64 triple=$a-unknown-linux-musl ;;
+    armv7) deb=armhf triple=armv7-unknown-linux-musleabihf ;;
+  esac
   cargo zigbuild --release --locked --target "$triple"
   bin=$T/$triple/release/aish
   # cargo-deb reads target/release/aish per the asset path; --target rewrites it itself

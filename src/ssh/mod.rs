@@ -234,6 +234,7 @@ fn release_arch(uname: &str) -> Option<&'static str> {
     match uname {
         "x86_64" => Some("x86_64"),
         "aarch64" | "arm64" => Some("aarch64"),
+        "armv7l" | "armv7" | "armhf" => Some("armv7"),
         _ => None,
     }
 }
@@ -580,7 +581,9 @@ mod tests {
     fn server_checks() {
         assert_eq!(release_arch("x86_64"), Some("x86_64"));
         assert_eq!(release_arch("arm64"), Some("aarch64"));
-        assert_eq!(release_arch("armv7l"), None);
+        assert_eq!(release_arch("armv7l"), Some("armv7"));
+        assert_eq!(release_arch("armhf"), Some("armv7"));
+        assert_eq!(release_arch("armv6l"), None);
         assert!(bash_ok("5.2.15(1)-release") && bash_ok("4.4.20(1)-release") && bash_ok("4.4.0"));
         assert!(!bash_ok("4.3.48(1)-release") && !bash_ok("3.2.57(1)-release") && !bash_ok(""));
     }

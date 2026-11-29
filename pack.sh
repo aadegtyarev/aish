@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static musl binaries, tarballs and .deb packages in docker -> dist/
-#   ./pack.sh [--arch x86_64|aarch64|all]
+#   ./pack.sh [--arch x86_64|aarch64|armv7|all]
 set -euo pipefail
 cd "$(dirname "$0")"
 arch=all
@@ -12,7 +12,7 @@ while (($#)); do
   esac
   shift
 done
-case $arch in all) arch="x86_64 aarch64" ;; x86_64|aarch64) ;; *) echo "pack.sh: bad arch $arch" >&2; exit 2 ;; esac
+case $arch in all) arch="x86_64 aarch64 armv7" ;; x86_64|aarch64|armv7) ;; *) echo "pack.sh: bad arch $arch" >&2; exit 2 ;; esac
 docker build -q -t aish-pack build >/dev/null
 user=(); docker info 2>/dev/null | grep -q rootless || user=(-u "$(id -u):$(id -g)")
 mkdir -p dist

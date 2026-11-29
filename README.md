@@ -17,7 +17,7 @@ Update: `sudo apt update && sudo apt install --only-upgrade aish` for the packag
 ` ↑ aish X.Y.Z — aish update` at most once a day when a newer release exists (checked in the
 background; `update_check: off` in the config disables it).
 
-Debian/Ubuntu by hand (amd64, arm64) - the package registers `/usr/bin/aish` in `/etc/shells` and never touches
+Debian/Ubuntu by hand (amd64, arm64, armhf) - the package registers `/usr/bin/aish` in `/etc/shells` and never touches
 user files; run `aish init` yourself afterwards:
 
 ```
@@ -25,7 +25,7 @@ sudo dpkg -i aish_<ver>_amd64.deb      # or: sudo apt install ./aish_<ver>_amd64
 aish init
 ```
 
-Static tarball (from the GitHub release; x86_64, aarch64; musl, no dependencies besides bash): unpack, then `./install.sh`
+Static tarball (from the GitHub release; x86_64, aarch64, armv7; musl, no dependencies besides bash): unpack, then `./install.sh`
 (installs the bundled binary to `~/.local/bin`, `--prefix DIR` to change, `--no-init` to skip setup).
 
 From source:
@@ -53,7 +53,7 @@ latency against plain bash (also a weekly CI job).
 
 ## Release packaging
 
-`./pack.sh [--arch x86_64|aarch64|all]` builds everything in docker (musl targets, zig + cargo-zigbuild
+`./pack.sh [--arch x86_64|aarch64|armv7|all]` builds everything in docker (musl targets, zig + cargo-zigbuild
 for cross-linking, cargo-deb) into `dist/`: tarballs, `.deb`s and `SHA256SUMS`. Pushing a `v*` tag runs
 the same script in GitHub Actions and publishes a release. The version lives in the workspace `Cargo.toml`.
 
