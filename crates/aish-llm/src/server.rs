@@ -5,11 +5,33 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{authorize, Endpoint};
+use crate::{authorize, map_err, Endpoint, Error};
 
-fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Option<Value> {
-    let r = authorize(req.timeout(timeout), key).call().ok()?;
-    serde_json::from_str(&r.into_string().ok()?).ok()
+fn get_json(req: ureq::Request, key: &Option<String>, timeout: Duration) -> Result<Value, Error> {
+    let r = authorize(req.timeout(timeout), key)
+        .call()
+        .map_err(map_err)?;
+    let s = r.into_string().map_err(|e| Error::Connect(e.to_string()))?;
+    serde_json::from_str(&s).map_err(|e| Error::Api(e.to_string()))
+}
+
+/// `GET {url}/models`.
+fn models(url: &str, key: &Option<String>, timeout: Duration) -> Result<Value, Error> {
+    let url = format!("{}/models", url.trim_end_matches('/'));
+    get_json(ureq::get(&url), key, timeout)
+}
+
+/// The model ids the server offers.
+pub fn list_models(
+    url: &str,
+    key: &Option<String>,
+    timeout: Duration,
+) -> Result<Vec<String>, Error> {
+    let v = models(url, key, timeout)?;
+    let ids = v["data"].as_array().into_iter().flatten();
+    Ok(ids
+        .filter_map(|m| m["id"].as_str().map(str::to_owned))
+        .collect())
 }
 
 /// `POST <url>/embeddings` (OpenAI format): one vector per input, in order;
@@ -59,15 +81,14 @@ fn props_url(url: &str) -> String {
 pub fn fetch_n_ctx(ep: &Endpoint) -> Option<u64> {
     let (base, key) = ep.route().ok()?;
     let req = ureq::get(&props_url(&base)).query("model", &ep.model);
-    parse_props(&get_json(req, &key, Duration::from_millis(1500))?)
+    parse_props(&get_json(req, &key, Duration::from_millis(1500)).ok()?)
 }
 
 /// llama.cpp router mode: is the target model `unloaded`/`loading`? None when
 /// the server does not say (the field is absent, or it cannot be asked).
 pub fn model_loading(ep: &Endpoint) -> Option<bool> {
     let (base, key) = ep.route().ok()?;
-    let url = format!("{}/models", base.trim_end_matches('/'));
-    let v = get_json(ureq::get(&url), &key, Duration::from_secs(2))?;
+    let v = models(&base, &key, Duration::from_secs(2)).ok()?;
     let m = v["data"]
         .as_array()?
         .iter()

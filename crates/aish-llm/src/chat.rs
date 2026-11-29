@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{Endpoint, Error, Item, Part, Request, Role, State, ToolCall};
+use crate::{Endpoint, Error, Msg, Part, Request, Role, State, ToolCall};
 
 pub(crate) fn messages(req: &Request) -> Vec<Value> {
     let mut m = Vec::with_capacity(req.messages.len() + 1);
@@ -97,10 +97,10 @@ pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
     b.to_string()
 }
 
-pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
+pub(crate) fn parse(v: &Value, st: &mut State) -> Option<Msg> {
     if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
         let m = e["message"].as_str().or(e.as_str()).unwrap_or("error");
-        return Item::Err(Error::Api(m.to_owned()));
+        return Some(Msg::Err(Error::Api(m.to_owned())));
     }
     if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
         st.usage.input_tokens = u["prompt_tokens"].as_u64().unwrap_or(0);
@@ -137,12 +137,12 @@ pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
                 t.arguments.push_str(a);
             }
         }
-        return Item::Alive;
+        return Some(Msg::Alive);
     }
     match d["content"].as_str() {
-        Some(s) if !s.is_empty() => Item::Delta(s.to_owned()),
-        _ if d["reasoning_content"].is_string() || d["reasoning"].is_string() => Item::Alive,
-        _ if d.is_object() => Item::Alive,
-        _ => Item::Skip,
+        Some(s) if !s.is_empty() => Some(Msg::Delta(s.to_owned())),
+        _ if d["reasoning_content"].is_string() || d["reasoning"].is_string() => Some(Msg::Alive),
+        _ if d.is_object() => Some(Msg::Alive),
+        _ => None,
     }
 }

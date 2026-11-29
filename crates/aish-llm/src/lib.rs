@@ -11,7 +11,7 @@ mod gateway;
 pub mod mock;
 mod responses;
 mod server;
-pub use server::{embed, fetch_n_ctx, model_loading};
+pub use server::{embed, fetch_n_ctx, list_models, model_loading};
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -298,16 +298,6 @@ impl State {
     }
 }
 
-/// One parsed SSE payload, API independent.
-pub(crate) enum Item {
-    Alive,
-    Delta(String),
-    Search(String),
-    Done(Usage),
-    Err(Error),
-    Skip,
-}
-
 /// Resolves like the system and tells the caller the request goes out now.
 struct Notify(mpsc::Sender<Msg>);
 
@@ -411,28 +401,20 @@ pub fn stream_tools(
         if last.elapsed() >= limit {
             break Err(Error::Timeout);
         }
-        match rx.recv_timeout(TICK.min(limit - last.elapsed())) {
-            Ok(Msg::Alive) => {
-                first = false;
-                last = Instant::now();
-                on_event(Event::Thinking);
-            }
+        let msg = rx.recv_timeout(TICK.min(limit - last.elapsed()));
+        if matches!(
+            msg,
+            Ok(Msg::Alive | Msg::Delta(_) | Msg::Search(_) | Msg::Tools(_))
+        ) {
+            first = false;
+            last = Instant::now();
+        }
+        match msg {
+            Ok(Msg::Alive) => on_event(Event::Thinking),
             Ok(Msg::Connected) => on_event(Event::Connected),
-            Ok(Msg::Delta(s)) => {
-                first = false;
-                last = Instant::now();
-                on_event(Event::Delta(s));
-            }
-            Ok(Msg::Search(q)) => {
-                first = false;
-                last = Instant::now();
-                on_event(Event::Search(q));
-            }
-            Ok(Msg::Tools(c)) => {
-                first = false;
-                last = Instant::now();
-                calls = c;
-            }
+            Ok(Msg::Delta(s)) => on_event(Event::Delta(s)),
+            Ok(Msg::Search(q)) => on_event(Event::Search(q)),
+            Ok(Msg::Tools(c)) => calls = c,
             Ok(Msg::Done(u)) => break Ok(u),
             Ok(Msg::Err(e)) => break Err(e),
             Err(RecvTimeoutError::Timeout) => {}
@@ -525,26 +507,25 @@ fn worker(
         let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
             continue;
         };
-        let item = match kind {
+        let msg = match kind {
             Kind::Chat => chat::parse(&v, &mut st),
-            Kind::Responses => responses::parse(&v, &mut st),
+            Kind::Responses => Some(responses::parse(&v, &mut st)),
         };
-        let m = match item {
-            Item::Skip => continue,
-            Item::Alive => Msg::Alive,
-            Item::Delta(s) => Msg::Delta(s),
-            Item::Search(q) => Msg::Search(q),
-            Item::Done(u) => {
+        match msg {
+            None => {}
+            Some(Msg::Done(u)) => {
                 send_end(&tx, &mut st, Some(u));
                 return;
             }
-            Item::Err(e) => {
-                let _ = tx.send(Msg::Err(e));
+            Some(m @ Msg::Err(_)) => {
+                let _ = tx.send(m);
                 return;
             }
-        };
-        if tx.send(m).is_err() {
-            return;
+            Some(m) => {
+                if tx.send(m).is_err() {
+                    return;
+                }
+            }
         }
     }
 }
@@ -556,35 +537,6 @@ fn send_end(tx: &mpsc::Sender<Msg>, st: &mut State, usage: Option<Usage>) {
         let _ = tx.send(Msg::Tools(calls));
     }
     let _ = tx.send(Msg::Done(usage.unwrap_or(st.usage)));
-}
-
-/// `GET {url}/models`: the model ids the server offers.
-pub fn list_models(
-    url: &str,
-    key: &Option<String>,
-    timeout: Duration,
-) -> Result<Vec<String>, Error> {
-    let ag = ureq::AgentBuilder::new().timeout(timeout).build();
-    let r = authorize(
-        ag.get(&format!("{}/models", url.trim_end_matches('/'))),
-        key,
-    )
-    .call()
-    .map_err(map_err)?;
-    let mut s = String::new();
-    r.into_reader()
-        .take(4 * 1024 * 1024)
-        .read_to_string(&mut s)
-        .map_err(|e| Error::Connect(e.to_string()))?;
-    let v: serde_json::Value = serde_json::from_str(&s).map_err(|e| Error::Api(e.to_string()))?;
-    Ok(v["data"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|m| m["id"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default())
 }
 
 #[cfg(all(test, feature = "mock"))]

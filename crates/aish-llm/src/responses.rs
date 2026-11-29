@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{Endpoint, Error, Item, Part, Request, Role, State, ToolCall, Usage};
+use crate::{Endpoint, Error, Msg, Part, Request, Role, State, ToolCall, Usage};
 
 pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
     let mut input: Vec<Value> = Vec::new();
@@ -75,11 +75,11 @@ fn slot(st: &mut State, item: &str) -> usize {
     st.calls.len() - 1
 }
 
-pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
+pub(crate) fn parse(v: &Value, st: &mut State) -> Msg {
     match v["type"].as_str().unwrap_or("") {
         "response.output_text.delta" | "response.refusal.delta" => match v["delta"].as_str() {
-            Some(s) if !s.is_empty() => Item::Delta(s.to_owned()),
-            _ => Item::Alive,
+            Some(s) if !s.is_empty() => Msg::Delta(s.to_owned()),
+            _ => Msg::Alive,
         },
         // the provider's own web search: only a status line, never a tool call
         "response.output_item.done" if v["item"]["type"] == "web_search_call" => {
@@ -88,7 +88,7 @@ pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
                 .as_str()
                 .or_else(|| a["queries"][0].as_str())
                 .unwrap_or("");
-            Item::Search(q.to_owned())
+            Msg::Search(q.to_owned())
         }
         "response.output_item.added" | "response.output_item.done"
             if v["item"]["type"] == "function_call" =>
@@ -107,31 +107,31 @@ pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
                     c.arguments = a.to_owned();
                 }
             }
-            Item::Alive
+            Msg::Alive
         }
         "response.function_call_arguments.delta" => {
             let i = slot(st, v["item_id"].as_str().unwrap_or(""));
             if let Some(d) = v["delta"].as_str() {
                 st.calls[i].arguments.push_str(d);
             }
-            Item::Alive
+            Msg::Alive
         }
         "response.function_call_arguments.done" => {
             let i = slot(st, v["item_id"].as_str().unwrap_or(""));
             if let Some(a) = v["arguments"].as_str() {
                 st.calls[i].arguments = a.to_owned();
             }
-            Item::Alive
+            Msg::Alive
         }
         "response.completed" => {
             let u = &v["response"]["usage"];
-            Item::Done(Usage {
+            Msg::Done(Usage {
                 input_tokens: u["input_tokens"].as_u64().unwrap_or(0),
                 output_tokens: u["output_tokens"].as_u64().unwrap_or(0),
                 truncated: false,
             })
         }
-        "error" => Item::Err(Error::Api(
+        "error" => Msg::Err(Error::Api(
             v["message"]
                 .as_str()
                 .or(v["error"]["message"].as_str())
@@ -139,20 +139,20 @@ pub(crate) fn parse(v: &Value, st: &mut State) -> Item {
                 .to_owned(),
         )),
         // Soft end: the partial answer stands (the caller shows a note).
-        "response.incomplete" => Item::Done(Usage {
+        "response.incomplete" => Msg::Done(Usage {
             input_tokens: v["response"]["usage"]["input_tokens"].as_u64().unwrap_or(0),
             output_tokens: v["response"]["usage"]["output_tokens"]
                 .as_u64()
                 .unwrap_or(0),
             truncated: true,
         }),
-        "response.failed" => Item::Err(Error::Api(
+        "response.failed" => Msg::Err(Error::Api(
             v["response"]["error"]["message"]
                 .as_str()
                 .or(v["response"]["incomplete_details"]["reason"].as_str())
                 .unwrap_or("failed")
                 .to_owned(),
         )),
-        _ => Item::Alive,
+        _ => Msg::Alive,
     }
 }
