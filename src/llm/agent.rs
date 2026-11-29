@@ -847,6 +847,29 @@ fn memory_text(llm: &Llm) -> Option<String> {
     (!t.trim().is_empty()).then(|| t.trim_end().to_owned())
 }
 
+/// What a rewrite changed, by lines (longest common subsequence):
+/// "+2 lines", "-1 line", "-3 +23 lines" or "unchanged".
+fn line_delta(old: &str, new: &str) -> String {
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let mut row = vec![0usize; b.len() + 1];
+    for x in &a {
+        let mut diag = 0;
+        for (j, y) in b.iter().enumerate() {
+            let up = row[j + 1];
+            row[j + 1] = if x == y { diag + 1 } else { up.max(row[j]) };
+            diag = up;
+        }
+    }
+    let (del, add) = (a.len() - row[b.len()], b.len() - row[b.len()]);
+    let lines = |n: usize| if n == 1 { "line" } else { "lines" };
+    match (del, add) {
+        (0, 0) => "unchanged".into(),
+        (0, n) => format!("+{n} {}", lines(n)),
+        (n, 0) => format!("-{n} {}", lines(n)),
+        (d, n) => format!("-{d} +{n} lines"),
+    }
+}
+
 fn tool_memory(llm: &Llm, v: &Value) -> ToolOut {
     let (Some(limit), Some(content), Some(path)) = (
         llm.config().and_then(|c| c.memory_limit()),
@@ -868,10 +891,11 @@ fn tool_memory(llm: &Llm, v: &Value) -> ToolOut {
             "memory: refused",
         );
     }
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
     match write_atomic(&path, &content, Some(0o600)) {
         Ok(()) => done(
             format!("saved ({n} characters)"),
-            format!("memory ({n} chars)"),
+            format!("memory ({})", line_delta(&old, &content)),
         ),
         Err(e) => done(format!("error: {e}"), "memory: failed"),
     }
@@ -903,13 +927,15 @@ fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
     if let Some(e) = skills::Skill::parse(&name, &text, &l.0).err {
         return fail(&format!("{e}; rewrite it"));
     }
-    let saved = std::fs::create_dir_all(&dir)
-        .and_then(|()| write_atomic(&dir.join(format!("{name}.md")), &text, Some(0o600)));
+    let path = dir.join(format!("{name}.md"));
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let saved =
+        std::fs::create_dir_all(&dir).and_then(|()| write_atomic(&path, &text, Some(0o600)));
     skills::refresh(llm);
     match saved {
         Ok(()) => done(
             "saved",
-            format!("◆ saved {name} ({} chars)", text.chars().count()),
+            format!("◆ saved {name} ({})", line_delta(&old, &text)),
         ),
         Err(e) => fail(&e.to_string()),
     }
@@ -1793,6 +1819,15 @@ pub fn start_turn(history: Vec<Message>, user_msg: String, q: String) -> Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_delta_counts_removed_and_added_lines() {
+        assert_eq!(line_delta("", "a\nb\n"), "+2 lines");
+        assert_eq!(line_delta("a\nb", "a"), "-1 line");
+        assert_eq!(line_delta("a\nb\nc", "a\nx\nc\nd"), "-1 +2 lines");
+        assert_eq!(line_delta("a\nb", "b\na"), "-1 +1 lines");
+        assert_eq!(line_delta("a\n", "a"), "unchanged");
+    }
 
     #[test]
     fn reply_language_from_config() {

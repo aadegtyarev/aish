@@ -300,7 +300,8 @@ The model keeps notes in `memory.md` next to the config (`~/.config/aish/memory.
 request, so keep them short: `memory: 2000` is the limit in characters, `memory: off` removes the tool and the
 notes from the prompt. The `memory` tool replaces the whole file (empty text clears it); a write over the limit
 is refused with `now N, limit M` so the model rewrites it shorter, and text that looks like a secret is refused.
-Each write leaves a `memory (N chars)` row. Edit the file yourself with `aish memory` (puts
+Each write leaves a row with the lines it removed and added: `memory (+1 line)`,
+`memory (-1 line)`, `memory (-1 +2 lines)`. Edit the file yourself with `aish memory` (puts
 `${EDITOR:-vi} <path>` in the input line). The overlay (Ctrl-Q) reads the notes but cannot change them.
 
 ## Skills
@@ -357,7 +358,7 @@ skills:
 - `@new-skill` is built in and pinned by hand: the form, the current limits and how to write (imperative, one
   fact per line, the `when:` line with the words you type). While it is pinned the model also has
   `skill_save(name, text)`: the limits are checked, secrets are refused (like `memory`), then the file is
-  written (`◆ saved deploy (430 chars)`).
+  written (`◆ saved deploy (+6 lines)`).
 
 ## System prompt
 

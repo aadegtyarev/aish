@@ -150,9 +150,9 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
   run) and `ask` you a question: answer in the input line, a number picks a listed choice, Esc skips.
   With tools on, a final ```bash block is no longer prefilled (without tools it still is).
 - Memory: the model keeps short notes about you and your machines in `~/.config/aish/memory.md` (the `memory`
-  tool replaces the whole file; you see a `memory (N chars)` row) and gets them with every request. `memory: 2000`
-  in the config is the limit in characters, `memory: off` turns the feature off; text that looks like a secret is
-  refused. `aish memory` puts `${EDITOR:-vi} ~/.config/aish/memory.md` in the line.
+  tool replaces the whole file; you see a row with the lines it changed, like `memory (-1 +2 lines)`) and gets
+  them with every request. `memory: 2000` in the config is the limit in characters, `memory: off` turns the
+  feature off; text that looks like a secret is refused. `aish memory` puts `${EDITOR:-vi} ~/.config/aish/memory.md` in the line.
 - Skills: short notes in `~/.config/aish/skills/<name>.md` (first line `when: free disk space: df, du, what fills the disk`; the rest: the body).
   `? @deploy roll out` pins one (its body rides in every request until `? @-deploy` or `?n`; `@all`, `@-all` too); with `skills: {auto: on}` the model sees a catalog and loads
   skills itself (`◆ deploy`). `skills.match` ranks a long catalog by embeddings. `aish skills` lists them with sizes and limit errors, `aish skills <name>` edits one,

@@ -3067,6 +3067,31 @@ fn a_skill_over_its_limit_is_not_loaded() {
 }
 
 #[test]
+fn a_memory_rewrite_shows_the_lines_removed_and_added() {
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = Mock::start(move |r, c| {
+        if r.path.ends_with("/models") {
+            return mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        }
+        if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            let call = r#"{"content":"nas 10.0.0.2\nprod web1"}"#;
+            mock::chat_calls_stream(c, "", &[("c1", "memory", call)]);
+        } else {
+            mock::chat_stream(c, &["noted-it\n"], Duration::ZERO);
+        }
+    });
+    let home = TempDir::new().unwrap();
+    write_config(home.path(), &mock_config(&m.url()));
+    std::fs::write(home.path().join(".config/aish/memory.md"), "nas 10.0.0.1\n").unwrap();
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? the nas moved\r").unwrap();
+    p.expect("memory (-1 +2 lines)").unwrap();
+    p.expect("noted-it").unwrap();
+}
+
+#[test]
 fn skill_save_writes_the_file_after_new_skill() {
     let n = Arc::new(AtomicUsize::new(0));
     let m = Mock::start(move |r, c| {
@@ -3091,7 +3116,7 @@ fn skill_save_writes_the_file_after_new_skill() {
     p.expect("E> ").unwrap();
     settle();
     p.send("? @new-skill deploy notes\r").unwrap();
-    p.expect("◆ saved deploy (43 chars)").unwrap();
+    p.expect("◆ saved deploy (+2 lines)").unwrap();
     p.expect("saved-all").unwrap();
     let b = chat_bodies(&m);
     assert!(
