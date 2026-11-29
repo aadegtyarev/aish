@@ -242,18 +242,38 @@ fn unknown_arch_falls_back_to_plain_ssh_over_the_master() {
     assert!(!e.cache().join(format!("aish-{VER}")).exists());
 }
 
-/// A "server aish" that is a script saying who it is.
-fn server_aish(e: &Env) {
-    let body = "#!/bin/sh\necho SERVER\"\"AISH\nPS1='S> ' exec sh -i\n";
+/// A "server aish": a script saying who it is; `config` adds the server's config file.
+fn server_aish(e: &Env, config: bool) {
+    let body = "#!/bin/sh\n[ \"$1\" = --version ] && { echo aish; exit; }\necho SERVER\"\"AISH\nPS1='S> ' exec sh -i\n";
     script(&e.remote.path().join(".local/bin/aish"), body);
+    if config {
+        let cfg = e.remote.path().join(".config/aish/config.yaml");
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        std::fs::write(cfg, "roles: {}\n").unwrap();
+    }
+}
+
+/// Run a laptop-mode session to its prompt and say what the connect line was.
+fn laptop_mode_line(e: &Env, args: &[&str]) -> String {
+    let mut p = e.session(args);
+    let c = p.expect("R> ").unwrap();
+    let said = String::from_utf8_lossy(c.before()).into_owned();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    said
 }
 
 #[test]
-fn server_flag_uses_the_servers_aish_without_gateway_or_copy() {
+fn the_servers_own_aish_is_used_by_default() {
     let e = Env::new("");
-    server_aish(&e);
-    let mut p = e.session(&["--server", "box"]);
-    p.expect("SERVERAISH").unwrap();
+    server_aish(&e, true);
+    let mut p = e.session(&["box"]);
+    let c = p.expect("SERVERAISH").unwrap();
+    let said = String::from_utf8_lossy(c.before()).into_owned();
+    assert!(
+        said.contains("aish ssh · box: its own aish · --local for the laptop's models"),
+        "{said:?}"
+    );
     p.expect("S> ").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
@@ -266,17 +286,44 @@ fn server_flag_uses_the_servers_aish_without_gateway_or_copy() {
 }
 
 #[test]
-fn server_list_without_server_aish_says_so_and_uses_the_laptop() {
-    let e = Env::new("ssh: {server: [box]}\n");
+fn the_servers_own_aish_works_without_a_laptop_config() {
+    let e = Env::new("");
+    std::fs::remove_file(e.cfg().join("config.yaml")).unwrap();
+    server_aish(&e, true);
     let mut p = e.session(&["box"]);
-    let c = p.expect("R> ").unwrap();
-    let said = String::from_utf8_lossy(c.before()).into_owned();
-    assert!(
-        said.contains("no aish on box, using the laptop's models"),
-        "{said:?}"
-    );
+    p.expect("S> ").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
+}
+
+#[test]
+fn an_aish_without_a_config_on_the_server_means_laptop_mode() {
+    let e = Env::new("");
+    server_aish(&e, false);
+    let said = laptop_mode_line(&e, &["box"]);
+    assert!(
+        said.contains("aish ssh · box: the laptop's models"),
+        "{said:?}"
+    );
+    assert!(e.cache().join(format!("aish-{VER}")).exists());
+}
+
+#[test]
+fn local_flag_and_local_list_mean_laptop_mode() {
+    let e = Env::new("");
+    server_aish(&e, true);
+    let said = laptop_mode_line(&e, &["--local", "box"]);
+    assert!(
+        said.contains("aish ssh · box: the laptop's models"),
+        "{said:?}"
+    );
+    let e = Env::new("ssh: {local: [box]}\n");
+    server_aish(&e, true);
+    let said = laptop_mode_line(&e, &["box"]);
+    assert!(
+        said.contains("aish ssh · box: the laptop's models"),
+        "{said:?}"
+    );
 }
 
 #[test]

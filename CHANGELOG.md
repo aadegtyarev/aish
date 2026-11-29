@@ -15,8 +15,9 @@ version and date, and the release notes on GitHub are taken from it.
   machine's models, memory and skills; API keys never leave it (a key-holding proxy here, reached
   through an ssh remote forward). `ssh: {memory: off}` keeps memory.md off the server;
   `ssh: {alias: on}` (asked by `aish init`, or `aish init ssh`) makes `ssh` mean `aish ssh` in aish's
-  shells. `aish ssh --server host` (or `ssh: {server: [host]}`) uses the aish already installed on
-  the server instead, with its own models and memory. `aish ssh --install host` installs aish
+  shells. If the server has a working aish of its own (with a config), `aish ssh` uses it, with its
+  own models and memory; `aish ssh --local host` or `ssh: {local: [host]}` gives the laptop's models
+  instead. One dim line on connect says which. `aish ssh --install host` installs aish
   there and runs its `aish init`. Anything else (a remote command, `-N`, `-W`, no terminal, an
   unsupported server) is plain ssh.
 - `AISH_CONFIG_DIR` points aish at another config directory.

@@ -18,7 +18,7 @@ use crate::config::{self, Config};
 use crate::update::{self, sha256_hex};
 
 const VER: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server, models and memory from here\n       aish ssh --server host             use the aish already on the server (its models and memory)\n       aish ssh --install host            install aish on the server (its own config)";
+const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server, models and memory from here\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";
 /// ssh options that take a value.
 const WITH_VALUE: &str = "bcDEeFIiJLlmOopQRSWw";
 /// ssh options that mean "not an interactive login": plain ssh.
@@ -296,45 +296,53 @@ fn passthrough_mark() {
     let _ = std::io::stdout().flush();
 }
 
-/// `host` (as typed, or without `user@`) is in `ssh: {server: [...]}`.
-fn in_server_list(list: &[String], host: &str) -> bool {
+/// `host` (as typed, or without `user@`) is in `ssh: {local: [...]}`.
+fn in_local_list(list: &[String], host: &str) -> bool {
     let short = host.rsplit('@').next().unwrap_or(host);
     list.iter().any(|h| h == host || h == short)
 }
 
-/// The server's own aish (`~/.local/bin/aish`, else on its PATH), if it has one.
-fn server_aish(m: &Master) -> Result<Option<String>, String> {
-    let script = "for p in ~/.local/bin/aish \"$(command -v aish)\"; do [ -x \"$p\" ] && { echo \"$p\"; break; }; done; true";
+/// The one dim line on connect: whose resources the session uses.
+fn mode_line(host: &str, own: bool) -> String {
+    if own {
+        format!("aish ssh · {host}: its own aish · --local for the laptop's models")
+    } else {
+        format!("aish ssh · {host}: the laptop's models")
+    }
+}
+
+/// The server's own working aish (`~/.local/bin/aish`, else on its PATH, not
+/// our cached copy): it runs and the server has a config.
+fn own_aish(m: &Master) -> Result<Option<String>, String> {
+    let script = "for p in ~/.local/bin/aish \"$(command -v aish)\"; do [ -x \"$p\" ] && \"$p\" --version >/dev/null 2>&1 && [ -f ~/.config/aish/config.yaml ] && { echo \"$p\"; break; }; done; true";
     let out = m.run(script, b"")?;
     Ok(out.lines().next().map(str::to_owned))
 }
 
 /// The interactive session; `Err` means plain ssh instead (nothing started).
-fn session(m: &Master, server: bool) -> Result<i32, String> {
+/// The server's own aish is used when it has one, unless `local` (`--local`)
+/// or the host is in `ssh: {local}`; else the laptop's models, memory and skills.
+fn session(m: &Master, local: bool) -> Result<i32, String> {
     let cfg_path = config::config_path().ok_or("no HOME")?;
     let src = std::fs::read_to_string(&cfg_path).ok();
     let cfg = src
         .as_deref()
         .map(Config::parse)
         .transpose()
-        .map_err(|e| e.to_string())?;
-    if server
-        || cfg
-            .as_ref()
-            .is_some_and(|c| in_server_list(&c.ssh.server, &m.host))
-    {
-        match server_aish(m)? {
-            Some(path) => {
-                passthrough_mark();
-                return Ok(m.tty(&format!("exec {}", quote(&path))));
-            }
-            None => dim(&format!(
-                "no aish on {}, using the laptop's models",
-                m.short()
-            )),
+        .map_err(|e| e.to_string());
+    let listed = cfg
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .is_some_and(|c| in_local_list(&c.ssh.local, &m.host));
+    if !local && !listed {
+        if let Some(path) = own_aish(m)? {
+            dim(&mode_line(m.short(), true));
+            passthrough_mark();
+            return Ok(m.tty(&format!("exec {}", quote(&path))));
         }
     }
-    let (src, cfg) = src.zip(cfg).ok_or("no aish config to share")?;
+    let (src, cfg) = src.zip(cfg?).ok_or("no aish config to share")?;
     let local = cfg_path.parent().unwrap_or(Path::new("."));
     let memory = cfg.ssh.memory_on();
     let bin = format!("~/.cache/aish/aish-{VER}");
@@ -367,6 +375,7 @@ fn session(m: &Master, server: bool) -> Result<i32, String> {
         return Err(e);
     }
 
+    dim(&mode_line(m.short(), false));
     passthrough_mark();
     let code = m.tty(&format!("d={dir}; AISH_CONFIG_DIR=$d exec {bin}"));
     match sync::pull(m, &dir, local, memory) {
@@ -405,16 +414,16 @@ fn plain(args: &[String], m: Option<&Master>) -> i32 {
     127
 }
 
-/// Our own leading flags: (`--install`, `--server`, the ssh arguments).
+/// Our own leading flags: (`--install`, `--local`, the ssh arguments).
 fn flags(args: &[String]) -> (bool, bool, &[String]) {
     let n = args
         .iter()
-        .take_while(|a| *a == "--install" || *a == "--server")
+        .take_while(|a| *a == "--install" || *a == "--local")
         .count();
     let ours = &args[..n];
     (
         ours.iter().any(|a| a == "--install"),
-        ours.iter().any(|a| a == "--server"),
+        ours.iter().any(|a| a == "--local"),
         &args[n..],
     )
 }
@@ -425,7 +434,7 @@ pub fn run(args: &[OsString]) -> i32 {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    let (install_mode, server, args) = flags(&args);
+    let (install_mode, local, args) = flags(&args);
     if args.is_empty() {
         println!("{USAGE}");
         return 2;
@@ -445,7 +454,7 @@ pub fn run(args: &[OsString]) -> i32 {
     if install_mode {
         return install(&m);
     }
-    match session(&m, server) {
+    match session(&m, local) {
         Ok(c) => c,
         Err(e) => {
             dim(&format!("aish ssh: {e} · plain ssh"));
@@ -506,11 +515,11 @@ mod tests {
     #[test]
     fn own_flags_come_first() {
         let v = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        let a = v("--server -p 22 host");
+        let a = v("--local -p 22 host");
         assert_eq!(flags(&a), (false, true, &a[1..]));
         let a = v("--install host");
         assert_eq!(flags(&a), (true, false, &a[1..]));
-        let a = v("-p 22 host --server");
+        let a = v("-p 22 host --local");
         assert_eq!(
             flags(&a),
             (false, false, &a[..]),
@@ -519,11 +528,23 @@ mod tests {
     }
 
     #[test]
-    fn server_list_matches_host_or_user_at_host() {
+    fn local_list_matches_host_or_user_at_host() {
         let l = vec!["nas".to_string(), "bob@web1".to_string()];
-        assert!(in_server_list(&l, "nas") && in_server_list(&l, "root@nas"));
-        assert!(in_server_list(&l, "bob@web1") && !in_server_list(&l, "web1"));
-        assert!(!in_server_list(&l, "nas2") && !in_server_list(&[], "nas"));
+        assert!(in_local_list(&l, "nas") && in_local_list(&l, "root@nas"));
+        assert!(in_local_list(&l, "bob@web1") && !in_local_list(&l, "web1"));
+        assert!(!in_local_list(&l, "nas2") && !in_local_list(&[], "nas"));
+    }
+
+    #[test]
+    fn connect_line_says_whose_resources() {
+        assert_eq!(
+            mode_line("nas", true),
+            "aish ssh · nas: its own aish · --local for the laptop's models"
+        );
+        assert_eq!(
+            mode_line("nas", false),
+            "aish ssh · nas: the laptop's models"
+        );
     }
 
     #[test]

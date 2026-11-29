@@ -154,7 +154,9 @@ roles:
 # ssh:
 #   alias: on          # `ssh` means `aish ssh` in aish's shells (aish init asks)
 #   memory: off        # do not send memory.md to servers
-#   server: [nas, web1]   # these hosts: use the aish installed on the server (its own models)
+#   local: [nas, web1]    # these hosts always get your models, even if the server has its own aish
+# If the server has a working aish of its own (and a config), `aish ssh` uses it; `aish ssh --local host`
+# forces yours for one session.
 
 # Daily background check for a newer release (one dim line); off disables.
 # update_check: off

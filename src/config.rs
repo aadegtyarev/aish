@@ -276,9 +276,9 @@ pub struct SshCfg {
     pub alias: Setting<String>,
     #[serde(default)]
     pub memory: Setting<String>,
-    /// Hosts where the server's own aish (its models, memory, config) is used.
+    /// Hosts that always get this machine's models, even if the server has its own aish.
     #[serde(default)]
-    pub server: Vec<String>,
+    pub local: Vec<String>,
 }
 
 impl SshCfg {

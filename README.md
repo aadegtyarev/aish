@@ -181,8 +181,8 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
 ## ssh
 
 `aish ssh [ssh options] host` opens an interactive ssh session with aish running on the server,
-while the models, memory and skills are this machine's; API keys stay here. `aish ssh --server host`
-uses the aish already installed there, `aish ssh --install host` installs one. Anything that is not
+while the models, memory and skills are this machine's; API keys stay here.
+If the server has its own aish, that one is used (`--local`: the laptop's models anyway). `aish ssh --install host` installs one on the server. Anything that is not
 an interactive login (a remote command, `-N`, `-W`, ...) is plain ssh. See docs/UX.md, "aish ssh".
 
 ## License

@@ -582,11 +582,19 @@ session the local aish takes no keys (Ctrl-Q, ...) while it runs: the remote ais
 
 ```
 aish ssh -p 2222 me@nas            # a login with aish on nas
-aish ssh --server nas              # use the aish installed on nas: its models, memory, config
+aish ssh --local nas               # the laptop's models even if nas has its own aish
 aish ssh --install nas             # install aish on nas, then run its `aish init` there
 ```
 
-How it works. One ssh connection (a ControlMaster, your own `ssh` and arguments, authentication as
+Whose models. If the server has a working aish of its own (`~/.local/bin/aish`, else `aish` on its
+PATH; `--version` runs and `~/.config/aish/config.yaml` exists there; the copy in `~/.cache/aish`
+does not count), `aish ssh` just runs it over the connection: its models, memory and config, no copy,
+no proxy, no session directory (it works without a local config too). Otherwise the laptop's are
+used, as described below. `--local` (or the host in `ssh: {local: [...]}`) forces the laptop's for
+that session. On connect one dim line says which:
+`aish ssh · nas: its own aish · --local for the laptop's models` or `aish ssh · nas: the laptop's models`.
+
+How the laptop's models are used. One ssh connection (a ControlMaster, your own `ssh` and arguments, authentication as
 usual) carries everything. aish copies itself to `~/.cache/aish/aish-<version>` on the server (the
 release of the same version for the server's architecture, checked against SHA256SUMS, when it is
 not the laptop's; the copy is skipped when the sha256 there matches, other versions are removed).
@@ -611,14 +619,13 @@ Settings (`ssh:` in the config):
 - `memory: off` — memory.md is not sent to the server (and nothing comes back).
 - `alias: on` — aish's shells define `alias ssh='aish ssh'` before reading `~/.bashrc`, so your own
   alias wins. `aish init` asks once, `aish init ssh` asks only this.
-- `server: [nas, web1]` — on these hosts (as typed, or without `user@`) the server's aish is used,
-  as with `--server`: no copy, no directory, no proxy, its own models and memory. If the server
-  has no aish (`~/.local/bin/aish`, else `aish` on its PATH) one dim line says
-  `no aish on <host>, using the laptop's models` and the session goes on as usual.
+- `local: [nas, web1]` — these hosts (as typed, or without `user@`) always get the laptop's models,
+  as with `--local`, even if the server has its own aish.
 
 `aish ssh --install host` puts the same binary at `~/.local/bin/aish` and runs `aish init` there,
 over the terminal, so its questions are answered on the server (its models by autodetect, its own
-memory; nothing is copied from here). A rerun updates the binary. The `.bashrc` block `aish init`
+memory; nothing is copied from here). A rerun updates the binary; the next `aish ssh` then uses that server's aish by default (it has a config
+after `init`). The `.bashrc` block `aish init`
 writes does nothing inside an `aish ssh` session (`AISH` is set there).
 
 Not yet: `aish get`/`aish put`, opening a URL on the laptop, armv7 servers (docs/IDEAS.md).
