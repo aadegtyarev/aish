@@ -115,14 +115,27 @@ pub fn collect(dir: &Path, memory: bool) -> Vec<(String, String)> {
     files
 }
 
-/// Create the session dir `dir` (0700) on the server and fill it. `.sent` lists
-/// what was sent (hash, name) so that the way back can tell who changed what.
-pub fn push(m: &Master, dir: &str, config: &str, files: &[(String, String)]) -> Result<(), String> {
-    let sent: String = files
-        .iter()
+/// `.sent` lines: the hash and the name of each file.
+fn manifest<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    files
         .map(|(n, t)| format!("{}  {n}\n", sha256_hex(t.as_bytes())))
-        .collect();
-    let all = [("config.yaml", config), (".sent", &sent)]
+        .collect()
+}
+
+/// Fill the laptop's dir `dir` (0700, kept between sessions) on the server:
+/// the config, this session's `gw/<pid>` (`port token`) and the files. `.sent`
+/// lists what was sent (hash, name) so that the way back can tell who changed
+/// what. `tar -m`: the new mtime is what makes running aish reload the config.
+pub fn push(
+    m: &Master,
+    dir: &str,
+    config: &str,
+    gw: &str,
+    files: &[(String, String)],
+) -> Result<(), String> {
+    let sent = manifest(files.iter().map(|(n, t)| (n.as_str(), t.as_str())));
+    let gw_name = format!("gw/{}", std::process::id());
+    let all = [("config.yaml", config), (".sent", &sent), (&gw_name, gw)]
         .into_iter()
         .chain(files.iter().map(|(n, t)| (n.as_str(), t.as_str())));
     let mut tar = tar::Builder::new(Vec::new());
@@ -134,8 +147,38 @@ pub fn push(m: &Master, dir: &str, config: &str, files: &[(String, String)]) -> 
             .map_err(|e| e.to_string())?;
     }
     let tar = tar.into_inner().map_err(|e| e.to_string())?;
-    let script = format!("umask 077; mkdir -p ~/.cache/aish && mkdir -m 700 {dir} && tar -xf - -C {dir} && mkdir -p {dir}/skills");
+    let script = format!("umask 077; mkdir -p {dir} && cd {dir} && rm -rf skills memory.md && tar -xmf - && mkdir -p skills");
     m.run(&script, &tar).map(|_| ())
+}
+
+/// On exit: drop this session's gw file and point config.yaml (from the laptop
+/// config `src`) at the newest session of this laptop that is still alive, or
+/// at the closed port, so that requests are refused. gw files of dead
+/// sessions are removed.
+pub fn release(m: &Master, dir: &str, src: &str) -> Result<(), String> {
+    let list = m.run(
+        &format!(
+            "cd {dir}/gw && rm -f {} && for f in $(ls -t); do echo \"$f $(cat $f)\"; done",
+            std::process::id()
+        ),
+        b"",
+    )?;
+    let rows = list.lines().filter_map(|l| {
+        let mut w = l.split_whitespace();
+        let pid: u32 = w.next()?.parse().ok()?;
+        Some((pid, w.next()?.parse::<u16>().ok()?, w.next()?))
+    });
+    let (live, dead): (Vec<_>, Vec<_>) =
+        rows.partition(|(pid, ..)| Path::new(&format!("/proc/{pid}")).exists());
+    let (port, token) = live
+        .first()
+        .map_or((crate::llm::laptop::CLOSED_PORT, "closed"), |r| (r.1, r.2));
+    let rm: String = dead.iter().map(|r| format!(" {}", r.0)).collect();
+    let cfg = rewrite_config(src, port, token)?;
+    let script = format!(
+        "cd {dir} && cat > config.yaml.new && mv config.yaml.new config.yaml; cd gw && rm -f{rm}"
+    );
+    m.run(&script, cfg.as_bytes()).map(|_| ())
 }
 
 #[derive(Debug, PartialEq)]
@@ -193,9 +236,10 @@ fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
     Ok(files)
 }
 
-/// Bring `memory.md` and `skills/` back from the session dir (merge rules in
-/// [`merge`]), then remove it. One dim line lists what was applied here. On an
-/// error the dir stays for the next time; a dir that is gone is simply done.
+/// Bring what changed on the server since the last push of `memory.md` and
+/// `skills/` back (merge rules in [`merge`]); one dim line lists what was applied
+/// here. Then `.sent` becomes what the server holds, so that what was taken now
+/// is not taken again. A dir that is not there yet is simply done.
 pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), String> {
     let script =
         format!("cd {dir} 2>/dev/null && tar -cf - .sent memory.md skills 2>/dev/null; true");
@@ -245,7 +289,14 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
             applied.join(", ")
         ));
     }
-    m.run(&format!("rm -rf {dir}"), b"").map(|_| ())
+    let seen = manifest(
+        files
+            .iter()
+            .filter(|(n, _)| n != ".sent")
+            .map(|(n, t)| (n.as_str(), t.as_str())),
+    );
+    let script = format!("[ -d {dir} ] && cat > {dir}/.sent; true");
+    m.run(&script, seen.as_bytes()).map(|_| ())
 }
 
 #[cfg(test)]

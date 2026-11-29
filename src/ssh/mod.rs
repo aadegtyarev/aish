@@ -314,42 +314,19 @@ fn install_binary(m: &Master, dest: &str, prune: bool) -> Result<(), String> {
         .map_err(|e| format!("cannot run aish there: {e}"))
 }
 
-/// Markers of running sessions, so that a later run can tell which session
-/// dirs on a server were left behind: `<state dir>/ssh/<dir name>` = `<pid> <host>`.
-fn markers() -> Option<PathBuf> {
-    Some(crate::shell::state_dir()?.join("ssh"))
-}
-
-fn rm(marker: &Option<PathBuf>) {
-    if let Some(p) = marker {
-        let _ = std::fs::remove_file(p);
-    }
-}
-
-/// Pull back the session dirs this machine left on `m`'s host (dead pid). A
-/// dir that is gone counts as done.
-fn leftovers(m: &Master, cfg_dir: &Path, memory: bool) {
-    for e in markers()
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(e.path()).unwrap_or_default();
-        let Some((pid, host)) = text.split_once(' ') else {
-            continue;
-        };
-        let ours =
-            name.starts_with("s-") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if !ours || host.trim() != m.host || Path::new(&format!("/proc/{pid}")).exists() {
-            continue;
-        }
-        match sync::pull(m, &format!("~/.cache/aish/{name}"), cfg_dir, memory) {
-            Ok(()) => rm(&Some(e.path())),
-            Err(e) => dim(&format!("aish ssh: an old session on {}: {e}", m.short())),
+/// This laptop's id (random, made once, kept in the state dir): it names the
+/// laptop's dir on every server.
+fn laptop_id() -> Result<String, String> {
+    let path = crate::shell::state_dir().ok_or("no HOME")?.join("ssh-id");
+    if let Ok(id) = std::fs::read_to_string(&path) {
+        if id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(id);
         }
     }
+    let id = rand_hex(6)?;
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    std::fs::write(&path, &id).map_err(|e| e.to_string())?;
+    Ok(id)
 }
 
 /// The private mark tells a local aish not to take keys until the command ends.
@@ -410,7 +387,13 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let memory = cfg.ssh.memory_on();
     let bin = format!("~/.cache/aish/aish-{VER}");
     install_binary(m, &bin, true)?;
-    leftovers(m, cfg_dir, memory);
+    // `aish` on the PATH of the session (and of a tmux started in it)
+    m.run(
+        &format!("mkdir -p ~/.cache/aish/bin && ln -sfn ../aish-{VER} ~/.cache/aish/bin/aish"),
+        b"",
+    )?;
+    let dir = format!("$HOME/.cache/aish/s-{}", laptop_id()?);
+    sync::pull(m, &dir, cfg_dir, memory)?;
 
     let token = rand_hex(32)?;
     let _ = std::fs::remove_file(&m.gw_sock);
@@ -422,33 +405,18 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     gateway::serve(l, Arc::new(gateway::Gateway::new(token.clone(), &cfg)));
     let port = m.forward()?;
 
-    let name = format!("s-{}", rand_hex(6)?);
-    let dir = format!("~/.cache/aish/{name}");
-    let marker = markers().map(|d| d.join(&name));
-    if let Some(p) = &marker {
-        let _ = std::fs::create_dir_all(p.parent().unwrap_or(Path::new(".")));
-        let _ = std::fs::write(p, format!("{} {}", std::process::id(), m.host));
-    }
     let files = sync::collect(cfg_dir, memory);
-    let sent =
-        sync::rewrite_config(&src, port, &token).and_then(|c| sync::push(m, &dir, &c, &files));
-    if let Err(e) = sent {
-        let _ = m.run(&format!("rm -rf {dir}"), b"");
-        rm(&marker);
-        return Err(e);
-    }
+    let config = sync::rewrite_config(&src, port, &token)?;
+    sync::push(m, &dir, &config, &format!("{port} {token}"), &files)?;
 
     dim(&mode_line(m.short(), false));
     passthrough_mark();
     let code = m.tty(&format!(
-        "d={dir}; AISH_LOGIN=1 AISH_CONFIG_DIR=$d exec {bin}"
+        "export AISH_LOGIN=1 AISH_CONFIG_DIR={dir} AISH_BIN=$HOME/.cache/aish/bin; PATH=$AISH_BIN:$PATH; exec aish"
     ));
-    match sync::pull(m, &dir, cfg_dir, memory) {
-        Ok(()) => rm(&marker),
-        Err(e) => dim(&format!(
-            "aish ssh: {e} · the session dir on {} is synced next time",
-            m.short()
-        )),
+    let synced = sync::pull(m, &dir, cfg_dir, memory).and_then(|()| sync::release(m, &dir, &src));
+    if let Err(e) = synced {
+        dim(&format!("aish ssh: {e} · synced next time"));
     }
     Ok(code)
 }

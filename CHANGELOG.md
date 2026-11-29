@@ -9,6 +9,18 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- `aish ssh` (laptop mode) works with tmux on the server and survives disconnects: one directory
+  `~/.cache/aish/s-<laptop id>/` per laptop, kept between sessions (what changed there is pulled on
+  connect and on exit); each session writes its own `gw/<pid>`; on exit the config points at another
+  live session or at a closed port. `~/.cache/aish/bin/aish` is first in `PATH` in the session, so
+  `aish` in a tmux pane gets the laptop's models; without a connection `?` says
+  `the laptop is not connected: reconnect with aish ssh`.
+- On the server, a request to a `127.0.0.1` provider in laptop mode is sent only if the listener on
+  that port belongs to the same user (`/proc/net/tcp`), so a port freed by a dropped connection
+  cannot be taken by someone else.
+
 ## [0.4.10] - 2026-11-29
 
 ### Added

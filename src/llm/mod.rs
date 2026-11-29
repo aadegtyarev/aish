@@ -15,6 +15,7 @@ pub mod firstrun;
 pub mod hard;
 pub mod jobs;
 pub mod judge;
+pub mod laptop;
 mod lex;
 pub mod mask;
 pub mod opts;
@@ -319,7 +320,7 @@ impl Llm {
                     ProviderType::Responses => Kind::Responses,
                 },
                 url: r.provider.url.clone(),
-                via: r.provider.via.clone(),
+                via: r.provider.via.clone().map(laptop::checked),
                 key: r.provider.api_key(),
                 model: r.model.id.clone(),
                 effort: r.effort.clone(),

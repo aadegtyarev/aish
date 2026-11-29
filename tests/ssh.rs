@@ -8,7 +8,6 @@ use std::process::Command;
 
 use common::{aish_cmd, spawn, write_config};
 use expectrl::{Eof, Session};
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 const VER: &str = env!("CARGO_PKG_VERSION");
@@ -117,7 +116,7 @@ fn ls_session_dir() -> &'static str {
 }
 
 #[test]
-fn session_copies_syncs_and_cleans_up() {
+fn session_copies_and_syncs() {
     let e = Env::new("");
     let old = e.cache().join("aish-0.0.1");
     std::fs::create_dir_all(e.cache()).unwrap();
@@ -146,12 +145,7 @@ fn session_copies_syncs_and_cleans_up() {
         std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
         "laptop memory\nremote\n"
     );
-    let left: Vec<_> = std::fs::read_dir(e.cache())
-        .unwrap()
-        .flatten()
-        .map(|f| f.file_name())
-        .collect();
-    assert_eq!(left.len(), 1, "no s-* dir is left: {left:?}");
+    assert!(dir(&e).join("config.yaml").exists(), "the dir stays");
     let log = e.log();
     assert!(log.contains("-O exit"), "the master is closed:\n{log}");
     assert_eq!(log.matches("chmod 700").count(), 1);
@@ -188,36 +182,111 @@ fn memory_off_sends_no_memory() {
     p.expect(Eof).unwrap();
 }
 
-#[test]
-fn leftover_session_dir_is_pulled_on_the_next_run() {
-    let e = Env::new("");
-    let dead = e.cache().join("s-dead");
-    std::fs::create_dir_all(dead.join("skills")).unwrap();
-    // what a dropped session left: it was sent "laptop memory\n", the server changed it
-    let sent = "laptop memory\n";
-    let h: String = Sha256::digest(sent)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    std::fs::write(dead.join(".sent"), format!("{h}  memory.md\n")).unwrap();
-    std::fs::write(
-        dead.join("memory.md"),
-        "laptop memory\nfrom the dropped session\n",
-    )
-    .unwrap();
-    let state = e.laptop.path().join("state/aish/ssh");
-    std::fs::create_dir_all(&state).unwrap();
-    std::fs::write(state.join("s-dead"), "999999 box").unwrap();
-
+/// Run a laptop-mode session to its prompt, then `body`, then exit.
+fn with_session(e: &Env, body: impl FnOnce(&mut Session)) {
     let mut p = e.session(&["box"]);
     p.expect("R> ").unwrap();
+    body(&mut p);
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
+}
+
+/// The laptop's dir on the server.
+fn dir(e: &Env) -> PathBuf {
+    let all: Vec<_> = std::fs::read_dir(e.cache())
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().starts_with("s-"))
+        .collect();
+    assert_eq!(all.len(), 1, "one dir for the laptop: {all:?}");
+    all[0].path()
+}
+
+fn via(dir: &Path) -> String {
+    let cfg = std::fs::read_to_string(dir.join("config.yaml")).unwrap();
+    cfg.lines()
+        .find_map(|l| l.trim().strip_prefix("via: ").map(str::to_owned))
+        .unwrap()
+}
+
+#[test]
+fn the_same_dir_is_reused_and_a_change_in_it_is_pulled_on_connect() {
+    let e = Env::new("");
+    with_session(&e, |_| {});
+    let d = dir(&e);
+    // a tmux pane kept working after the session ended
+    std::fs::write(d.join("memory.md"), "laptop memory\nfrom a pane\n").unwrap();
+    std::fs::write(d.join("skills/new.md"), "when: y\nnew skill\n").unwrap();
+    with_session(&e, |_| {});
+    assert_eq!(dir(&e), d, "same dir");
     assert_eq!(
         std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
-        "laptop memory\nfrom the dropped session\n"
+        "laptop memory\nfrom a pane\n"
     );
-    assert!(!dead.exists() && !state.join("s-dead").exists());
+    assert!(e.cfg().join("skills/new.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(d.join("memory.md")).unwrap(),
+        "laptop memory\nfrom a pane\n",
+        "and pushed back as it is now"
+    );
+    let id = std::fs::read_to_string(e.laptop.path().join("state/aish/ssh-id")).unwrap();
+    assert_eq!(d.file_name().unwrap().to_string_lossy(), format!("s-{id}"));
+}
+
+#[test]
+fn exit_points_the_config_at_a_closed_port_when_no_session_is_live() {
+    let e = Env::new("");
+    with_session(&e, |p| {
+        p.send_line("grep -h via: $AISH_CONFIG_DIR/config.yaml")
+            .unwrap();
+        p.expect("via: http://127.0.0.1:4242/p/cloud/v1").unwrap();
+    });
+    let d = dir(&e);
+    assert_eq!(via(&d), "http://127.0.0.1:1/p/cloud/v1");
+    assert_eq!(std::fs::read_dir(d.join("gw")).unwrap().count(), 0);
+}
+
+#[test]
+fn exit_hands_the_config_to_another_live_session() {
+    let e = Env::new("");
+    let other = std::process::id(); // a live laptop pid
+    with_session(&e, |p| {
+        p.send_line(format!(
+            "echo '5555 TOK' > $AISH_CONFIG_DIR/gw/{other}; echo ok\"\"1"
+        ))
+        .unwrap();
+        p.expect("ok1").unwrap();
+    });
+    let d = dir(&e);
+    assert_eq!(via(&d), "http://127.0.0.1:5555/p/cloud/v1");
+    assert!(std::fs::read_to_string(d.join("config.yaml"))
+        .unwrap()
+        .contains("key: TOK"));
+    assert_eq!(
+        std::fs::read_dir(d.join("gw")).unwrap().count(),
+        1,
+        "only the other session's file is left"
+    );
+}
+
+#[test]
+fn aish_is_on_the_path_of_the_session() {
+    let e = Env::new("");
+    with_session(&e, |p| {
+        p.send_line("case $(command -v aish) in */.cache/aish/bin/aish) echo AT\"\"BIN ;; esac")
+            .unwrap();
+        p.expect("ATBIN").unwrap();
+    });
+    assert_eq!(
+        std::fs::read_link(e.cache().join("bin/aish")).unwrap(),
+        Path::new(&format!("../aish-{VER}"))
+    );
+    let log = e.log();
+    assert!(
+        log.contains("AISH_CONFIG_DIR=$HOME/.cache/aish/s-")
+            && log.contains("AISH_BIN=$HOME/.cache/aish/bin; PATH=$AISH_BIN:$PATH"),
+        "the remote command exports both:\n{log}"
+    );
 }
 
 #[test]

@@ -3362,3 +3362,22 @@ fn new_skill_needs_tools() {
     p.expect("◆ new-skill needs a model with tools").unwrap();
     p.expect("E> ").unwrap();
 }
+
+#[test]
+fn a_refused_laptop_connection_says_the_laptop_is_not_connected() {
+    let home = TempDir::new().unwrap();
+    // laptop mode (AISH_CONFIG_DIR) with the forward's port closed
+    let cfg = mock_config("http://127.0.0.1:1/v1").replace(
+        "    type: chat\n",
+        "    type: chat\n    via: http://127.0.0.1:1/p/mock/v1\n",
+    );
+    write_config(home.path(), &cfg);
+    let mut c = base(&home);
+    c.env("AISH_CONFIG_DIR", home.path().join(".config/aish"));
+    let mut p = spawn(c);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? hi\r").unwrap();
+    p.expect("the laptop is not connected: reconnect with aish ssh")
+        .unwrap();
+}

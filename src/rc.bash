@@ -16,6 +16,8 @@ if [[ -n ${AISH_LOGIN-} ]]; then
     if [[ -f $__aish_f ]]; then source "$__aish_f"; break; fi
   done
   unset __aish_f AISH_LOGIN
+  # `aish ssh`: /etc/profile of many servers resets PATH; the dir with `aish` goes back in front
+  if [[ -n ${AISH_BIN-} ]]; then PATH=$AISH_BIN:$PATH; fi
 else
   [[ -f /etc/bash.bashrc ]] && source /etc/bash.bashrc
   [[ -f ~/.bashrc ]] && source ~/.bashrc
