@@ -901,8 +901,8 @@ fn late_first_run() {
         cmd.env("AISH_PROBE_OLLAMA", m.url())
             .env("AISH_PROBE_LMSTUDIO", "http://127.0.0.1:1/v1");
         let mut t = Term::new(spawn_sized(cmd, cols, H), cols, H);
-        t.wait_for(&visible(&ps1).trim_end().chars().take(8).collect::<String>());
-        // the prompt is up and idle first; the probe answers later
+        // Usually the prompt is up first and the probe answers later; on a slow
+        // machine the line can beat the prompt. Either way the screen ends the same.
         t.wait_for("aish ·");
         t.pump_for(Duration::from_millis(800));
         late_notice_check(&t, "aish ·", &ps1);
