@@ -9,6 +9,16 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Config switches (`ssh.alias`, `ssh.memory`, `skills.auto`, `tools.*`, `update_check`, a model's
+  `tools`) take on/off, yes/no or true/false. `run:` and `coach:` take their mode names: write
+  `off`, not `false`. A bad value is an error that names its line and column.
+- Internal cleanup across the code base (no other change in behaviour): one secret-path table and
+  one read check for `read_file` and `run` (`read_file /proc/<pid>/status` is now refused like
+  `cat`), the terminal output parsed with `vte`, `llm/agent.rs` split into five files, the module
+  layer and dead editor API removed.
+
 ## [0.4.13] - 2026-11-29
 
 ### Added
