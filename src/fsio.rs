@@ -2,9 +2,17 @@
 
 use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
+
+/// An XDG base dir: `$var` if set and non-empty, else `$HOME/fallback`.
+pub fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
+    match std::env::var_os(var).filter(|v| !v.is_empty()) {
+        Some(x) => Some(x.into()),
+        None => Some(PathBuf::from(std::env::var_os("HOME")?).join(fallback)),
+    }
+}
 
 fn temp(path: &Path, content: &str, mode: u32) -> Result<NamedTempFile> {
     let mut f = NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;

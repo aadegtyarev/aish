@@ -261,9 +261,7 @@ fn binary(arch: &str) -> Result<Vec<u8>, String> {
     if arch == std::env::consts::ARCH {
         return std::fs::read("/proc/self/exe").map_err(|e| format!("cannot read myself: {e}"));
     }
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
+    let dir = crate::fsio::xdg("XDG_CACHE_HOME", ".cache")
         .ok_or("no HOME")?
         .join(format!("aish/remote/{VER}-{arch}"));
     if let Some(b) = cached(&dir) {

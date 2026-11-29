@@ -14,11 +14,7 @@ pub fn quote(s: &str) -> String {
 }
 
 pub fn state_dir() -> Option<PathBuf> {
-    let base = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
-        Some(x) => PathBuf::from(x),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
-    };
-    Some(base.join("aish"))
+    Some(crate::fsio::xdg("XDG_STATE_HOME", ".local/state")?.join("aish"))
 }
 
 /// Write the rc file (atomically, only if changed) and return its path.

@@ -836,11 +836,7 @@ pub fn config_path() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("AISH_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(d).join("config.yaml"));
     }
-    let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        Some(x) => PathBuf::from(x),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
-    };
-    Some(base.join("aish/config.yaml"))
+    Some(crate::fsio::xdg("XDG_CONFIG_HOME", ".config")?.join("aish/config.yaml"))
 }
 
 /// Missing file is fine (`Ok(None)`); a present but broken file is an error.
