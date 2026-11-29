@@ -108,11 +108,12 @@ __aish_pre() {
 }
 
 # Background jobs. `__aish_jt` is the live table last reported (private OSC
-# `jobs=`: id, pid, state, command per row). From the prompt hook only the table
-# is reported. aish pokes `__aish_jpoll` (a bind -x key) while idle at the prompt
-# once a job's pid has died: by then bash has printed its own "[1]+ Done" line (aish
-# swallows it) and forgotten the job, so the status comes from `wait`, and the
-# row is reported as finished (`jobend=`). `jobs` is parsed in the C locale.
+# `jobs=`: id, pid, state, command per row). Run from the prompt hook, and by
+# aish poking `__aish_jpoll` (a bind -x key) while idle at the prompt once a job's
+# pid has died. Bash may have printed its own "[1]+ Done" line by then (aish
+# swallows it) and forgotten the job, so a row that left the table gets its status
+# from `wait` and is reported as finished (`jobend=`); once, as it left the table.
+# `jobs` is parsed in the C locale.
 __aish_jt=
 __aish_jobs() {
   local out line rest id pid state cmd tbl= ends= clear= row st
@@ -130,26 +131,24 @@ __aish_jobs() {
     esac
   done <<<"$out"
   [[ -n $clear ]] && jobs >/dev/null 2>&1
-  if [[ ${1-} == poll ]]; then
-    while IFS= read -r row; do
-      [[ -n $row ]] || continue
-      IFS=$'\t' read -r id pid state cmd <<<"$row"
-      [[ $'\n'$tbl == *$'\n'"$id"$'\t'"$pid"$'\t'* || $'\n'$ends == *$'\n'"$id"$'\t'"$pid"$'\t'* ]] && continue
-      kill -0 "$pid" 2>/dev/null && continue
-      wait "$pid" 2>/dev/null; st=$?
-      (( st == 127 )) && st=?
-      ends+="$id"$'\t'"$pid"$'\t'"$st"$'\t'"$cmd"$'\n'
-    done <<<"$__aish_jt"
-  fi
+  while IFS= read -r row; do
+    [[ -n $row ]] || continue
+    IFS=$'\t' read -r id pid state cmd <<<"$row"
+    [[ $'\n'$tbl == *$'\n'"$id"$'\t'"$pid"$'\t'* || $'\n'$ends == *$'\n'"$id"$'\t'"$pid"$'\t'* ]] && continue
+    kill -0 "$pid" 2>/dev/null && continue
+    wait "$pid" 2>/dev/null; st=$?
+    (( st == 127 )) && st=?
+    ends+="$id"$'\t'"$pid"$'\t'"$st"$'\t'"$cmd"$'\n'
+  done <<<"$__aish_jt"
   if [[ $tbl != "$__aish_jt" ]]; then
     __aish_jt=$tbl; __aish_encode "$tbl"; printf '\e]1337;aish;jobs=%s\a' "$__aish_enc"
   fi
-  if [[ -n $ends && ${1-} == poll ]]; then
+  if [[ -n $ends ]]; then
     __aish_encode "$ends"; printf '\e]1337;aish;jobend=%s\a' "$__aish_enc"
   fi
   return 0
 }
-__aish_jpoll() { __aish_jobs poll; }
+__aish_jpoll() { __aish_jobs; }
 
 # Runs last: cwd + (re)wrap PS1 with A/B marks, even if PROMPT_COMMAND set PS1.
 __aish_post() {
@@ -165,7 +164,7 @@ __aish_post() {
     __aish_env0=$__aish_env
     printf '\e]1337;aish;env=%s;%s\a' "$__aish_n" "${__aish_env% }"
   fi
-  __aish_jobs prompt
+  __aish_jobs
   [[ ${PS1-} == *'133;B;aish='* ]] || PS1='\[\e]133;A;aish='"$__aish_n"'\a\]'"${PS1-}"'\[\e]133;B;aish='"$__aish_n"'\a\]'
   return $rc
 }

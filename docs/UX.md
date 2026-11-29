@@ -87,7 +87,7 @@ After a command, aish shows a dim ` ✗ 2` if it failed and ` ✓ 14.2s` if it t
 combined as ` ✗ 2 · 14.2s`; otherwise nothing. A
 background job that ends while you are at the prompt gets one line above it
 (` ✓ [1] cargo build · 2m13s`, ` ✗ [2] npm test · 41s · exit 1`) instead of bash's
-`[1]+ Done`; if it ended while another command ran, bash prints its own line. `cmd &`, `jobs`,
+`[1]+ Done`, also when it ended while another command ran (`kill %1`). `cmd &`, `jobs`,
 `fg` and Ctrl-Z work as always, and `? what about job 2` gives the model the job list.
 
 ## Asking with `?`

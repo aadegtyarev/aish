@@ -785,6 +785,36 @@ fn finished_background_job_gets_one_line_and_bash_stays_quiet() {
 }
 
 #[test]
+fn background_job_killed_by_a_command_gets_one_notice_and_no_bash_line() {
+    let (_h, mut p) = plain_home();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("sleep 30 &\r").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("kill %1\r").unwrap();
+    let f = p
+        .expect(expectrl::Regex(r"✗.*\[1\] sleep 30 · [0-9]+s"))
+        .unwrap();
+    let before = String::from_utf8_lossy(f.before()).into_owned();
+    assert!(
+        !before.contains("Terminated"),
+        "bash line leaked: {before:?}"
+    );
+    let f = p.expect("E> ").unwrap();
+    let after = String::from_utf8_lossy(f.before()).into_owned();
+    assert!(!after.contains("sleep 30"), "second notice: {after:?}");
+    settle();
+    // no later poll reports it again
+    p.send("\r").unwrap();
+    let f = p.expect("E> ").unwrap();
+    let again = String::from_utf8_lossy(f.before()).into_owned();
+    assert!(!again.contains("sleep 30"), "reported twice: {again:?}");
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
 fn failed_background_job_shows_exit_code() {
     let (_h, mut p) = plain_home();
     p.expect("E> ").unwrap();
