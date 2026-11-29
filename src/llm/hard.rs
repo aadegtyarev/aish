@@ -131,13 +131,6 @@ fn takes_value(prog: &str, opt: &str) -> bool {
     list.contains(&opt)
 }
 
-/// Analysis of one simple command: the effective program (after wrappers)
-/// and whether it is on the hard list.
-struct Stage {
-    prog: String,
-    hard: bool,
-}
-
 /// Programs that are hard whatever their arguments: privilege changes, other
 /// hosts, disk tools, power, code evaluators and shell state (later prompts and
 /// lines run what is put there).
@@ -229,7 +222,7 @@ fn hard_cmd(prog: &str, args: &[W]) -> bool {
         "local" => texts().any(risky_var),
         "tee" => !args.is_empty(),
         "rm" => any_expands || rm_hard(texts()),
-        "chmod" | "chown" | "chgrp" => any_expands || recursive(texts()),
+        "chmod" | "chown" | "chgrp" => any_expands || has_opt(texts(), "R", "recursive", 1),
         "systemctl" | "loginctl" => {
             any_expands || texts().any(|t| POWER_STATES.contains(&t.trim_end_matches(".target")))
         }
@@ -279,36 +272,31 @@ fn hard_anywhere(w: &[W], depth: usize) -> bool {
     })
 }
 
-fn stage(words: &[W], depth: usize) -> Stage {
-    let hard = |prog: &str| Stage {
-        prog: prog.to_owned(),
-        hard: true,
-    };
+/// The effective program of one simple command (after wrappers); `None` when
+/// it is on the hard list.
+fn stage(words: &[W], depth: usize) -> Option<String> {
     if depth > 4 {
-        return hard("");
+        return None;
     }
     let mut w: &[W] = words;
     loop {
         match w.first() {
             None => {
-                return Stage {
-                    prog: String::new(),
-                    hard: false,
-                }
+                return Some(String::new());
             }
             Some(f) if is_assignment(&f.text) => {
                 // (PROMPT_COMMAND, PS1, BASH_ENV ... run code later)
                 // (a quoted `$(..)` or `${..}` is code for a later `(( x ))`, `let`)
                 let stored = !f.expands && ["$(", "`", "${"].iter().any(|c| f.text.contains(c));
                 if risky_var(&f.text) || stored {
-                    return hard(&f.text);
+                    return None;
                 }
                 w = &w[1..];
             }
             // the loop variable stays set
             Some(f) if matches!(f.text.as_str(), "for" | "select") => {
                 if w.get(1).is_some_and(|v| risky_var(&v.text)) {
-                    return hard(&f.text);
+                    return None;
                 }
                 w = &w[1..];
             }
@@ -319,12 +307,12 @@ fn stage(words: &[W], depth: usize) -> Stage {
     let first = &w[0];
     let name = base(&first.text).to_owned();
     if first.expands || name.contains(['*', '?', '[', '~']) {
-        return hard(&name);
+        return None;
     }
     let args = &w[1..];
     let prog = name.as_str();
     if hard_anywhere(w, depth) {
-        return hard(prog);
+        return None;
     }
     match prog {
         "command" | "builtin" | "exec" | "nohup" | "setsid" | "nice" | "ionice" | "time"
@@ -344,7 +332,7 @@ fn stage(words: &[W], depth: usize) -> Stage {
                 } else if !(prog == "env" && is_assignment(t)) {
                     break;
                 } else if risky_var(t) {
-                    return hard(prog);
+                    return None;
                 }
                 j += 1;
             }
@@ -353,10 +341,7 @@ fn stage(words: &[W], depth: usize) -> Stage {
                 rest = &rest[1..]; // the duration
             }
             if rest.is_empty() {
-                return Stage {
-                    prog: name,
-                    hard: false,
-                };
+                return Some(name);
             }
             stage(rest, depth + 1)
         }
@@ -368,11 +353,8 @@ fn stage(words: &[W], depth: usize) -> Stage {
                 let t = args[j].text.as_str();
                 if t.starts_with('-') && !t.starts_with("--") && t[1..].contains('c') {
                     return match args.get(j + 1) {
-                        Some(s) if !s.expands && !needs_ask_depth(&s.text, depth + 1) => Stage {
-                            prog: name,
-                            hard: false,
-                        },
-                        _ => hard(prog),
+                        Some(s) if !s.expands && !needs_ask_depth(&s.text, depth + 1) => Some(name),
+                        _ => None,
                     };
                 }
                 if !t.starts_with('-') {
@@ -380,53 +362,36 @@ fn stage(words: &[W], depth: usize) -> Stage {
                 }
                 j += 1;
             }
-            Stage {
-                prog: name,
-                hard: false,
-            }
+            Some(name)
         }
-        _ => Stage {
-            prog: name,
-            hard: false,
-        },
+        _ => Some(name),
     }
 }
 
-fn rm_hard<'a>(args: impl Iterator<Item = &'a str>) -> bool {
-    for t in args {
-        if t == "--" {
-            return false;
-        }
-        if let Some(l) = t.strip_prefix("--") {
-            let l = l.split('=').next().unwrap_or("");
-            if !matches!(
-                l,
+/// Before a `--`: a short option with one of `letters`, or a long option that
+/// is a prefix (at least `min` chars) of `long`.
+fn has_opt<'a>(args: impl Iterator<Item = &'a str>, letters: &str, long: &str, min: usize) -> bool {
+    args.take_while(|t| *t != "--")
+        .any(|t| match t.strip_prefix("--") {
+            Some(l) => {
+                let l = l.split('=').next().unwrap_or("");
+                l.len() >= min && long.starts_with(l)
+            }
+            None => t.starts_with('-') && t[1..].contains(|c| letters.contains(c)),
+        })
+}
+
+fn rm_hard<'a>(args: impl Iterator<Item = &'a str> + Clone) -> bool {
+    let long_hard = args.clone().take_while(|t| *t != "--").any(|t| {
+        t.strip_prefix("--").is_some_and(|l| {
+            // recursive, force, no-preserve-root, abbreviations ...
+            !matches!(
+                l.split('=').next().unwrap_or(""),
                 "verbose" | "dir" | "help" | "version" | "interactive" | "preserve-root"
-            ) {
-                return true; // recursive, force, no-preserve-root, abbreviations ...
-            }
-        } else if t.starts_with('-') && t[1..].chars().any(|c| matches!(c, 'r' | 'R' | 'f')) {
-            return true;
-        }
-    }
-    false
-}
-
-fn recursive<'a>(args: impl Iterator<Item = &'a str>) -> bool {
-    for t in args {
-        if t == "--" {
-            return false;
-        }
-        if let Some(l) = t.strip_prefix("--") {
-            let l = l.split('=').next().unwrap_or("");
-            if !l.is_empty() && "recursive".starts_with(l) {
-                return true;
-            }
-        } else if t.starts_with('-') && t[1..].contains('R') {
-            return true;
-        }
-    }
-    false
+            )
+        })
+    });
+    long_hard || has_opt(args, "rRf", "", usize::MAX)
 }
 
 fn git_hard(args: Vec<&str>) -> bool {
@@ -444,27 +409,24 @@ fn git_hard(args: Vec<&str>) -> bool {
         return false;
     };
     let rest = &args[(i + 1).min(args.len())..];
-    let long_is = |t: &str, full: &str, min: usize| {
-        t.strip_prefix("--").is_some_and(|l| {
-            let l = l.split('=').next().unwrap_or("");
-            l.len() >= min && full.starts_with(l)
-        })
-    };
-    let short_has =
-        |t: &str, c: char| !t.starts_with("--") && t.starts_with('-') && t[1..].contains(c);
+    let opt = |letters: &str, long: &str| {
+        has_opt(
+            rest.iter().copied().filter(|t| *t != "--"),
+            letters,
+            long,
+            1,
+        )
+    }; // git reads on after `--`
     match sub {
-        "push" => rest.iter().any(|t| {
-            short_has(t, 'f')
-                || t.starts_with("--force")
-                || long_is(t, "--force", 1)
-                || long_is(t, "mirror", 1)
-                || t.starts_with('+')
-                || t.contains(":+")
-        }),
-        "reset" => rest.iter().any(|t| long_is(t, "hard", 1)),
-        "clean" => rest
-            .iter()
-            .any(|t| short_has(t, 'f') || t.starts_with("--force") || long_is(t, "force", 1)),
+        "push" => {
+            opt("f", "force")
+                || opt("", "mirror")
+                || rest
+                    .iter()
+                    .any(|t| t.starts_with("--force") || t.starts_with('+') || t.contains(":+"))
+        }
+        "reset" => opt("", "hard"),
+        "clean" => opt("f", "force"),
         _ => false,
     }
 }
@@ -479,11 +441,10 @@ fn needs_ask_depth(cmd: &str, depth: usize) -> bool {
     for pl in pls {
         let mut progs: Vec<String> = Vec::new();
         for cmd in &pl {
-            let s = stage(cmd, depth);
-            if s.hard {
+            let Some(prog) = stage(cmd, depth) else {
                 return true;
-            }
-            progs.push(s.prog);
+            };
+            progs.push(prog);
         }
         // something piped into a shell (curl ... | sh): code nobody has read
         for (k, p) in progs.iter().enumerate().skip(1) {
