@@ -26,11 +26,23 @@ pub mod suggest;
 pub mod wait;
 pub mod web;
 
+/// Lock that survives a panic elsewhere: `run_task` catches panics, so a
+/// poisoned lock must not turn memory or the agent into a no-op.
+pub(crate) trait Locked<T> {
+    fn locked(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T> Locked<T> for Mutex<T> {
+    fn locked(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use aish_llm::{Endpoint, Kind, Message};
@@ -148,7 +160,7 @@ impl Llm {
 
     /// The text of the last answer, if the conversation ends with one.
     pub fn last_answer(&self) -> Option<String> {
-        let c = self.convo.lock().ok()?;
+        let c = self.convo.locked();
         let m = c.last()?;
         (m.role == aish_llm::Role::Assistant).then(|| m.text())
     }
@@ -159,17 +171,11 @@ impl Llm {
         let Ok(_turn) = self.turn.try_lock() else {
             return false;
         };
-        if let Ok(mut c) = self.convo.lock() {
-            c.clear();
-            if let Ok(mut p) = self.pinned.lock() {
-                p.clear();
-            }
-            if let Ok(mut a) = self.auto_skills.lock() {
-                *a = Default::default();
-            }
-            self.summary_raw
-                .store(false, std::sync::atomic::Ordering::SeqCst);
-        }
+        self.convo.locked().clear();
+        self.pinned.locked().clear();
+        *self.auto_skills.locked() = Default::default();
+        self.summary_raw
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         true
     }
 
@@ -182,14 +188,12 @@ impl Llm {
         }
         if t.local {
             let key = format!("{} {}", t.ep.url, t.ep.model);
-            let known = self.windows.lock().ok().and_then(|w| w.get(&key).copied());
+            let known = self.windows.locked().get(&key).copied();
             let n_ctx = match known {
                 Some(n) => n,
                 None => {
                     let n = aish_llm::fetch_n_ctx(&t.ep);
-                    if let Ok(mut w) = self.windows.lock() {
-                        w.insert(key, n);
-                    }
+                    self.windows.locked().insert(key, n);
                     n
                 }
             };
@@ -204,12 +208,7 @@ impl Llm {
     pub fn window_known(&self, t: &Target) -> u64 {
         let key = format!("{} {}", t.ep.url, t.ep.model);
         t.window
-            .or_else(|| {
-                self.windows
-                    .lock()
-                    .ok()
-                    .and_then(|w| w.get(&key).copied().flatten())
-            })
+            .or_else(|| self.windows.locked().get(&key).copied().flatten())
             .unwrap_or_else(compact::default_window)
     }
 
@@ -251,7 +250,7 @@ impl Llm {
             .as_ref()
             .and_then(|p| std::fs::metadata(p).ok())
             .and_then(|m| m.modified().ok());
-        let mut c = self.cached.lock().ok()?;
+        let mut c = self.cached.locked();
         if !c.loaded || c.mtime != mtime {
             c.loaded = true;
             c.mtime = mtime;
@@ -287,9 +286,7 @@ impl Llm {
 
     /// What to call the command in messages.
     pub fn set_override(&self, role: &str, id: &str) {
-        if let Ok(mut o) = self.over.lock() {
-            o.insert(role.to_owned(), id.to_owned());
-        }
+        self.over.locked().insert(role.to_owned(), id.to_owned());
     }
 
     /// The first model of the role that is not known to be down.
@@ -343,16 +340,16 @@ impl Llm {
             tools: !matches!(r.model.tools, Setting::Off)
                 && !self
                     .no_tools
-                    .lock()
-                    .is_ok_and(|s| s.contains(&format!("{}/{}", r.provider.id, r.alias))),
+                    .locked()
+                    .contains(&format!("{}/{}", r.provider.id, r.alias)),
         }
     }
 
     fn is_down(&self, role: &str, label: &str, now: Instant) -> bool {
-        self.failed.lock().is_ok_and(|f| {
-            f.get(&format!("{role}\0{label}"))
-                .is_some_and(|t| now.saturating_duration_since(*t) < fail_memory())
-        })
+        self.failed
+            .locked()
+            .get(&format!("{role}\0{label}"))
+            .is_some_and(|t| now.saturating_duration_since(*t) < fail_memory())
     }
 
     /// The model did not answer: following requests go to the next one.
@@ -362,9 +359,7 @@ impl Llm {
     }
 
     pub fn mark_failed_at(&self, role: &str, label: &str, now: Instant) {
-        if let Ok(mut f) = self.failed.lock() {
-            f.insert(format!("{role}\0{label}"), now);
-        }
+        self.failed.locked().insert(format!("{role}\0{label}"), now);
     }
 
     /// The role's models that are not marked down.
@@ -388,7 +383,7 @@ impl Llm {
         let Some(cfg) = self.config() else {
             return Vec::new();
         };
-        let over = self.over.lock().ok().and_then(|o| o.get(role).cloned());
+        let over = self.over.locked().get(role).cloned();
         match over {
             Some(id) => cfg
                 .resolve_ref(&id, &Setting::Unset)
@@ -402,21 +397,15 @@ impl Llm {
     }
 
     pub fn clear_override(&self, role: &str) {
-        if let Ok(mut o) = self.over.lock() {
-            o.remove(role);
-        }
+        self.over.locked().remove(role);
     }
 
     pub fn clear_overrides(&self) {
-        if let Ok(mut o) = self.over.lock() {
-            o.clear();
-        }
+        self.over.locked().clear();
     }
 
     pub fn mark_no_tools(&self, label: &str) {
-        if let Ok(mut s) = self.no_tools.lock() {
-            s.insert(label.to_owned());
-        }
+        self.no_tools.locked().insert(label.to_owned());
     }
 
     pub fn allow(&self) -> Vec<String> {
@@ -425,9 +414,7 @@ impl Llm {
 
     pub fn set_notice(&self, s: String) {
         // model ids come from a server: never let them carry escapes
-        if let Ok(mut n) = self.notice.lock() {
-            *n = Some(render::sanitize(&s));
-        }
+        *self.notice.locked() = Some(render::sanitize(&s));
         // the producer may finish after the prompt is up: have it shown now
         if let Some(w) = self.waker.get() {
             let _ = (&**w).write(&[1]);
@@ -436,9 +423,7 @@ impl Llm {
 
     /// `set_notice`, and `shown` runs when the line has really been printed.
     pub fn set_notice_then(&self, s: String, shown: impl FnOnce() + Send + 'static) {
-        if let Ok(mut f) = self.notice_shown.lock() {
-            *f = Some(Box::new(shown));
-        }
+        *self.notice_shown.locked() = Some(Box::new(shown));
         self.set_notice(s);
     }
 
@@ -447,32 +432,27 @@ impl Llm {
     }
 
     pub fn has_notice(&self) -> bool {
-        self.notice.lock().is_ok_and(|n| n.is_some())
+        self.notice.locked().is_some()
     }
 
     /// The notice taken with `take_notice` is on the screen.
     pub fn notice_shown(&self) {
-        let f = self.notice_shown.lock().ok().and_then(|mut f| f.take());
+        let f = self.notice_shown.locked().take();
         if let Some(f) = f {
             f();
         }
     }
 
     pub fn add_job_notices(&self, f: Vec<jobs::Finished>) {
-        if let Ok(mut n) = self.job_notices.lock() {
-            n.extend(f);
-        }
+        self.job_notices.locked().extend(f);
     }
 
     pub fn take_job_notices(&self) -> Vec<jobs::Finished> {
-        self.job_notices
-            .lock()
-            .map(|mut n| std::mem::take(&mut *n))
-            .unwrap_or_default()
+        std::mem::take(&mut *self.job_notices.locked())
     }
 
     pub fn take_notice(&self) -> Option<String> {
-        self.notice.lock().ok()?.take()
+        self.notice.locked().take()
     }
 }
 

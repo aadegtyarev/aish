@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use super::Locked;
 use crate::blocks::{Block, BlockTracker};
 
 const GIT_TIMEOUT: Duration = Duration::from_millis(200);
@@ -95,12 +96,12 @@ fn fmt_block(i: usize, b: &Block, out_budget: usize) -> String {
 
 /// Build the context text for a question about the last `n` blocks.
 pub fn build(tracker: &Arc<Mutex<BlockTracker>>, n: usize, window: Option<u64>) -> String {
-    let (blocks, cwd): (Vec<Block>, String) = match tracker.lock() {
-        Ok(t) => (
+    let (blocks, cwd): (Vec<Block>, String) = {
+        let t = tracker.locked();
+        (
             t.blocks().last(n.max(1)).cloned().collect(),
             t.cwd().to_owned(),
-        ),
-        Err(_) => (Vec::new(), String::new()),
+        )
     };
     let cwd_for_git = cwd.clone();
     let git_status = std::thread::spawn(move || git(&["status", "-s"], &cwd_for_git));

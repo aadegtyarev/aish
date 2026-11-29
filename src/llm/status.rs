@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use aish_editor::plugins::HintText;
 
+use super::Locked;
+
 const SHOW_AFTER: Duration = Duration::from_millis(300);
 const MIN_SHOWN: Duration = Duration::from_millis(200);
 
@@ -55,7 +57,7 @@ impl Status {
 
     pub fn set_jobs(&self, n: usize) {
         // under the lock, so a racing begin/end cannot interleave its hint update
-        let Ok(b) = self.0.busy.lock() else { return };
+        let b = self.0.busy.locked();
         self.0.jobs.store(n, Ordering::Relaxed);
         if b.shown_at.is_none() {
             self.0.hint.set(&self.normal());
@@ -65,9 +67,7 @@ impl Status {
     /// A suggestion request started.
     pub fn begin(&self) {
         let gen = {
-            let Ok(mut b) = self.0.busy.lock() else {
-                return;
-            };
+            let mut b = self.0.busy.locked();
             b.gen += 1;
             b.active = true;
             b.gen
@@ -75,7 +75,7 @@ impl Status {
         let me = self.clone();
         std::thread::spawn(move || {
             std::thread::sleep(me.0.after);
-            let Ok(mut b) = me.0.busy.lock() else { return };
+            let mut b = me.0.busy.locked();
             if b.active && b.gen == gen && b.shown_at.is_none() {
                 b.shown_at = Some(Instant::now());
                 me.0.hint.set("⋯");
@@ -86,9 +86,7 @@ impl Status {
     /// The request finished (answer, error or cancelled).
     pub fn end(&self) {
         let shown = {
-            let Ok(mut b) = self.0.busy.lock() else {
-                return;
-            };
+            let mut b = self.0.busy.locked();
             b.active = false;
             b.shown_at
         };
@@ -97,7 +95,7 @@ impl Status {
         let wait = self.0.min.saturating_sub(t.elapsed());
         std::thread::spawn(move || {
             std::thread::sleep(wait);
-            let Ok(mut b) = me.0.busy.lock() else { return };
+            let mut b = me.0.busy.locked();
             if !b.active && b.shown_at == Some(t) {
                 b.shown_at = None;
                 me.0.hint.set(&me.normal());

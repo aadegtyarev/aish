@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::Llm;
+use super::{Llm, Locked};
 use crate::config::{Coach, RunMode};
 
 #[derive(Default)]
@@ -16,41 +16,31 @@ pub struct Opts {
 impl Llm {
     /// What the `run` tool does with commands that are not read-only.
     pub fn run_mode(&self) -> RunMode {
-        let over = self.opts.lock().ok().and_then(|o| o.run);
+        let over = self.opts.locked().run;
         over.unwrap_or_else(|| self.config().map_or(RunMode::Ask, |c| c.run_mode()))
     }
 
     pub fn set_run_mode(&self, m: RunMode) {
-        if let Ok(mut o) = self.opts.lock() {
-            o.run = Some(m);
-        }
+        self.opts.locked().run = Some(m);
     }
 
     /// The language coach (`aish coach`, `coach:`).
     pub fn coach(&self) -> Coach {
-        let over = self.opts.lock().ok().and_then(|o| o.coach);
+        let over = self.opts.locked().coach;
         over.unwrap_or_else(|| self.config().map_or(Coach::Off, |c| c.coach_mode()))
     }
 
     pub fn set_coach(&self, m: Coach) {
-        if let Ok(mut o) = self.opts.lock() {
-            o.coach = Some(m);
-        }
+        self.opts.locked().coach = Some(m);
     }
 
     /// Is the tool offered to the model? (`run`, `files`, `web`, `skills`.)
     pub fn tool_on(&self, name: &str) -> bool {
-        let over = self
-            .opts
-            .lock()
-            .ok()
-            .and_then(|o| o.tools.get(name).copied());
+        let over = self.opts.locked().tools.get(name).copied();
         over.unwrap_or_else(|| self.config().is_none_or(|c| c.tools.on(name)))
     }
 
     pub fn set_tool(&self, name: &str, on: bool) {
-        if let Ok(mut o) = self.opts.lock() {
-            o.tools.insert(name.to_owned(), on);
-        }
+        self.opts.locked().tools.insert(name.to_owned(), on);
     }
 }

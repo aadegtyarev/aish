@@ -22,6 +22,7 @@ use super::mask::mask;
 use super::render::{fit_line, one_line, run_rows, unsafe_cmd, Renderer};
 use super::skills;
 use super::web::{self, Web};
+use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::{Block, BlockTracker};
 use crate::config::{PromptEdit, RunMode};
@@ -286,9 +287,7 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
             "skill" => sk
                 .as_deref()
                 .is_some_and(|(c, v)| c.auto_on() && v.iter().any(|s| s.err.is_none())),
-            "skill_save" => {
-                sk.is_some() && llm.pinned.lock().is_ok_and(|l| l.contains("new-skill"))
-            }
+            "skill_save" => sk.is_some() && llm.pinned.locked().contains("new-skill"),
             "run" => run.is_some(),
             "read_file" => files,
             "web_search" => o.search,
@@ -390,10 +389,7 @@ struct Env<'a> {
 }
 
 fn cwd_of(tracker: &Arc<Mutex<BlockTracker>>) -> String {
-    tracker
-        .lock()
-        .map(|t| t.cwd().to_owned())
-        .ok()
+    Some(tracker.locked().cwd().to_owned())
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| ".".to_owned())
 }
@@ -522,16 +518,15 @@ fn run_plan(plan: &Plan, cwd: &str, cancel: &AtomicBool) -> (String, Option<i32>
             if n == 0 {
                 break;
             }
-            if let Ok(mut b) = b2.lock() {
-                // keep memory bounded: the head and the tail are all that is shown
-                b.extend_from_slice(&chunk[..n]);
-                if b.len() > 4 * OUT_CAP {
-                    let cut = b.len() - 2 * OUT_CAP;
-                    let tail = b.split_off(cut);
-                    b.truncate(OUT_CAP);
-                    b.extend_from_slice(b"\n[... output omitted ...]\n");
-                    b.extend_from_slice(&tail);
-                }
+            let mut b = b2.locked();
+            // keep memory bounded: the head and the tail are all that is shown
+            b.extend_from_slice(&chunk[..n]);
+            if b.len() > 4 * OUT_CAP {
+                let cut = b.len() - 2 * OUT_CAP;
+                let tail = b.split_off(cut);
+                b.truncate(OUT_CAP);
+                b.extend_from_slice(b"\n[... output omitted ...]\n");
+                b.extend_from_slice(&tail);
             }
         }
     });
@@ -562,10 +557,7 @@ fn run_plan(plan: &Plan, cwd: &str, cancel: &AtomicBool) -> (String, Option<i32>
     while !reader.is_finished() && t0.elapsed() < Duration::from_millis(300) {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let text = buf
-        .lock()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
+    let text = String::from_utf8_lossy(&buf.locked()).into_owned();
     (text, code, timed_out)
 }
 
@@ -591,12 +583,13 @@ fn short_url(u: &str, cols: usize) -> String {
 }
 
 fn read_block(env: &Env, n: usize, start: Option<usize>, max: Option<usize>) -> String {
-    let b = env.tracker.lock().ok().and_then(|t| {
+    let b = {
+        let t = env.tracker.locked();
         let bl = t.blocks();
         (n >= 1 && n <= bl.len())
             .then(|| bl.last(n).next().cloned())
             .flatten()
-    });
+    };
     match b {
         Some(b) => show_block(&b, start, max.unwrap_or(FILE_LINES)),
         None => format!("error: no block number {n}"),
@@ -766,16 +759,10 @@ fn exec_tool(env: &Env, call: &ToolCall, cols: usize) -> ToolOut {
         "find" => {
             let q = arg_str(&v, "query").unwrap_or_default();
             let re = v["regex"].as_bool().unwrap_or(false);
-            let r = env.tracker.lock().map_or_else(
-                |_| "error: history unavailable".into(),
-                |t| find::tool_text(t.blocks().newest_first(), &q, re),
-            );
+            let r = find::tool_text(env.tracker.locked().blocks().newest_first(), &q, re);
             done(r, format!("find {}", short(&q, cols)))
         }
-        "jobs" => {
-            let d = env.llm.jobs.lock().map(|j| j.describe());
-            done(d.unwrap_or_default(), "jobs")
-        }
+        "jobs" => done(env.llm.jobs.locked().describe(), "jobs"),
         "job_output" => tool_job_output(env, &v),
         "read_file" => tool_read_file(env, &v, cols),
         "memory" => tool_memory(env.llm, &v),
@@ -914,7 +901,7 @@ fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
     let (Some(l), Some(dir)) = (skills::loaded(llm), llm.skills_dir()) else {
         return fail("skills are off");
     };
-    if !llm.pinned.lock().is_ok_and(|p| p.contains("new-skill")) {
+    if !llm.pinned.locked().contains("new-skill") {
         return fail("not available: the user has not loaded @new-skill");
     }
     if !skills::valid_name(&name) {
@@ -994,10 +981,11 @@ fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
             return done("error: no state directory", "run: no HOME");
         };
         let _ = std::fs::create_dir_all(&dir);
-        let n = env.llm.jobs.lock().map_or(0, |mut j| {
+        let n = {
+            let mut j = env.llm.jobs.locked();
             j.seq += 1;
             j.seq
-        });
+        };
         // unique across sessions too
         let n = format!("{}-{n}", std::process::id());
         let log = dir.join(format!("{n}.log"));
@@ -1024,7 +1012,7 @@ fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
 fn tool_job_output(env: &Env, v: &Value) -> ToolOut {
     let id = arg_u(v, "id").unwrap_or(0) as u32;
     let lines = arg_u(v, "lines").unwrap_or(40).clamp(1, 500);
-    let log = env.llm.jobs.lock().ok().and_then(|j| j.log_of(id));
+    let log = env.llm.jobs.locked().log_of(id);
     let r = match log {
         None => {
             format!("error: job {id} has no log (only jobs started with run(background=true) do)")
@@ -1184,16 +1172,14 @@ impl Drive<'_> {
                 Calls::Paused(call_id, line, bg, stage) => {
                     self.fix.show(task, WAIT);
                     let prefill = stage == Stage::Prefilled;
-                    if let Ok(mut p) = self.llm.pending.lock() {
-                        *p = Some(Pending {
-                            turn: self.turn,
-                            call_id,
-                            proposed: line.clone(),
-                            bg,
-                            at: Instant::now(),
-                            stage,
-                        });
-                    }
+                    *self.llm.pending.locked() = Some(Pending {
+                        turn: self.turn,
+                        call_id,
+                        proposed: line.clone(),
+                        bg,
+                        at: Instant::now(),
+                        stage,
+                    });
                     // an approved command is typed into bash by the controller at the
                     // next idle prompt (`take_inject`); a proposed one is prefilled
                     return prefill.then_some(line);
@@ -1550,7 +1536,7 @@ fn ask_prompt(task: &Task, question: &str, choices: &[String]) {
 /// `refuse`: the line is not empty; the model gets that text as the result
 /// instead and `None` is returned.
 pub fn take_inject(llm: &Llm, refuse: Option<&str>) -> Option<String> {
-    let mut g = llm.pending.lock().ok()?;
+    let mut g = llm.pending.locked();
     let p = g.as_mut()?;
     if p.at.elapsed() > PENDING_TTL {
         *g = None;
@@ -1569,10 +1555,13 @@ pub fn take_inject(llm: &Llm, refuse: Option<&str>) -> Option<String> {
 
 /// The command could not be typed in: the model gets `why` as the result.
 pub fn refuse_inject(llm: &Llm, why: &str) {
-    if let Ok(mut g) = llm.pending.lock() {
-        if let Some(p) = g.as_mut().filter(|p| p.stage == Stage::Approved) {
-            p.stage = Stage::Done(why.to_owned());
-        }
+    if let Some(p) = llm
+        .pending
+        .locked()
+        .as_mut()
+        .filter(|p| p.stage == Stage::Approved)
+    {
+        p.stage = Stage::Done(why.to_owned());
     }
 }
 
@@ -1632,9 +1621,7 @@ pub(crate) fn small_edit(proposed: &str, ran: &str) -> bool {
 
 /// A block finished: is it the command a paused turn waits for?
 pub fn on_block(llm: &Llm, block: &Block) {
-    let Ok(mut g) = llm.pending.lock() else {
-        return;
-    };
+    let mut g = llm.pending.locked();
     let Some(p) = g.as_mut() else { return };
     if !matches!(p.stage, Stage::Prefilled | Stage::Typed { .. }) {
         return;
@@ -1690,9 +1677,7 @@ impl Pending {
                 res.push_str(&format!(
                     " Job number: {id}: use job_output({id}) and jobs()."
                 ));
-                if let Ok(mut j) = llm.jobs.lock() {
-                    j.link(id, bg.log.clone());
-                }
+                llm.jobs.locked().link(id, bg.log.clone());
             }
         } else if typed {
             let status = match block.exit_code {
@@ -1715,12 +1700,12 @@ impl Pending {
 /// error, an unfinished quote that was cancelled): the model is told, and
 /// whatever the user runs next is not taken for the result.
 pub fn not_run(llm: &Llm) {
-    if let Ok(mut g) = llm.pending.lock() {
-        if let Some(p) = g.as_mut() {
-            if let Stage::Typed { not_run } = &mut p.stage {
-                *not_run = true;
-            }
-        }
+    if let Some(Pending {
+        stage: Stage::Typed { not_run },
+        ..
+    }) = llm.pending.locked().as_mut()
+    {
+        *not_run = true;
     }
 }
 
@@ -1735,25 +1720,21 @@ fn squash(s: &str) -> String {
 
 /// The proposed line was cleared or replaced: the turn ends.
 pub fn abandon(llm: &Llm) {
-    if let Ok(mut p) = llm.pending.lock() {
-        *p = None;
-    }
+    *llm.pending.locked() = None;
 }
 
 /// Does a question of the model wait for the user's answer?
 pub fn asking(llm: &Llm) -> bool {
-    llm.pending.lock().is_ok_and(|p| {
-        p.as_ref()
-            .is_some_and(|p| matches!(p.stage, Stage::Asked { .. }) && p.at.elapsed() <= ASK_TTL)
-    })
+    llm.pending
+        .locked()
+        .as_ref()
+        .is_some_and(|p| matches!(p.stage, Stage::Asked { .. }) && p.at.elapsed() <= ASK_TTL)
 }
 
 /// The user's line answers the pending question: a number picks that choice,
 /// an empty line skips. The turn is then resumable.
 pub fn answer(llm: &Llm, line: &str) {
-    let Ok(mut g) = llm.pending.lock() else {
-        return;
-    };
+    let mut g = llm.pending.locked();
     let Some(p) = g.as_mut() else { return };
     let Stage::Asked { choices } = &p.stage else {
         return;
@@ -1772,20 +1753,20 @@ pub fn answer(llm: &Llm, line: &str) {
 
 /// Is a paused turn waiting for its command to be run?
 pub fn waiting(llm: &Llm) -> bool {
-    llm.pending.lock().is_ok_and(|p| p.is_some())
+    llm.pending.locked().is_some()
 }
 
 /// Is a paused turn ready to continue?
 pub fn resumable(llm: &Llm) -> bool {
-    llm.pending.lock().is_ok_and(|p| {
-        p.as_ref()
-            .is_some_and(|p| matches!(p.stage, Stage::Done(_) | Stage::Typed { not_run: true }))
-    })
+    llm.pending
+        .locked()
+        .as_ref()
+        .is_some_and(|p| matches!(p.stage, Stage::Done(_) | Stage::Typed { not_run: true }))
 }
 
 /// Continue a paused turn (runs on the worker thread).
 pub fn resume(llm: &Llm, tracker: &Arc<Mutex<BlockTracker>>, task: &Task) -> Option<String> {
-    let p = llm.pending.lock().ok()?.take()?;
+    let p = llm.pending.locked().take()?;
     let t = llm.target("chat")?;
     let mut turn = p.turn;
     turn.msgs.push(Message::tool_result(
@@ -1845,7 +1826,7 @@ mod tests {
 
     fn pending_llm(proposed: &str) -> std::sync::Arc<Llm> {
         let llm = Llm::new();
-        *llm.pending.lock().unwrap() = Some(Pending {
+        *llm.pending.locked() = Some(Pending {
             turn: start_turn(Vec::new(), "q".into(), "q".into()),
             call_id: "c1".into(),
             proposed: proposed.into(),
@@ -1879,7 +1860,7 @@ mod tests {
         let llm = pending_llm("echo hi");
         not_run(&llm);
         on_block(&llm, &block("echo hi"));
-        let g = llm.pending.lock().unwrap();
+        let g = llm.pending.locked();
         assert!(matches!(&g.as_ref().unwrap().stage, Stage::Done(r) if r.contains("out")));
     }
 
@@ -1888,17 +1869,17 @@ mod tests {
         let llm = pending_llm("echo hi");
         not_run(&llm);
         on_block(&llm, &block(""));
-        assert!(llm.pending.lock().unwrap().is_none());
+        assert!(llm.pending.locked().is_none());
     }
 
     #[test]
     fn a_near_match_is_not_the_typed_command() {
         let llm = pending_llm("cargo build --release");
         on_block(&llm, &block("cargo build --releas"));
-        assert!(llm.pending.lock().unwrap().is_none());
+        assert!(llm.pending.locked().is_none());
         let llm = pending_llm("echo a\necho b");
         on_block(&llm, &block("echo a; echo b"));
-        let g = llm.pending.lock().unwrap();
+        let g = llm.pending.locked();
         assert!(matches!(g.as_ref().unwrap().stage, Stage::Done(_)));
     }
 
@@ -2092,17 +2073,12 @@ mod tests {
     fn an_answer_picks_a_choice_or_skips() {
         let llm = pending_llm("");
         let ask = |line: &str| {
-            *llm.pending
-                .lock()
-                .unwrap()
-                .as_mut()
-                .map(|p| &mut p.stage)
-                .unwrap() = Stage::Asked {
+            *llm.pending.locked().as_mut().map(|p| &mut p.stage).unwrap() = Stage::Asked {
                 choices: vec!["red".into(), "blue".into()],
             };
             assert!(asking(&llm));
             answer(&llm, line);
-            match &llm.pending.lock().unwrap().as_ref().unwrap().stage {
+            match &llm.pending.locked().as_ref().unwrap().stage {
                 Stage::Done(r) => r.clone(),
                 _ => panic!("not answered"),
             }

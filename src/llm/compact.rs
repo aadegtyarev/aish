@@ -7,6 +7,7 @@ use super::ask::{convo_chars, masked_history, short_reason};
 use super::context::{trim_middle, CHARS_PER_TOKEN};
 use super::render::{fit_line, Renderer};
 use super::wait::Waiter;
+use super::Locked;
 use super::{Llm, Target};
 use crate::task::Task;
 
@@ -84,10 +85,8 @@ pub fn secure_memory(llm: &Llm, target_local: bool) {
     {
         return;
     }
-    if let Ok(mut c) = llm.convo.lock() {
-        for m in c.iter_mut().filter(|m| is_summary(m)) {
-            *m = Message::user(super::mask::mask(&m.text()));
-        }
+    for m in llm.convo.locked().iter_mut().filter(|m| is_summary(m)) {
+        *m = Message::user(super::mask::mask(&m.text()));
     }
 }
 
@@ -185,11 +184,7 @@ fn prompt_of(llm: &Llm) -> String {
 /// the turn lock. Returns the estimated size before and after, in tokens.
 pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), Error> {
     use std::sync::atomic::Ordering::SeqCst;
-    let convo = llm
-        .convo
-        .lock()
-        .map_err(|_| Error::Api("memory".into()))?
-        .clone();
+    let convo = llm.convo.locked().clone();
     let before = est_tokens(&convo);
     let ct = llm.compact_target(chat);
     let size = llm.config().map_or(0.1, |c| c.compact_size());
@@ -226,11 +221,8 @@ pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), 
     }
     let new = vec![Message::user(format!("{SUMMARY_MARK}\n{summary}"))];
     let after = est_tokens(&new);
-    let mut c = llm.convo.lock().map_err(|_| Error::Api("memory".into()))?;
-    *c = new;
-    if let Ok(mut a) = llm.auto_skills.lock() {
-        a.1.clear(); // the loaded bodies are gone with the old turns
-    }
+    *llm.convo.locked() = new;
+    llm.auto_skills.locked().1.clear(); // the loaded bodies are gone with the old turns
     llm.summary_raw.store(all_local, SeqCst);
     Ok((before, after))
 }
@@ -255,7 +247,7 @@ fn done_line(before: usize, after: usize) -> String {
 
 /// `?c`: compact now. The caller holds the turn lock.
 pub fn run_command(llm: &Llm, chat: &Target, task: &Task) {
-    let empty = llm.convo.lock().is_ok_and(|c| nothing_new(&c));
+    let empty = nothing_new(&llm.convo.locked());
     if empty {
         return mark(task, "nothing to compact");
     }
@@ -274,10 +266,10 @@ pub fn run_command(llm: &Llm, chat: &Target, task: &Task) {
 /// The caller holds the turn lock.
 pub fn before_turn(llm: &Llm, chat: &Target, task: &Task) -> bool {
     secure_memory(llm, chat.local);
-    let (tokens, nothing) = llm
-        .convo
-        .lock()
-        .map_or((0, true), |c| (est_tokens(&c), nothing_new(&c)));
+    let (tokens, nothing) = {
+        let c = llm.convo.locked();
+        (est_tokens(&c), nothing_new(&c))
+    };
     if nothing {
         return true;
     }
@@ -301,9 +293,7 @@ pub fn before_turn(llm: &Llm, chat: &Target, task: &Task) -> bool {
             tracing::warn!("compaction: {e:?}");
             let keep = ((window as f64 * at / 2.0) as usize)
                 .saturating_sub(overhead_tokens(llm, chat, window));
-            if let Ok(mut c) = llm.convo.lock() {
-                drop_oldest(&mut c, keep);
-            }
+            drop_oldest(&mut llm.convo.locked(), keep);
             mark(task, "not compacted · dropped old turns");
         }
     }
@@ -370,14 +360,14 @@ mod tests {
     #[test]
     fn reset_waits_for_a_running_turn() {
         let llm = Llm::new();
-        *llm.convo.lock().unwrap() = vec![Message::user("q")];
+        *llm.convo.locked() = vec![Message::user("q")];
         {
-            let _busy = llm.turn.lock().unwrap(); // a turn or a compaction
+            let _busy = llm.turn.locked(); // a turn or a compaction
             assert!(!llm.reset_memory());
-            assert_eq!(llm.convo.lock().unwrap().len(), 1);
+            assert_eq!(llm.convo.locked().len(), 1);
         }
         assert!(llm.reset_memory());
-        assert!(llm.convo.lock().unwrap().is_empty());
+        assert!(llm.convo.locked().is_empty());
     }
 
     #[test]
@@ -393,12 +383,12 @@ mod tests {
         use std::sync::atomic::Ordering::SeqCst;
         let llm = Llm::new();
         let text = format!("{SUMMARY_MARK}\n- ran with API_KEY=abc123secret");
-        *llm.convo.lock().unwrap() = vec![Message::user(text)];
+        *llm.convo.locked() = vec![Message::user(text)];
         llm.summary_raw.store(true, SeqCst);
         secure_memory(&llm, true); // a local model may read it as it is
-        assert!(llm.convo.lock().unwrap()[0].text().contains("abc123secret"));
+        assert!(llm.convo.locked()[0].text().contains("abc123secret"));
         secure_memory(&llm, false);
-        let c = llm.convo.lock().unwrap();
+        let c = llm.convo.locked();
         assert!(
             !c[0].text().contains("abc123secret") && is_summary(&c[0]),
             "{}",

@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{Llm, Target};
+use super::{Llm, Locked, Target};
 use crate::config::{Coach, Config, RunMode, Setting};
 
 /// Subcommands with the short description shown in completion hints.
@@ -646,7 +646,7 @@ fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
     if all.is_empty() {
         return vec![Ln::dim("no skills · aish skills <name> makes one")];
     }
-    let pins = llm.pinned.lock().map(|p| p.clone()).unwrap_or_default();
+    let pins = llm.pinned.locked().clone();
     let head = |n: &str, dim: &str| {
         let mark = if pins.contains(n) { "◆ " } else { "" };
         let room = w.saturating_sub(chars(dim) + chars(mark));
@@ -733,11 +733,7 @@ pub fn status_lines(llm: &Arc<Llm>) -> Vec<String> {
     }
     let on = llm.suggest_on.load(Ordering::Relaxed);
     v.push(format!("suggestions: {}", on_off(on)));
-    let pins: Vec<String> = llm
-        .pinned
-        .lock()
-        .map(|p| p.iter().cloned().collect())
-        .unwrap_or_default();
+    let pins: Vec<String> = llm.pinned.locked().iter().cloned().collect();
     if !pins.is_empty() {
         v.push(format!("skills: ◆ {}", pins.join(", ")));
     }

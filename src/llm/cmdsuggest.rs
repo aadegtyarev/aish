@@ -7,7 +7,7 @@ use std::sync::Arc;
 use aish_editor::{Ctx, Decoration, Plugin};
 
 use super::cmd::{on_off, sub_names, SUBS};
-use super::Llm;
+use super::{Llm, Locked};
 use crate::config::{Coach, RunMode};
 
 /// What the suggestions depend on.
@@ -293,12 +293,7 @@ impl CmdSuggest {
                 .map(|n| ((*n).to_owned(), self.llm.tool_on(n)))
                 .collect(),
             skills: Vec::new(),
-            pinned: self
-                .llm
-                .pinned
-                .lock()
-                .map(|p| p.iter().cloned().collect())
-                .unwrap_or_default(),
+            pinned: self.llm.pinned.locked().iter().cloned().collect(),
         }
     }
 

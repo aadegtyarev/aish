@@ -17,6 +17,7 @@ use aish_llm::{Message, Request};
 use super::cmd::is_aish_line;
 use super::mask::mask;
 use super::prefix::{is_model_line, parse, Form};
+use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::Coach;
@@ -59,9 +60,7 @@ impl LsCache {
     }
 
     fn names(&self, cwd: &str) -> Vec<String> {
-        let Ok(mut s) = self.state.lock() else {
-            return Vec::new();
-        };
+        let mut s = self.state.locked();
         if s.0 != cwd || self.dirty.swap(false, Ordering::Relaxed) {
             let mut v: Vec<String> = std::fs::read_dir(if cwd.is_empty() { "." } else { cwd })
                 .map(|d| {
@@ -335,8 +334,9 @@ fn ask(
     job: &Job,
     sentence: Option<&str>,
 ) -> Result<Option<String>, aish_llm::Error> {
-    let (cwd, recent) = match tracker.lock() {
-        Ok(tr) => (
+    let (cwd, recent) = {
+        let tr = tracker.locked();
+        (
             tr.cwd().to_owned(),
             tr.blocks()
                 .last(5)
@@ -348,8 +348,7 @@ fn ask(
                     )
                 })
                 .collect::<Vec<_>>(),
-        ),
-        Err(_) => (String::new(), Vec::new()),
+        )
     };
     let names = ls.names(&cwd);
     // a question line: the sentence after `? `, alone

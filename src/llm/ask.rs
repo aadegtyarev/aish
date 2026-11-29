@@ -9,6 +9,7 @@ use super::context;
 use super::mask::mask;
 use super::render::Renderer;
 use super::skills;
+use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::RunMode;
@@ -138,7 +139,7 @@ pub fn spawn(
             None => q.to_owned(),
         };
         let mut ctx = context::build(&tracker, p.blocks, target.window);
-        let jobs = llm.jobs.lock().map(|j| j.describe()).unwrap_or_default();
+        let jobs = llm.jobs.locked().describe();
         if !jobs.starts_with("no ") {
             ctx.push_str(&format!("background jobs:\n{jobs}\n"));
         }
@@ -159,12 +160,12 @@ fn run_turn(
     q: String,
     overlay: bool,
 ) -> Option<String> {
-    let _turn = llm.turn.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = llm.turn.locked();
     skills::expire(llm);
     if !super::compact::before_turn(llm, t, task) {
         return None;
     }
-    let history = llm.convo.lock().map(|c| c.clone()).unwrap_or_default();
+    let history = llm.convo.locked().clone();
     // a narrow phone screen wraps wide tables into noise
     let screen = if task.cols < 80 {
         format!(
@@ -293,7 +294,7 @@ pub fn overlay_answer(
 /// (The memory is cut to `cap_tokens` as a last resort; compaction normally
 /// acts long before.)
 pub fn remember_turn(llm: &Llm, turn: &agent::Turn, cap_tokens: usize) {
-    let Ok(mut c) = llm.convo.lock() else { return };
+    let mut c = llm.convo.locked();
     c.push(Message::user(turn.q.clone()));
     c.extend(turn.msgs.iter().skip(1).cloned());
     super::compact::drop_oldest(&mut c, cap_tokens);
@@ -354,7 +355,7 @@ mod tests {
             turn.msgs.push(Message::assistant("a".repeat(100)));
             remember_turn(&llm, &turn, 112);
         }
-        let c = llm.convo.lock().unwrap();
+        let c = llm.convo.locked();
         assert!(
             convo_chars(&c) <= 450 && c.len().is_multiple_of(2) && c[0].text().starts_with('q')
         );
