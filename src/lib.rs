@@ -92,7 +92,7 @@ fn start_editor(
     nonce: String,
     llm: Arc<llm::Llm>,
     ask_key: Option<editor::overlay::AskKey>,
-) -> Result<(editor::ctl::Shared, std::fs::File)> {
+) -> Result<(editor::ctl::Shared, task::Waker)> {
     let (r, w) = nix::unistd::pipe()?;
     for fd in [&r, &w] {
         nix::fcntl::fcntl(
@@ -105,11 +105,11 @@ fn start_editor(
         tracker.clone(),
         modules,
         nonce,
-        std::fs::File::from(w),
+        task::Waker::new(std::fs::File::from(w)),
         llm,
         ask_key,
     );
-    Ok((ctl, std::fs::File::from(r)))
+    Ok((ctl, task::Waker::new(std::fs::File::from(r))))
 }
 
 /// Follow window resizes and give the screen back if aish is killed.

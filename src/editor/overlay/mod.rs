@@ -20,7 +20,7 @@ use crate::blocks::BlockTracker;
 use crate::llm::ask::{self, Screen};
 use crate::llm::render::{sanitize, Renderer};
 use crate::llm::Llm;
-use crate::task::{TaskMaker, TaskShared};
+use crate::task::{TaskMaker, TaskShared, Waker};
 use crate::term::cols;
 
 mod gate;
@@ -313,7 +313,7 @@ impl Overlay {
         }
     }
 
-    fn event_loop(&mut self, stdin: &File, wake: &File, first: &[u8]) -> Close {
+    fn event_loop(&mut self, stdin: &File, wake: &Waker, first: &[u8]) -> Close {
         if let Some(c) = self.on_bytes(first) {
             return Some(c);
         }
@@ -324,8 +324,7 @@ impl Overlay {
             }
             let (inp, woke) = crate::pty::wait_input(stdin, wake, None);
             if woke {
-                let mut sink = [0u8; 64];
-                let _ = (&*wake).read(&mut sink);
+                wake.drain();
                 self.on_wake();
             }
             if inp {
@@ -359,7 +358,7 @@ impl Overlay {
 
 /// Run the overlay until it closes (blocking, on the input thread; the gate
 /// is open). Returns false if the program's input is gone.
-pub fn run(s: Setup, req: &AskReq, stdin: &File, wake: &File, master: &mut File) -> bool {
+pub fn run(s: Setup, req: &AskReq, stdin: &File, wake: &Waker, master: &mut File) -> bool {
     let theme = s.theme.clone();
     let lines = ask::tail_lines(&s.screen.tail, ask::OVERLAY_LINES, usize::MAX).1;
     let mut ov = Overlay {

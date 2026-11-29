@@ -16,6 +16,7 @@ use crate::blocks::BlockTracker;
 use crate::editor::ctl::{self, Input, Shared, ESC_WAIT, QUIET};
 use crate::editor::overlay;
 use crate::osc::Filter;
+use crate::task::Waker;
 
 /// Spawn `cmd` on a fresh pty as session leader with the pty as controlling
 /// terminal. Returns the child and the master side.
@@ -51,7 +52,11 @@ fn readable(f: &File, d: std::time::Duration) -> bool {
 
 /// Wait for stdin or the wake pipe, retrying on signals; (stdin ready, wake
 /// ready). `None` timeout waits forever; a timeout returns (false, false).
-pub fn wait_input(stdin: &File, wake: &File, timeout: Option<std::time::Duration>) -> (bool, bool) {
+pub fn wait_input(
+    stdin: &File,
+    wake: &Waker,
+    timeout: Option<std::time::Duration>,
+) -> (bool, bool) {
     use nix::errno::Errno;
     use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
     let ms = match timeout {
@@ -84,7 +89,7 @@ fn write_out(master: &mut File, bytes: &[u8]) -> bool {
 /// With a controller, bytes are routed through the line editor while it owns
 /// the prompt and forwarded untouched otherwise; `wake` is the read end of the
 /// pipe plugins use to announce late results.
-pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(Shared, File)>) {
+pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(Shared, Waker)>) {
     // a little room over a read for a key put back after a failed overlay open
     let mut buf = [0u8; 4096 + 64];
     let mut pending = false;
@@ -96,8 +101,7 @@ pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(S
             let timeout = pending.then_some(ESC_WAIT);
             let (inp, woke) = wait_input(&stdin, wake, timeout);
             if woke {
-                let mut sink = [0u8; 64];
-                let _ = (&*wake).read(&mut sink);
+                wake.drain();
                 let ((), out) = ctl::with(c, (), |g| g.poll_plugins());
                 if !write_out(&mut master, &out) {
                     return;

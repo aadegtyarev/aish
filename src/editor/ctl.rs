@@ -28,7 +28,7 @@ use crate::llm::Llm;
 use crate::module::{self, Env, Modules};
 use crate::modules::model::Reply;
 use crate::resolve::Resolver;
-use crate::task::{TaskMaker, TaskShared};
+use crate::task::{TaskMaker, TaskShared, Waker};
 use crate::term::cols;
 
 /// Output silence after OSC 133;B before we take over the input line.
@@ -130,13 +130,13 @@ pub struct Controller {
 
 /// While background jobs exist: notice when one of their pids dies (cheap
 /// kill(0) checks twice a second) and ask the controller to poke the shell.
-fn spawn_job_poller(llm: Arc<Llm>, wake: Arc<File>) {
+fn spawn_job_poller(llm: Arc<Llm>, wake: Waker) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(500));
         let dead = llm.jobs.lock().is_ok_and(|mut j| j.newly_dead());
         if dead {
             llm.job_poll.store(true, Relaxed);
-            let _ = (&*wake).write(&[1]);
+            wake.wake();
         }
     });
 }
@@ -154,11 +154,10 @@ impl Controller {
         tracker: Arc<Mutex<BlockTracker>>,
         enabled: Option<&[String]>,
         nonce: String,
-        wake: File,
+        wake: Waker,
         llm: Arc<Llm>,
         ask: Option<AskKey>,
     ) -> Shared {
-        let wake = Arc::new(wake);
         let tasks = TaskMaker {
             stdout: Arc::new(stdout.try_clone().expect("dup stdout")),
             wake: wake.clone(),
@@ -183,9 +182,7 @@ impl Controller {
         let mut b = Editor::builder()
             .theme(Theme::from_env())
             .keymap(keys)
-            .waker(move || {
-                let _ = (&*wake).write(&[1]);
-            });
+            .waker(move || wake.wake());
         for p in plugins {
             b = b.with_boxed(p);
         }
@@ -826,7 +823,7 @@ impl Controller {
         }
         if self.gate.is_open() {
             self.gate.resized.store(true, Relaxed);
-            let _ = (&*self.tasks.wake).write(&[1]);
+            self.tasks.wake.wake();
         }
     }
 }
@@ -844,7 +841,7 @@ mod tests {
             Arc::new(Mutex::new(BlockTracker::default())),
             Some(&[]),
             "n1".into(),
-            null(),
+            Waker::new(null()),
             Llm::new(),
             Some(AskKey::DEFAULT),
         )

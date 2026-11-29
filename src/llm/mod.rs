@@ -42,7 +42,6 @@ impl<T> Locked<T> for Mutex<T> {
 }
 
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -128,7 +127,7 @@ pub struct Llm {
     /// "notified" only then).
     notice_shown: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Wakes the controller (its wake pipe) when a notice arrives late.
-    waker: std::sync::OnceLock<Arc<std::fs::File>>,
+    waker: std::sync::OnceLock<crate::task::Waker>,
     /// Models that answered 400 to tools in this session (`provider/alias`).
     no_tools: Mutex<std::collections::HashSet<String>>,
     /// Models that did not answer lately (`provider/alias` -> when): tried last.
@@ -459,7 +458,7 @@ impl Llm {
         *self.notice.locked() = Some(render::sanitize(&s));
         // the producer may finish after the prompt is up: have it shown now
         if let Some(w) = self.waker.get() {
-            let _ = (&**w).write(&[1]);
+            w.wake();
         }
     }
 
@@ -469,7 +468,7 @@ impl Llm {
         self.set_notice(s);
     }
 
-    pub fn set_waker(&self, w: Arc<std::fs::File>) {
+    pub fn set_waker(&self, w: crate::task::Waker) {
         let _ = self.waker.set(w);
     }
 

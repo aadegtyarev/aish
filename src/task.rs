@@ -3,7 +3,7 @@
 //! factory the controller hands to modules (`TaskMaker`).
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,7 +18,7 @@ pub struct TaskShared {
     finished: AtomicBool,
     /// Held around "check state + write" so `mute` is a barrier.
     out: Mutex<Out>,
-    wake: Arc<File>,
+    wake: Waker,
     /// The worker waits for one decision key (`Task::wait_key`): the
     /// controller hands keys to `offer_key` instead of buffering them.
     pub keys_wanted: AtomicBool,
@@ -190,7 +190,7 @@ impl Task {
         if let Ok(mut d) = self.shared.done.lock() {
             *d = Some(prefill);
         }
-        let _ = (&*self.shared.wake).write(&[1]);
+        self.shared.wake.wake();
     }
 }
 
@@ -233,11 +233,33 @@ impl Drop for Task {
     }
 }
 
+/// The wake-up pipe: the write end wakes the input thread, the read end drains it.
+#[derive(Clone)]
+pub struct Waker(Arc<File>);
+
+impl Waker {
+    pub fn new(f: File) -> Self {
+        Waker(Arc::new(f))
+    }
+    pub fn wake(&self) {
+        let _ = (&*self.0).write(&[1]);
+    }
+    pub fn drain(&self) {
+        let _ = (&*self.0).read(&mut [0u8; 64]);
+    }
+}
+
+impl std::os::fd::AsFd for Waker {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
 /// Creates [`Task`]s (terminal output + wake-up pipe).
 #[derive(Clone)]
 pub struct TaskMaker {
     pub stdout: Arc<File>,
-    pub wake: Arc<File>,
+    pub wake: Waker,
 }
 
 impl TaskMaker {
@@ -264,10 +286,10 @@ mod tests {
     use super::*;
 
     fn maker() -> TaskMaker {
-        let null = || Arc::new(File::options().write(true).open("/dev/null").unwrap());
+        let null = || File::options().write(true).open("/dev/null").unwrap();
         TaskMaker {
-            stdout: null(),
-            wake: null(),
+            stdout: Arc::new(null()),
+            wake: Waker::new(null()),
         }
     }
 

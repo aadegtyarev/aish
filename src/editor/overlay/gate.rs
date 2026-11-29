@@ -2,11 +2,12 @@
 //! state it has to give back.
 
 use std::fs::File;
-use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
+
+use crate::task::Waker;
 
 /// Parks the output thread while the overlay is open. The output thread
 /// holds a [`Busy`] while it handles a chunk; opening waits until it is idle,
@@ -23,7 +24,7 @@ pub struct Gate {
     pub resized: AtomicBool,
     /// The shell ended: close the overlay and let the output through.
     pub(super) closing: AtomicBool,
-    waker: std::sync::OnceLock<Arc<File>>,
+    waker: std::sync::OnceLock<Waker>,
     /// Bytes that put the terminal back; taken by whoever leaves first.
     restore: Mutex<Option<Vec<u8>>>,
 }
@@ -48,13 +49,13 @@ impl Gate {
     }
 
     /// The pipe that wakes the input thread (set once by the controller).
-    pub fn set_waker(&self, w: Arc<File>) {
+    pub fn set_waker(&self, w: Waker) {
         let _ = self.waker.set(w);
     }
 
     fn wake(&self) {
         if let Some(w) = self.waker.get() {
-            let _ = (&**w).write(&[1]);
+            w.wake();
         }
     }
 
