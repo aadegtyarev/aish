@@ -638,14 +638,17 @@ the next connect (listed in the dim line).
 ### Files to the laptop
 
 On the server, `aish put FILE...` sends files to the laptop (a CLI subcommand: it works in scripts and
-tmux panes too). Each goes through the same proxy to `~/Downloads/aish/<host>/` here (the host as
-given to `aish ssh`, without `user@`; the directory is 0700 and made on demand), and one line says
-where: `sent backup.tar.gz → laptop:~/Downloads/aish/nas/backup.tar.gz`. A name that is taken gets
-` (1)`, ` (2)`, ... before the extension; nothing is overwritten. Only regular files up to 512 MiB;
-a directory or a special file is refused with a line (no recursion). The proxy accepts only plain
-file names and streams the body to a temp file, then renames it. Without a live laptop session
-(the server's own aish, or the laptop is gone) it prints `aish put: not in an aish ssh session with
-the laptop (aish ssh --local)` and exits 1.
+tmux panes too). Each goes through the same proxy to `<downloads>/aish/<host>/` here and one line says
+where: `sent backup.tar.gz → laptop:~/Downloads/aish/nas/backup.tar.gz`. `<downloads>` is
+`$XDG_DOWNLOAD_DIR`, else the one in `~/.config/user-dirs.dirs`, else `~/Downloads`; `<host>` is the
+destination of `aish ssh` without `user@` (made one plain path component); the directory is 0700 and
+made on demand. A name that is taken gets ` (1)`, ` (2)`, ... before its first dot (`a (1).tar.gz`);
+nothing is overwritten. Only regular files up to 512 MiB, and an upload must leave 1 GiB free; a
+directory or a special file is refused with a line (no recursion). The proxy accepts only plain file
+names (no `/`, no leading `-` or `.`, at most 240 bytes), one upload at a time, and streams the body to
+`<name>.part`, then renames it. A refusal or failure prints one line with the reason. Without a live
+laptop session (the server's own aish, or the laptop is gone) it prints `aish put: not in an aish ssh
+session with the laptop (aish ssh --local)` and exits 1.
 
 ### Plain ssh instead
 

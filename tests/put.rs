@@ -38,10 +38,15 @@ fn put_sends_files_and_prints_where_they_went() {
     .unwrap();
     let fake = std::thread::spawn(move || {
         let (mut c, _) = l.accept().unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
         let mut got = Vec::new();
         let mut buf = [0u8; 1024];
         while !String::from_utf8_lossy(&got).ends_with("hello") {
             let n = c.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
             got.extend_from_slice(&buf[..n]);
         }
         let path = "~/Downloads/aish/nas/my file.txt";
@@ -60,6 +65,7 @@ fn put_sends_files_and_prints_where_they_went() {
         "{req}"
     );
     assert!(req.contains("authorization: bearer tok"), "{req}");
+    assert!(req.contains("content-length: 5"), "{req}");
     assert_eq!(
         out,
         "sent my file.txt → laptop:~/Downloads/aish/nas/my file.txt\n"
@@ -80,4 +86,53 @@ fn put_without_a_gateway_says_so_and_fails() {
         "aish put: not in an aish ssh session with the laptop (aish ssh --local)\n"
     );
     assert_eq!(code, 1);
+}
+
+#[test]
+fn put_with_no_files_prints_usage_and_exits_2() {
+    let home = tempfile::tempdir().unwrap();
+    let (_, err, code) = put(home.path(), home.path(), &[]);
+    assert!(err.starts_with("usage: aish put"), "{err}");
+    assert_eq!(code, 2);
+}
+
+#[test]
+fn put_sends_the_content_of_a_file_whose_size_is_reported_as_0() {
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::create_dir(cfg.path().join("gw")).unwrap();
+    std::fs::write(
+        cfg.path().join("gw/1"),
+        format!("{} TOK\n", l.local_addr().unwrap().port()),
+    )
+    .unwrap();
+    let fake = std::thread::spawn(move || {
+        let (mut c, _) = l.accept().unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut want = usize::MAX;
+        loop {
+            let text = String::from_utf8_lossy(&got).to_lowercase();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let n = head.split("content-length: ").nth(1).unwrap();
+                want = n.split("\r\n").next().unwrap().parse().unwrap();
+                if body.len() >= want {
+                    break;
+                }
+            }
+            let n = c.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&buf[..n]);
+        }
+        write!(c, "HTTP/1.1 200 X\r\nContent-Length: 1\r\n\r\nx").unwrap();
+        want
+    });
+    let (_, _, code) = put(home.path(), cfg.path(), &["/proc/version"]);
+    assert_eq!(code, 0);
+    assert!(fake.join().unwrap() > 0, "the real content was sent");
 }

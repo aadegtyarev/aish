@@ -405,9 +405,8 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
         &m.gw_sock,
         std::os::unix::fs::PermissionsExt::from_mode(0o600),
     );
-    let put_dir = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?)
-        .join("Downloads/aish")
-        .join(m.short());
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?);
+    let put_dir = gateway::put_dir(&home, m.short());
     gateway::serve(
         l,
         Arc::new(gateway::Gateway::new(token.clone(), &cfg, put_dir)),

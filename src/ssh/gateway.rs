@@ -9,6 +9,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,6 +44,10 @@ pub struct Gateway {
     providers: Vec<Upstream>,
     /// Where `PUT /put/<name>` files go.
     put_dir: PathBuf,
+    /// Free space that an upload must leave on that disk.
+    keep_free: u64,
+    /// An upload is running: one at a time.
+    busy: AtomicBool,
 }
 
 impl Gateway {
@@ -63,6 +68,8 @@ impl Gateway {
             token,
             providers,
             put_dir,
+            keep_free: 1 << 30,
+            busy: AtomicBool::new(false),
         }
     }
 
@@ -70,52 +77,7 @@ impl Gateway {
         req.header("authorization") == Some(format!("Bearer {}", self.token).as_str())
     }
 
-    /// Where a request goes (the provider and the url), or the status to refuse it with.
-    fn route(&self, req: &Req) -> Result<(String, &Upstream), u16> {
-        let (id, rest) = req
-            .path
-            .strip_prefix("/p/")
-            .and_then(|p| p.split_once('/'))
-            .ok_or(404u16)?;
-        let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
-        let up = self.providers.iter().find(|p| p.id == id).ok_or(404u16)?;
-        Ok((format!("{}/{rest}", up.origin), up))
-    }
-}
-
-/// A name that is one plain file name.
-fn plain_name(n: &str) -> bool {
-    !n.is_empty()
-        && n.len() <= 255
-        && n != "."
-        && n != ".."
-        && !n.contains('/')
-        && !n.chars().any(char::is_control)
-}
-
-/// `name` for `n == 0`, else `name (n)` with the number before the extension.
-fn numbered(name: &str, n: u32) -> String {
-    let p = Path::new(name);
-    if n == 0 {
-        return name.to_owned();
-    }
-    let (Some(stem), Some(ext)) = (p.file_stem(), p.extension()) else {
-        return format!("{name} ({n})");
-    };
-    format!("{} ({n}).{}", stem.to_string_lossy(), ext.to_string_lossy())
-}
-
-/// `path` with the home dir written as `~`.
-fn tilde(path: &Path) -> String {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
-}
-
-impl Gateway {
-    /// `PUT /put/<name>`: the body goes to a temp file in the put dir and is
+    /// `PUT /put/<name>`: the body goes to `<name>.part` in the put dir and is
     /// renamed to `name` there (a taken name gets ` (1)`, ...). The answer is the path.
     fn put(&self, req: &Req, body: &mut impl Read, s: &UnixStream) -> io::Result<()> {
         let name = percent_encoding::percent_decode_str(&req.path["/put/".len()..])
@@ -135,20 +97,95 @@ impl Gateway {
             .recursive(true)
             .mode(0o700)
             .create(&self.put_dir)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(&self.put_dir)?;
+        let vfs = nix::sys::statvfs::statvfs(&self.put_dir)?;
+        let free = vfs.blocks_available() as u64 * vfs.fragment_size() as u64;
+        if free.saturating_sub(len) < self.keep_free {
+            return status(s, 507, "not enough free space on the laptop");
+        }
+        let mut tmp = tempfile::Builder::new()
+            .prefix(&*name)
+            .suffix(".part")
+            .tempfile_in(&self.put_dir)?;
         if io::copy(&mut body.take(len), &mut tmp)? != len {
             return Err(bad("body cut short"));
         }
         for n in 0..1000 {
             let path = self.put_dir.join(numbered(&name, n));
             match tmp.persist_noclobber(&path) {
-                Ok(_) => return status(s, 200, &tilde(&path)),
+                Ok(_) => return status(s, 200, &crate::init::tilde(&path)),
                 Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => tmp = e.file,
                 Err(e) => return Err(e.error),
             }
         }
         status(s, 409, "too many copies")
     }
+
+    /// Where a request goes (the provider and the url), or the status to refuse it with.
+    fn route(&self, req: &Req) -> Result<(String, &Upstream), u16> {
+        let (id, rest) = req
+            .path
+            .strip_prefix("/p/")
+            .and_then(|p| p.split_once('/'))
+            .ok_or(404u16)?;
+        let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
+        let up = self.providers.iter().find(|p| p.id == id).ok_or(404u16)?;
+        Ok((format!("{}/{rest}", up.origin), up))
+    }
+}
+
+/// A name that is one plain file name, short enough for ` (N)` and `.part`.
+fn plain_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 240
+        && !n.starts_with(['-', '.'])
+        && !n.contains('/')
+        && !n.chars().any(char::is_control)
+}
+
+/// `name` for `n == 0`, else `name (n)` with the number before the first dot.
+fn numbered(name: &str, n: u32) -> String {
+    match (n, name.split_once('.')) {
+        (0, _) => name.to_owned(),
+        (_, Some((stem, ext))) => format!("{stem} ({n}).{ext}"),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// The value of `XDG_DOWNLOAD_DIR=` in the text of user-dirs.dirs, `$HOME` expanded.
+fn user_dir(text: &str, home: &Path) -> Option<PathBuf> {
+    let v = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?;
+    let v = v
+        .trim()
+        .trim_matches('"')
+        .replace("$HOME", &home.to_string_lossy());
+    Path::new(&v).is_absolute().then(|| v.into())
+}
+
+/// One plain path component for an ssh destination (`ssh://nas`, an alias with `/`).
+fn host_dir(host: &str) -> String {
+    let h = host.trim_start_matches("ssh://").replace('/', "_");
+    if h.is_empty() || h.starts_with('.') {
+        h.replacen('.', "_", 1)
+    } else {
+        h
+    }
+}
+
+/// `<downloads>/aish/<host>`: the downloads dir is `$XDG_DOWNLOAD_DIR`, the one in
+/// `~/.config/user-dirs.dirs`, or `~/Downloads`.
+pub fn put_dir(home: &Path, host: &str) -> PathBuf {
+    let from_file = std::fs::read_to_string(home.join(".config/user-dirs.dirs"))
+        .ok()
+        .and_then(|t| user_dir(&t, home));
+    std::env::var_os("XDG_DOWNLOAD_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or(from_file)
+        .unwrap_or_else(|| home.join("Downloads"))
+        .join("aish")
+        .join(host_dir(host))
 }
 
 /// Answer connections on `l`, one thread each, until the process ends.
@@ -235,7 +272,12 @@ fn handle(mut s: UnixStream, gw: &Gateway) -> io::Result<()> {
         return status(&s, 403, "");
     }
     if req.method == "PUT" && req.path.starts_with("/put/") {
-        return gw.put(&req, &mut r, &s);
+        if gw.busy.swap(true, Ordering::SeqCst) {
+            return status(&s, 429, "another file is being sent");
+        }
+        let done = gw.put(&req, &mut r, &s);
+        gw.busy.store(false, Ordering::SeqCst);
+        return done.or_else(|e| status(&s, 500, &e.to_string()));
     }
     let (url, up) = match gw.route(&req) {
         Ok(v) => v,
@@ -303,6 +345,11 @@ mod tests {
 
     /// A gateway on a temp socket in front of `mock`; returns the socket path.
     fn start(mock: &Mock, key: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        start_with(mock, key, 0)
+    }
+
+    /// The same, an upload must leave `keep_free` bytes free.
+    fn start_with(mock: &Mock, key: &str, keep_free: u64) -> (tempfile::TempDir, PathBuf) {
         let cfg = Config::parse(&format!(
             "providers:\n  - id: mock\n    url: {}\n    type: chat\n    key: {key}\n",
             mock.url()
@@ -310,10 +357,9 @@ mod tests {
         .unwrap();
         let d = tempfile::tempdir().unwrap();
         let sock = d.path().join("gw");
-        serve(
-            UnixListener::bind(&sock).unwrap(),
-            Arc::new(Gateway::new("tok".into(), &cfg, d.path().join("put/nas"))),
-        );
+        let mut gw = Gateway::new("tok".into(), &cfg, d.path().join("put/nas"));
+        gw.keep_free = keep_free;
+        serve(UnixListener::bind(&sock).unwrap(), Arc::new(gw));
         (d, sock)
     }
 
@@ -498,7 +544,7 @@ mod tests {
         }
         assert_eq!(
             files(&sock),
-            ["a.tar (1).gz", "a.tar (2).gz", "a.tar.gz", "r", "r (1)"]
+            ["a (1).tar.gz", "a (2).tar.gz", "a.tar.gz", "r", "r (1)"]
         );
         assert_eq!(
             std::fs::read(put_dir(&sock).join("a.tar.gz")).unwrap(),
@@ -517,5 +563,69 @@ mod tests {
             put(&sock, "ok", "tok", 0, b"").starts_with("HTTP/1.1 200"),
             "an empty file is fine"
         );
+    }
+
+    #[test]
+    fn put_without_free_space_is_507() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start_with(&m, "k", u64::MAX);
+        let r = put(&sock, "a", "tok", 1, b"x");
+        assert!(r.starts_with("HTTP/1.1 507"), "{r}");
+        assert!(files(&sock).is_empty());
+    }
+
+    #[test]
+    fn a_second_upload_at_the_same_time_is_429() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        let mut slow = UnixStream::connect(&sock).unwrap();
+        write!(
+            slow,
+            "PUT /put/a HTTP/1.1\r\nAuthorization: Bearer tok\r\nContent-Length: 4\r\n\r\nab"
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(put(&sock, "b", "tok", 1, b"x").starts_with("HTTP/1.1 429"));
+        slow.write_all(b"cd").unwrap();
+        let mut out = String::new();
+        slow.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        assert!(
+            put(&sock, "c", "tok", 1, b"x").starts_with("HTTP/1.1 200"),
+            "free again"
+        );
+    }
+
+    #[test]
+    fn a_failed_upload_answers_500_with_the_reason() {
+        let m = Mock::start(|_, c| mock::json(c, 200, "{}"));
+        let (_d, sock) = start(&m, "k");
+        // the put dir cannot be made: a file is in its way
+        std::fs::write(put_dir(&sock).parent().unwrap(), "").unwrap();
+        let r = put(&sock, "a", "tok", 1, b"x");
+        assert!(r.starts_with("HTTP/1.1 500") && r.len() > 40, "{r}");
+    }
+
+    #[test]
+    fn host_names_become_one_plain_component() {
+        assert_eq!(host_dir("nas"), "nas");
+        assert_eq!(host_dir("ssh://nas"), "nas");
+        assert_eq!(host_dir("a/b"), "a_b");
+        assert_eq!(host_dir(".."), "_.");
+        assert_eq!(host_dir("."), "_");
+        assert_eq!(host_dir(""), "");
+    }
+
+    #[test]
+    fn the_downloads_dir_comes_from_user_dirs() {
+        let home = Path::new("/home/u");
+        let t = "# c\nXDG_DESKTOP_DIR=\"$HOME/Стол\"\nXDG_DOWNLOAD_DIR=\"$HOME/Загрузки\"\n";
+        assert_eq!(user_dir(t, home), Some("/home/u/Загрузки".into()));
+        assert_eq!(
+            user_dir("XDG_DOWNLOAD_DIR=\"/data/dl\"", home),
+            Some("/data/dl".into())
+        );
+        assert_eq!(user_dir("XDG_DOWNLOAD_DIR=\"rel\"", home), None);
+        assert_eq!(user_dir("", home), None);
     }
 }

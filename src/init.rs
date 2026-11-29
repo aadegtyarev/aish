@@ -95,7 +95,7 @@ pub struct FileChange {
     pub added: usize,
 }
 
-fn tilde(p: &Path) -> String {
+pub(crate) fn tilde(p: &Path) -> String {
     let h = std::env::var("HOME").unwrap_or_default();
     let s = p.display().to_string();
     match s.strip_prefix(&h) {
