@@ -36,9 +36,6 @@ pub(crate) struct Renderer {
     /// row is ended by us with CR LF, so a resize reflows each one by itself.
     row_lens: Vec<u32>,
     cur_off: u32,
-    /// End column of the drawn input when it (and nothing else) fits on the
-    /// first row; None when it wraps or popups are shown.
-    pub first_row_end: Option<u16>,
     /// No right-edge hint: the prompt filled its row, the input starts at the
     /// left edge of the next one and the hint would hang alone below the prompt.
     pub no_hint: bool,
@@ -245,14 +242,13 @@ impl Renderer {
         lay.lens.truncate(cur_lens);
         self.row_lens = lay.lens;
         self.cur_off = u32::from(cur.1) + if cur.0 == 0 { base } else { 0 };
-        self.first_row_end = (lay.row == 0 && v.extra_rows == 0).then_some(lay.col);
     }
 
     /// Erase after the terminal was resized to `width` columns. The terminal
     /// reflowed every row we drew (each ends in CR LF, so rows are not joined,
     /// only split or, for a prompt it had split before, rejoined): the rows
     /// between the input start and the cursor are counted with the new width.
-    pub(crate) fn erase_resized(&mut self, out: &mut Vec<u8>, width: u16) -> bool {
+    pub(crate) fn erase_resized(&mut self, out: &mut Vec<u8>, width: u16) {
         let w = u32::from(width.max(1));
         let rows = |len: u32| len.div_ceil(w).max(1);
         let cursor_row: u32 =
@@ -275,7 +271,6 @@ impl Renderer {
         self.cur_row = 0;
         self.row_lens.clear();
         self.cur_off = self.start_off;
-        true
     }
 }
 

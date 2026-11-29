@@ -136,11 +136,11 @@ pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(S
                     }
                 }
                 Some((c, _)) => {
-                    let (r, out) = ctl::with(c, Input::Forward(n), |g| g.on_input(&mut buf, n));
+                    let (r, out) = ctl::with(c, Input::Forward, |g| g.on_input(&buf[..n]));
                     let ok = match r {
-                        Input::Forward(l) => {
+                        Input::Forward => {
                             pending = false;
-                            write_out(&mut master, &buf[..l])
+                            write_out(&mut master, &buf[..n])
                         }
                         Input::ForwardOwned(v) => {
                             pending = false;
@@ -259,7 +259,7 @@ pub fn pump_output(
             let total = t.blocks().total();
             if total != seen_blocks {
                 seen_blocks = total;
-                t.blocks().last(1).next().cloned().map(|b| (total, b))
+                t.blocks().last(1).next().cloned()
             } else {
                 None
             }
@@ -268,8 +268,8 @@ pub fn pump_output(
             let ((), ob) = ctl::with(c, (), |g| g.on_jobs(rows, ends));
             let _ = write_out(&mut master, &ob);
         }
-        if let (Some((total, b)), Some(c)) = (finished, &ed) {
-            ctl::with(c, (), |g| g.on_block(total, &b));
+        if let (Some(b), Some(c)) = (finished, &ed) {
+            ctl::with(c, (), |g| g.on_block(&b));
         }
         if let (true, Some(c)) = (empty_prompt, &ed) {
             ctl::with(c, (), |g| g.on_empty_prompt());

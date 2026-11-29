@@ -6,43 +6,29 @@ use crate::keys::Key;
 
 /// An editing action that can be bound to a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Command {
-    /// Finish the line.
     Accept,
-    /// One grapheme left.
     CharLeft,
     /// One grapheme right; at the end of the line accepts the suggestion.
     CharRight,
-    /// One word left.
     WordLeft,
     /// One word right; at the end of the line accepts one suggested word.
     WordRight,
-    /// Start of line.
     LineStart,
     /// End of line; at the end accepts the whole suggestion.
     LineEnd,
-    /// Delete the grapheme before the cursor.
     DeleteBack,
-    /// Delete the grapheme under the cursor.
     DeleteForward,
     /// Like `DeleteForward`, but on an empty line signals end of input.
     DeleteOrEof,
     /// Kill back to whitespace (unix-word-rubout).
     KillWordBackWs,
-    /// Kill the previous word.
     KillWordBack,
-    /// Kill the next word.
     KillWordForward,
-    /// Kill to end of line.
     KillToEnd,
-    /// Kill to start of line.
     KillToStart,
-    /// Insert the last killed text.
     Yank,
-    /// Undo the last edit.
     Undo,
-    /// Swap the characters around the cursor.
     Transpose,
     /// Clear the line and signal an interrupt.
     Interrupt,
@@ -53,11 +39,8 @@ pub enum Command {
 /// What a key does: a core [`Command`] or an action name implemented by a
 /// plugin (e.g. `"history-search"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Binding {
-    /// Core editing command.
     Command(Command),
-    /// Named plugin action.
     Action(String),
 }
 

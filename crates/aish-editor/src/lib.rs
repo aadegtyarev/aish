@@ -11,8 +11,6 @@
 //! Plugins never block key handling: slow work is delivered later through a
 //! [`Handle`] and stale results are dropped.
 
-#![warn(missing_docs)]
-
 mod buffer;
 pub mod completion;
 mod editor;

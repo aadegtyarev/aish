@@ -149,7 +149,6 @@ impl Plugin for CompletionPager {
     fn on_delivery(&mut self, ctx: &mut Ctx, payload: Box<dyn Any + Send>) {
         if let (Ok(c), Some(req)) = (payload.downcast::<Candidates>(), self.pending.take()) {
             self.apply(ctx, &req, *c);
-            ctx.request_redraw();
         }
     }
 

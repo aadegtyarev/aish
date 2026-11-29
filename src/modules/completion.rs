@@ -27,12 +27,7 @@ impl CompletionSource for Bash {
     fn complete(&mut self, req: &Request, reply: Reply) -> Outcome {
         let sidecar = self.sidecar.lock().ok().and_then(|g| g.clone());
         let tracker = self.tracker.clone();
-        let words = req.words.clone();
-        let req = Request {
-            words,
-            line: req.line.clone(),
-            word_start: req.word_start,
-        };
+        let req = req.clone();
         std::thread::spawn(move || {
             let cwd = tracker
                 .lock()

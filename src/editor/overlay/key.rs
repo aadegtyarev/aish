@@ -1,4 +1,4 @@
-//! The ask key: finding it in the keyboard stream, and the line-prefix toggle.
+//! The ask key: finding it in the keyboard stream.
 
 use crate::config::Setting;
 use crate::llm::render::unsafe_cmd;
@@ -143,7 +143,7 @@ pub struct AskReq {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Scan {
+pub enum Found {
     /// Nothing found, nothing held: forward the bytes untouched.
     Clear,
     /// Forward these bytes instead (some bytes may be held back).
@@ -182,10 +182,10 @@ impl Detector {
         std::mem::take(&mut self.held)
     }
 
-    pub fn scan(&mut self, key: AskKey, buf: &[u8]) -> Scan {
+    pub fn scan(&mut self, key: AskKey, buf: &[u8]) -> Found {
         let b = key.byte();
         if self.held.is_empty() && !buf.iter().any(|&c| c == 0x1b || (c == b && !self.paste)) {
-            return Scan::Clear;
+            return Found::Clear;
         }
         let had_held = !self.held.is_empty();
         let joined;
@@ -232,7 +232,7 @@ impl Detector {
                 continue;
             };
             self.held.clear();
-            return Scan::Hit(AskReq {
+            return Found::Hit(AskReq {
                 before: data[..i].to_vec(),
                 after: data[i + n..].to_vec(),
                 key: data[i..i + n].to_vec(),
@@ -242,14 +242,14 @@ impl Detector {
             Some(h) => {
                 let fwd = data[..h].to_vec();
                 self.held = data[h..].to_vec();
-                Scan::Forward(fwd)
+                Found::Forward(fwd)
             }
             None if had_held => {
                 let all = data.to_vec();
                 self.held.clear();
-                Scan::Forward(all)
+                Found::Forward(all)
             }
-            None => Scan::Clear,
+            None => Found::Clear,
         }
     }
 }
@@ -279,9 +279,9 @@ mod tests {
 
     const Q: AskKey = AskKey { letter: b'q' };
 
-    fn hit(s: Scan) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    fn hit(s: Found) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         match s {
-            Scan::Hit(r) => (r.before, r.after, r.key),
+            Found::Hit(r) => (r.before, r.after, r.key),
             other => panic!("expected a hit, got {other:?}"),
         }
     }
@@ -305,8 +305,8 @@ mod tests {
     #[test]
     fn raw_byte_and_csi_u() {
         let mut d = Detector::default();
-        assert_eq!(d.scan(Q, b"hello"), Scan::Clear);
-        assert_eq!(d.scan(Q, b"\x1b[A\x1b[1;5C"), Scan::Clear); // other keys
+        assert_eq!(d.scan(Q, b"hello"), Found::Clear);
+        assert_eq!(d.scan(Q, b"\x1b[A\x1b[1;5C"), Found::Clear); // other keys
         assert_eq!(
             hit(d.scan(Q, b"ab\x11cd")),
             (b"ab".to_vec(), b"cd".to_vec(), vec![0x11])
@@ -320,7 +320,7 @@ mod tests {
             (b"x".to_vec(), b"y".to_vec(), b"\x1b[113;5:1u".to_vec())
         );
         // other letters / modifiers are not ours
-        assert_eq!(d.scan(Q, b"\x1b[119;5u\x1b[113;3u\x1b[113u"), Scan::Clear);
+        assert_eq!(d.scan(Q, b"\x1b[119;5u\x1b[113;3u\x1b[113u"), Found::Clear);
         assert_eq!(AskKey::find(Q, b"\x1b[113;5u"), Some((0, 8)));
     }
 
@@ -328,7 +328,7 @@ mod tests {
     fn csi_u_split_across_reads() {
         let mut d = Detector::default();
         // everything but a lone Escape / `ESC [` is held back, then completed
-        assert_eq!(d.scan(Q, b"ab\x1b[11"), Scan::Forward(b"ab".to_vec()));
+        assert_eq!(d.scan(Q, b"ab\x1b[11"), Found::Forward(b"ab".to_vec()));
         assert!(!d.is_empty());
         assert_eq!(
             hit(d.scan(Q, b"3;5uzz")),
@@ -336,20 +336,20 @@ mod tests {
         );
         assert!(d.is_empty());
         // three pieces
-        assert_eq!(d.scan(Q, b"\x1b[113"), Scan::Forward(vec![]));
-        assert_eq!(d.scan(Q, b";5"), Scan::Forward(vec![]));
+        assert_eq!(d.scan(Q, b"\x1b[113"), Found::Forward(vec![]));
+        assert_eq!(d.scan(Q, b";5"), Found::Forward(vec![]));
         assert_eq!(hit(d.scan(Q, b"u")).2, b"\x1b[113;5u");
         // the held start turns out to be something else: it is released
-        assert_eq!(d.scan(Q, b"\x1b[11"), Scan::Forward(vec![]));
-        assert_eq!(d.scan(Q, b"~x"), Scan::Forward(b"\x1b[11~x".to_vec()));
+        assert_eq!(d.scan(Q, b"\x1b[11"), Found::Forward(vec![]));
+        assert_eq!(d.scan(Q, b"~x"), Found::Forward(b"\x1b[11~x".to_vec()));
         assert!(d.is_empty());
         // Esc timeout releases what is held
-        assert_eq!(d.scan(Q, b"\x1b[113;"), Scan::Forward(vec![]));
+        assert_eq!(d.scan(Q, b"\x1b[113;"), Found::Forward(vec![]));
         assert_eq!(d.take_held(), b"\x1b[113;");
         assert!(d.is_empty());
         // a lone Escape (or `ESC [`) is never held: no added latency for vim
-        assert_eq!(d.scan(Q, b"\x1b"), Scan::Clear);
-        assert_eq!(d.scan(Q, b"\x1b["), Scan::Clear);
+        assert_eq!(d.scan(Q, b"\x1b"), Found::Clear);
+        assert_eq!(d.scan(Q, b"\x1b["), Found::Clear);
         assert!(d.is_empty());
     }
 
@@ -368,22 +368,22 @@ mod tests {
             assert_eq!(Q.find(format!("\x1b[113;{m}u").as_bytes()), None, "{m}");
         }
         let mut d = Detector::default();
-        assert_eq!(d.scan(a, b"\x1b[9"), Scan::Forward(vec![]));
+        assert_eq!(d.scan(a, b"\x1b[9"), Found::Forward(vec![]));
         assert_eq!(hit(d.scan(a, b"7;69u")).2, b"\x1b[97;69u");
     }
 
     #[test]
     fn pasted_key_does_not_open_the_overlay() {
         let mut d = Detector::default();
-        assert_eq!(d.scan(Q, b"\x1b[200~ab\x11cd\x1b[113;5u"), Scan::Clear);
-        assert_eq!(d.scan(Q, b"more\x11"), Scan::Clear); // still inside
+        assert_eq!(d.scan(Q, b"\x1b[200~ab\x11cd\x1b[113;5u"), Found::Clear);
+        assert_eq!(d.scan(Q, b"more\x11"), Found::Clear); // still inside
         let (before, after, _) = hit(d.scan(Q, b"\x1b[201~x\x11y"));
         assert_eq!((before, after), (b"\x1b[201~x".to_vec(), b"y".to_vec()));
         // the marker split across reads
-        assert_eq!(d.scan(Q, b"\x1b[20"), Scan::Forward(vec![]));
+        assert_eq!(d.scan(Q, b"\x1b[20"), Found::Forward(vec![]));
         assert_eq!(
             d.scan(Q, b"0~\x11"),
-            Scan::Forward(b"\x1b[200~\x11".to_vec())
+            Found::Forward(b"\x1b[200~\x11".to_vec())
         );
         assert_eq!(d.reset(), Vec::<u8>::new());
     }

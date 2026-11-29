@@ -19,7 +19,6 @@ use crate::theme::Theme;
 
 /// What the host has to do after feeding input.
 #[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Event {
     /// A finished line.
     Submit(String),
@@ -32,8 +31,6 @@ pub enum Event {
     PassKey(Vec<u8>),
     /// Reply to the host's cursor-position query: (row, col), 1-based.
     CursorReport(u16, u16),
-    /// State changed outside of input (a late result): redraw.
-    NeedRedraw,
 }
 
 /// Internal result of one key.
@@ -81,7 +78,6 @@ impl EditorBuilder {
         self.waker = Some(Arc::new(f));
         self
     }
-    /// Finish.
     pub fn build(mut self) -> Editor {
         // Stable: equal priorities keep registration order.
         self.plugins
@@ -101,7 +97,7 @@ impl EditorBuilder {
             queue: Arc::new(Mutex::new(VecDeque::new())),
             waker: self.waker,
             rend: Renderer::default(),
-            dec: Decoder::new(),
+            dec: Decoder::default(),
             scratch: Vec::with_capacity(4096),
             ghost_buf: String::with_capacity(128),
             spans: Vec::with_capacity(32),
@@ -151,7 +147,6 @@ fn make_ctx<'a>(
             plugin,
             waker: waker.clone(),
         },
-        redraw: false,
     }
 }
 
@@ -232,7 +227,7 @@ impl Editor {
 
     /// Take the submitted line through the plugins' `on_submit` hooks.
     fn finish_line(&mut self) -> Event {
-        let mut line = self.buf.take();
+        let line = self.buf.take();
         let mut intercepted = false;
         let mut plugins = std::mem::take(&mut self.plugins);
         for (i, p) in plugins.iter_mut().enumerate() {
@@ -240,7 +235,6 @@ impl Editor {
             match p.on_submit(&mut ctx, &line) {
                 SubmitAction::Submit => {}
                 SubmitAction::Intercept => intercepted = true,
-                SubmitAction::Edit(l) => line = l,
             }
         }
         self.plugins = plugins;
@@ -402,12 +396,12 @@ impl Editor {
         true
     }
 
-    /// Process results plugins delivered through their handles. Appends
-    /// [`Event::NeedRedraw`] if something visible may have changed.
-    pub fn poll(&mut self, events: &mut Vec<Event>) {
+    /// Process results plugins delivered through their handles. Returns true
+    /// if something visible may have changed.
+    pub fn poll(&mut self) -> bool {
         let items: Vec<Delivery> = match self.queue.lock() {
             Ok(mut q) => q.drain(..).collect(),
-            Err(_) => return,
+            Err(_) => return false,
         };
         let mut redraw = false;
         for d in items {
@@ -429,9 +423,7 @@ impl Editor {
             redraw = true;
         }
         self.after_change();
-        if redraw {
-            events.push(Event::NeedRedraw);
-        }
+        redraw
     }
 
     /// Current line text.
@@ -628,23 +620,15 @@ impl Editor {
     /// Erase after the terminal was resized to `width` columns (assumes the
     /// terminal reflowed what we had drawn).
     ///
-    /// Returns true when the cursor was left at the top of the prompt (always,
-    /// for now): the shell is expected to repaint it, and drawing
-    /// before that would land on the wrong row.
-    pub fn erase_resized(&mut self, out: &mut dyn Write, width: u16) -> std::io::Result<bool> {
+    /// The cursor is left at the top of the prompt: the shell is expected to
+    /// repaint it, and drawing before that would land on the wrong row.
+    pub fn erase_resized(&mut self, out: &mut dyn Write, width: u16) -> std::io::Result<()> {
         let mut buf = std::mem::take(&mut self.scratch);
         buf.clear();
-        let top = self.rend.erase_resized(&mut buf, width);
+        self.rend.erase_resized(&mut buf, width);
         let r = out.write_all(&buf);
         self.scratch = buf;
-        r.map(|()| top)
-    }
-
-    /// After a [`draw`](Editor::draw): the column where the input (with
-    /// suggestion) ends if it all fits on the first row and no popup is shown;
-    /// hosts use it to keep a right prompt visible.
-    pub fn first_row_end(&self) -> Option<u16> {
-        self.rend.first_row_end
+        r
     }
 
     /// Draw `line` as final text (no suggestion or popup) with the cursor at

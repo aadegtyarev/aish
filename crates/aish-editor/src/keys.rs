@@ -3,47 +3,29 @@
 
 /// A decoded key press.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Key {
-    /// A printable character.
     Char(char),
     /// Control letter (`b'a'..=b'z'`), `b'_'` for Ctrl-_ and `b' '` for Ctrl-Space.
     Ctrl(u8),
     /// Alt/Meta plus a character.
     Alt(char),
-    /// Enter / Return.
     Enter,
-    /// Tab.
     Tab,
-    /// Shift-Tab.
     BackTab,
     /// Backspace (also Ctrl-H).
     Backspace,
-    /// Alt-Backspace.
     AltBackspace,
-    /// Delete.
     Delete,
-    /// Left arrow.
     Left,
-    /// Right arrow.
     Right,
-    /// Up arrow.
     Up,
-    /// Down arrow.
     Down,
-    /// Home.
     Home,
-    /// End.
     End,
-    /// Ctrl-Left.
     CtrlLeft,
-    /// Ctrl-Right.
     CtrlRight,
-    /// Alt-Left.
     AltLeft,
-    /// Alt-Right.
     AltRight,
-    /// Escape.
     Esc,
     /// Bracketed paste contents.
     Paste(String),
@@ -79,14 +61,6 @@ pub(crate) enum One {
 }
 
 impl Decoder {
-    pub(crate) fn new() -> Self {
-        Decoder {
-            pending: Vec::with_capacity(64),
-            in_paste: false,
-            paste: Vec::new(),
-        }
-    }
-
     /// A partial sequence (typically a lone ESC) is waiting for more bytes.
     pub(crate) fn has_pending(&self) -> bool {
         !self.pending.is_empty()
@@ -354,7 +328,7 @@ mod tests {
     use super::*;
 
     fn all(chunks: &[&[u8]]) -> Vec<Key> {
-        let mut d = Decoder::new();
+        let mut d = Decoder::default();
         let mut out = vec![];
         for c in chunks {
             d.feed(c, &mut |k| out.push(k));
@@ -417,7 +391,7 @@ mod tests {
 
     #[test]
     fn lone_escape_flushes() {
-        let mut d = Decoder::new();
+        let mut d = Decoder::default();
         let mut out = vec![];
         d.feed(b"\x1b", &mut |k| out.push(k));
         assert!(out.is_empty() && d.has_pending());

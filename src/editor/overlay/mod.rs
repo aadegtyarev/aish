@@ -21,6 +21,7 @@ use crate::llm::ask::{self, Screen};
 use crate::llm::render::{sanitize, Renderer};
 use crate::llm::Llm;
 use crate::task::{TaskMaker, TaskShared};
+use crate::term::cols;
 
 mod gate;
 mod key;
@@ -64,10 +65,6 @@ struct Overlay {
     last_q: String,
     /// The terminal was resized while an answer was streaming.
     stale: bool,
-}
-
-fn cols() -> u16 {
-    crate::term::window_size().ws_col.max(1)
 }
 
 fn is_enter(b: &[u8]) -> bool {

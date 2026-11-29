@@ -120,9 +120,7 @@ pub struct Task {
 
 impl Task {
     pub fn cancelled(&self) -> bool {
-        self.shared
-            .cancel
-            .load(std::sync::atomic::Ordering::Relaxed)
+        self.shared.cancel.load(Relaxed)
     }
 
     pub fn write(&self, bytes: &[u8]) {
@@ -188,9 +186,7 @@ impl Task {
                 let _ = (&*self.out).write_all(b"\r\x1b[2K");
             }
         }
-        self.shared
-            .finished
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.shared.finished.store(true, Relaxed);
         if let Ok(mut d) = self.shared.done.lock() {
             *d = Some(prefill);
         }
@@ -198,7 +194,7 @@ impl Task {
     }
 }
 
-/// Draws the one in-place status row of a task (see `editor::wait`).
+/// Draws the one in-place status row of a task (see `llm::wait`).
 #[derive(Clone)]
 pub struct StatusWriter {
     out: Arc<File>,
@@ -231,11 +227,7 @@ impl StatusWriter {
 /// prompt back, so the terminal never stays captured.
 impl Drop for Task {
     fn drop(&mut self) {
-        if !self
-            .shared
-            .finished
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
+        if !self.shared.finished.load(Relaxed) {
             self.complete(None);
         }
     }

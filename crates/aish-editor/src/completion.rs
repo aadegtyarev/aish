@@ -1,5 +1,5 @@
 //! Completion types and helpers shared by the editor and its host: word
-//! splitting, quoting, and the [`Completer`] trait.
+//! splitting, quoting, and the [`CompletionSource`] trait.
 
 /// Upper bound on candidates a source should return.
 pub const MAX_ITEMS: usize = 5000;
@@ -16,7 +16,7 @@ pub struct Candidates {
 }
 
 /// What is being completed: the words of the current command up to the cursor.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     /// Words of the current command, the last one being completed (raw, with quotes).
     pub words: Vec<String>,
@@ -191,7 +191,6 @@ pub fn common_prefix(items: &[String]) -> &str {
 }
 
 /// What a [`CompletionSource`] answers right away.
-#[non_exhaustive]
 pub enum Outcome {
     /// Candidates are ready now.
     Ready(Candidates),

@@ -268,17 +268,14 @@ fn async_completion_delivery_and_stale_drop() {
     // keystrokes were not blocked
     feed(&mut e, "x");
     reply.send(cands.clone());
-    let mut ev = vec![];
-    e.poll(&mut ev);
+    assert!(!e.poll());
     assert_eq!(e.text(), "ls fox"); // stale: dropped
-    assert!(ev.is_empty());
-    // fresh one applies
+                                    // fresh one applies
     feed(&mut e, "\x15ls fo\t");
     let reply = slot.lock().unwrap().take().unwrap();
     reply.send(cands);
-    e.poll(&mut ev);
+    assert!(e.poll());
     assert_eq!(e.text(), "ls foo ");
-    assert_eq!(ev, vec![Event::NeedRedraw]);
 }
 
 #[test]
@@ -360,10 +357,8 @@ fn late_completion_after_cursor_move_is_dropped() {
         nospace: false,
         items: vec!["foo".into()],
     });
-    let mut ev = vec![];
-    e.poll(&mut ev);
+    assert!(!e.poll());
     assert_eq!(e.text(), "ls fo");
-    assert!(ev.is_empty());
 }
 
 /// A misbehaving plugin passing offsets inside a multi-byte character.
@@ -440,16 +435,11 @@ fn changing_the_right_hint_asks_for_a_redraw_and_shows_the_new_text() {
     e.reset_screen(4);
     feed(&mut e, "ab");
     assert!(drawn(&mut e).contains('?'));
-    let mut ev = Vec::new();
-    e.poll(&mut ev);
-    assert!(ev.is_empty());
+    assert!(!e.poll());
     hint.set("[2] ?"); // from any thread, any time
-    e.poll(&mut ev);
-    assert_eq!(ev, vec![Event::NeedRedraw]);
+    assert!(e.poll());
     assert!(drawn(&mut e).contains("[2] ?"));
     // same text again: nothing to redraw
-    ev.clear();
     hint.set("[2] ?");
-    e.poll(&mut ev);
-    assert!(ev.is_empty());
+    assert!(!e.poll());
 }

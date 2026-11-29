@@ -60,6 +60,10 @@ impl Drop for RawGuard {
 }
 
 /// Size of the host terminal (including pixel size), 80x24 if unknown.
+pub fn cols() -> u16 {
+    window_size().ws_col.max(1)
+}
+
 pub fn window_size() -> libc::winsize {
     let ws = libc::winsize {
         ws_row: 24,

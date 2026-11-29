@@ -26,6 +26,7 @@ use crate::llm::Llm;
 use crate::module::{self, Env, Module};
 use crate::resolve::Resolver;
 use crate::task::{TaskMaker, TaskShared};
+use crate::term::cols;
 
 /// Output silence after OSC 133;B before we take over the input line.
 pub const QUIET: Duration = Duration::from_millis(10);
@@ -79,8 +80,8 @@ pub fn with<R>(c: &Shared, default: R, f: impl FnOnce(&mut Controller) -> R) -> 
 }
 
 pub enum Input {
-    /// Send the first N bytes of the buffer to bash untouched.
-    Forward(usize),
+    /// Send the input to bash untouched.
+    Forward,
     /// Send these bytes (the input with cursor reports removed).
     ForwardOwned(Vec<u8>),
     /// Consumed; the flag says a partial key is pending (wait `ESC_WAIT`).
@@ -98,14 +99,12 @@ pub struct Controller {
     dirty: bool,
     dsr: Option<Instant>,
     dsr_filter: CursorReportFilter,
-    use_dsr: bool,
     disabled: bool,
     outbox: Vec<u8>,
     stdout: File,
     modules: Vec<Box<dyn Module>>,
     events: Vec<Event>,
     notice: Vec<u8>,
-    seen_blocks: u64,
     llm: Arc<Llm>,
     tasks: TaskMaker,
     /// An answer is streaming: keys are buffered, Ctrl-C cancels.
@@ -135,15 +134,10 @@ fn spawn_job_poller(llm: Arc<Llm>, wake: Arc<File>) {
         std::thread::sleep(Duration::from_millis(500));
         let dead = llm.jobs.lock().is_ok_and(|mut j| j.newly_dead());
         if dead {
-            llm.job_poll
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            llm.job_poll.store(true, Relaxed);
             let _ = (&*wake).write(&[1]);
         }
     });
-}
-
-fn width() -> u16 {
-    crate::term::window_size().ws_col.max(1)
 }
 
 /// Whether prompt mode should be used at all for this environment.
@@ -203,14 +197,12 @@ impl Controller {
             dirty: false,
             dsr: None,
             dsr_filter: CursorReportFilter::default(),
-            use_dsr: true,
             disabled: false,
             outbox: Vec::new(),
             stdout,
             modules,
             events: Vec::with_capacity(8),
             notice: Vec::new(),
-            seen_blocks: 0,
             llm,
             tasks,
             task: None,
@@ -308,12 +300,9 @@ impl Controller {
     }
 
     /// A command block finished (called from the output thread).
-    pub fn on_block(&mut self, total: u64, block: &Block) {
-        if total != self.seen_blocks {
-            self.seen_blocks = total;
-            for m in &mut self.modules {
-                m.on_block_finished(block);
-            }
+    pub fn on_block(&mut self, block: &Block) {
+        for m in &mut self.modules {
+            m.on_block_finished(block);
         }
     }
 
@@ -357,7 +346,7 @@ impl Controller {
     }
 
     fn draw(&mut self) {
-        let _ = self.ed.draw(&mut self.stdout, width());
+        let _ = self.ed.draw(&mut self.stdout, cols());
         let _ = self.stdout.flush();
     }
 
@@ -368,7 +357,7 @@ impl Controller {
     /// Output that is going to the terminal while we are NOT in prompt mode;
     /// call after writing it. Returns whether the quiet timer should run.
     pub fn after_passthrough_output(&mut self, data: &[u8]) -> bool {
-        self.scan.feed(data, width());
+        self.scan.feed(data, cols());
         if std::mem::take(&mut self.scan.saw_cd) {
             self.dirty = false;
         }
@@ -384,7 +373,7 @@ impl Controller {
         }
         self.erase();
         let _ = self.stdout.write_all(data);
-        let w = width();
+        let w = cols();
         self.scan.feed(data, w);
         if self.scan.saw_a || self.scan.saw_b || self.scan.saw_cd {
             // bash is redrawing its prompt (A..B, or B alone after a resize of a
@@ -403,10 +392,10 @@ impl Controller {
             let _ = self.stdout.write_all(b"\r\n");
             self.scan.col = 0;
         }
+        // Stray output (background job...): ask bash to repaint its prompt below
+        // it (private key bound to redraw-current-line); the repaint carries
+        // OSC 133 A/B so we pick the line up again like at any prompt.
         self.scan.rows = 0; // readline repaints the last line only, from here
-                            // Stray output (background job...): ask bash to repaint its prompt below
-                            // it (private key bound to redraw-current-line); the repaint carries
-                            // OSC 133 A/B so we pick the line up again like at any prompt.
         self.scan.b_seen = false;
         self.leave(false);
         self.send(REDRAW_KEY);
@@ -425,7 +414,7 @@ impl Controller {
         };
         let mut text = String::new();
         for f in &jobs {
-            let (ok, t) = crate::llm::jobs::notice_text(f, width() as usize);
+            let (ok, t) = crate::llm::jobs::notice_text(f, cols() as usize);
             let (c, m) = if ok { ("32", "✓") } else { ("31", "✗") };
             if th.enabled {
                 text.push_str(&format!(" \x1b[{c}m{m}\x1b[0m {a}{t}{b}\r\n"));
@@ -434,17 +423,14 @@ impl Controller {
             }
         }
         if let Some(n) = notice {
-            let n = crate::llm::render::fit_line(&n, width() as usize);
+            let n = crate::llm::render::fit_line(&n, cols() as usize);
             text.push_str(&format!("{a}{n}{b}\r\n"));
         }
         // A prompt of several rows: go to its top, and leave as many rows
         // below the notice as readline will clear when it repaints.
-        let up = self.scan.rows;
-        let pre = self.prompt_top();
-        let pad = "\r\n".repeat(usize::from(up));
-        let _ = write!(self.stdout, "{pre}\x1b[J{text}{pad}");
-        self.scan.col = 0;
-        self.scan.rows = 0;
+        let pad = "\r\n".repeat(usize::from(self.scan.rows));
+        self.clear_prompt();
+        let _ = write!(self.stdout, "{text}{pad}");
         self.scan.b_seen = false;
         self.send(REDRAW_KEY);
         if shown {
@@ -469,7 +455,7 @@ impl Controller {
             return;
         }
         if self.task.is_none() {
-            let mut task = Some(self.tasks.make(self.ed.theme(), width()));
+            let mut task = Some(self.tasks.make(self.ed.theme(), cols()));
             let shared = task.as_ref().map(|t| t.shared.clone());
             // the model's approved command: typed into bash as if by the
             // user, but only into an empty line (nothing typed meanwhile);
@@ -486,10 +472,7 @@ impl Controller {
             let taken = self.modules.iter_mut().any(|m| m.on_resume(&mut task));
             if taken && task.is_none() {
                 // bash's prompt is on this line: the continued answer replaces it
-                let pre = self.prompt_top();
-                let _ = write!(self.stdout, "{pre}\x1b[J");
-                self.scan.col = 0;
-                self.scan.rows = 0;
+                self.clear_prompt();
                 self.leave(true);
                 self.task = shared;
                 return;
@@ -500,7 +483,7 @@ impl Controller {
         }
         self.prompt = true;
         self.running_cmd = None;
-        let w = width();
+        let w = cols();
         let (col, soft) = self.scan.input_start(w);
         self.ed.reset_screen_wrapped(col, soft, w);
         self.ed.hide_hint(col == 0 && self.scan.rows > 0);
@@ -515,10 +498,8 @@ impl Controller {
             self.ed.set_text(&format!("{} ", self.llm.prefix()));
         }
         let _ = self.stdout.write_all(b"\x1b[?2004h");
-        if self.use_dsr {
-            let _ = self.stdout.write_all(b"\x1b[6n");
-            self.dsr = Some(Instant::now());
-        }
+        let _ = self.stdout.write_all(b"\x1b[6n");
+        self.dsr = Some(Instant::now());
         self.draw();
         // a half-seen key that was held back belongs to the editor now
         let held = self.detect.reset();
@@ -526,9 +507,8 @@ impl Controller {
             self.typeahead.extend_from_slice(&held);
         }
         if !self.typeahead.is_empty() {
-            let mut ta = std::mem::take(&mut self.typeahead);
-            let n = ta.len();
-            self.on_input(&mut ta, n);
+            let ta = std::mem::take(&mut self.typeahead);
+            self.on_input(&ta);
         }
     }
 
@@ -545,43 +525,35 @@ impl Controller {
         }
     }
 
-    /// Bytes from the keyboard. `buf[..n]` is valid; passthrough may rewrite it.
-    pub fn on_input(&mut self, buf: &mut [u8], n: usize) -> Input {
+    /// Bytes from the keyboard.
+    pub fn on_input(&mut self, buf: &[u8]) -> Input {
         if let Some(t) = self.task.clone() {
-            return self.task_input(&t, buf, n);
+            return self.task_input(&t, buf);
         }
         if !self.prompt {
-            return self.running_input(buf, n);
+            return self.running_input(buf);
         }
         let mut ev = std::mem::take(&mut self.events);
         // the kitty form of the ask key is the plain control key for the editor
         let normal;
-        let data: &[u8] = match self.ask.and_then(|k| k.find(&buf[..n]).map(|r| (k, r))) {
+        let data: &[u8] = match self.ask.and_then(|k| k.find(buf).map(|r| (k, r))) {
             Some((k, (s, e))) if e - s > 1 => {
-                normal = [&buf[..s], &[k.byte()], &buf[e..n]].concat();
+                normal = [&buf[..s], &[k.byte()], &buf[e..]].concat();
                 &normal
             }
-            _ => &buf[..n],
+            _ => buf,
         };
         self.ed.input(data, &mut ev);
-        self.ed.poll(&mut ev);
+        self.ed.poll();
         self.handle_events(&mut ev);
         self.events = ev;
         Input::Handled(self.ed.has_pending_input())
     }
 
     /// Input while a task (a streaming answer) owns the screen.
-    fn task_input(&mut self, t: &TaskShared, buf: &[u8], n: usize) -> Input {
-        let mut data = buf[..n].to_vec();
-        if self.dsr.is_some() {
-            let mut out = Vec::with_capacity(n);
-            if self.dsr_filter.filter(&buf[..n], &mut out) {
-                self.dsr = None;
-                out.extend(self.dsr_filter.take_held());
-            }
-            data = out;
-        }
-        let wanted = t.keys_wanted.load(std::sync::atomic::Ordering::Relaxed);
+    fn task_input(&mut self, t: &TaskShared, buf: &[u8]) -> Input {
+        let data = self.strip_dsr(buf).unwrap_or_else(|| buf.to_vec());
+        let wanted = t.keys_wanted.load(Relaxed);
         if wanted && !data.contains(&0x03) {
             // the agent asks: one exact key decides, nothing is kept
             if !data.is_empty() {
@@ -594,7 +566,7 @@ impl Controller {
         }
         for b in data {
             if b == 0x03 {
-                t.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                t.cancel.store(true, Relaxed);
             } else if self.typeahead.len() < 65536 {
                 self.typeahead.push(b);
             }
@@ -603,29 +575,23 @@ impl Controller {
     }
 
     /// Input while a program runs (no prompt): forwarded, the ask key spotted.
-    fn running_input(&mut self, buf: &mut [u8], n: usize) -> Input {
+    fn running_input(&mut self, buf: &[u8]) -> Input {
         let mut held_out: Option<Vec<u8>> = None;
         match self.ask.filter(|_| self.ask_ready()) {
-            Some(k) => match self.detect.scan(k, &buf[..n]) {
-                overlay::Scan::Clear => {}
-                overlay::Scan::Hit(r) => return Input::Ask(Box::new(r)),
-                overlay::Scan::Forward(v) => held_out = Some(v),
+            Some(k) => match self.detect.scan(k, buf) {
+                overlay::Found::Clear => {}
+                overlay::Found::Hit(r) => return Input::Ask(Box::new(r)),
+                overlay::Found::Forward(v) => held_out = Some(v),
             },
             None if !self.detect.is_empty() => {
                 let mut v = self.detect.take_held();
-                v.extend_from_slice(&buf[..n]);
+                v.extend_from_slice(buf);
                 held_out = Some(v);
             }
             None => {}
         }
-        let src: &[u8] = held_out.as_deref().unwrap_or(&buf[..n]);
-        if let Some(t) = self.dsr {
-            let mut out = Vec::with_capacity(src.len());
-            let found = self.dsr_filter.filter(src, &mut out);
-            if found || t.elapsed() > DSR_TTL {
-                self.dsr = None;
-                out.extend(self.dsr_filter.take_held());
-            }
+        let src: &[u8] = held_out.as_deref().unwrap_or(buf);
+        if let Some(out) = self.strip_dsr(src) {
             if !self.detect.is_empty() {
                 // keep the Esc timer running for the held key start
                 self.send(&out);
@@ -642,11 +608,23 @@ impl Controller {
             self.send(&v);
             return Input::Handled(!self.detect.is_empty());
         }
-        if self.scan.b_seen && n > 0 {
-            self.dirty = buf[n - 1] != 0x03;
+        if self.scan.b_seen && !buf.is_empty() {
+            self.dirty = buf[buf.len() - 1] != 0x03;
             self.refuse_inject_if_dirty();
         }
-        Input::Forward(n)
+        Input::Forward
+    }
+
+    /// `src` without the reply to our cursor-position query; `None` when none
+    /// is pending.
+    fn strip_dsr(&mut self, src: &[u8]) -> Option<Vec<u8>> {
+        let t = self.dsr?;
+        let mut out = Vec::with_capacity(src.len());
+        if self.dsr_filter.filter(src, &mut out) || t.elapsed() > DSR_TTL {
+            self.dsr = None;
+            out.extend(self.dsr_filter.take_held());
+        }
+        Some(out)
     }
 
     /// The user typed into bash's line while the model's approved command
@@ -676,13 +654,7 @@ impl Controller {
 
     /// A plugin delivered something (async completion...).
     pub fn poll_plugins(&mut self) {
-        if self
-            .llm
-            .job_poll
-            .swap(false, std::sync::atomic::Ordering::Relaxed)
-            && self.prompt
-            && self.task.is_none()
-        {
+        if self.llm.job_poll.swap(false, Relaxed) && self.prompt && self.task.is_none() {
             self.job_window = Some(Instant::now());
             self.send(JOBS_KEY);
         }
@@ -707,8 +679,8 @@ impl Controller {
         if !self.prompt {
             return;
         }
+        self.ed.poll();
         let mut ev = std::mem::take(&mut self.events);
-        self.ed.poll(&mut ev);
         self.handle_events(&mut ev);
         self.events = ev;
     }
@@ -721,7 +693,7 @@ impl Controller {
     fn intercepted(&mut self, line: &str) {
         let mut notice = std::mem::take(&mut self.notice);
         notice.clear();
-        let mut task = Some(self.tasks.make(self.ed.theme(), width()));
+        let mut task = Some(self.tasks.make(self.ed.theme(), cols()));
         let shared = task.as_ref().map(|t| t.shared.clone());
         let handled = self
             .modules
@@ -729,14 +701,14 @@ impl Controller {
             .any(|m| m.on_intercept(line, &mut notice, &mut task));
         if handled && task.is_none() {
             // Answer comes from a worker thread; it writes the rows.
-            let _ = self.ed.draw_final(&mut self.stdout, width(), line);
+            let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
             self.leave(true);
             self.task = shared;
         } else if handled {
             // The typed line stays on screen, the notice follows,
             // and a bare Enter makes bash print a fresh prompt (its
             // line is empty: an empty block, which the tracker drops).
-            let _ = self.ed.draw_final(&mut self.stdout, width(), line);
+            let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
             let _ = self.stdout.write_all(b"\r\n");
             let dim = self.ed.theme().enabled;
             if dim {
@@ -762,16 +734,15 @@ impl Controller {
             match ev {
                 Event::CursorReport(_, c) => {
                     if self.dsr.take().is_some() && !left && c >= 1 && !self.scan.moved_after_b {
-                        let col = (c - 1).min(width() - 1);
+                        let col = (c - 1).min(cols() - 1);
                         if col != self.ed.start_col() {
                             self.erase();
                             let soft = self.scan.soft_rows;
-                            self.ed.reset_screen_wrapped(col, soft, width());
+                            self.ed.reset_screen_wrapped(col, soft, cols());
                             self.ed.hide_hint(col == 0 && self.scan.rows > 0);
                         }
                     }
                 }
-                Event::NeedRedraw => {}
                 Event::Submit(line) => {
                     self.prefill_watch = false;
                     if !left {
@@ -849,16 +820,18 @@ impl Controller {
         }
     }
 
-    /// CR and up to the first row of the prompt's last line.
-    fn prompt_top(&self) -> String {
-        match self.scan.rows {
-            0 => "\r".to_owned(),
-            n => format!("\r\x1b[{n}A"),
-        }
+    /// Go to the first row of the prompt's last line and clear from there.
+    fn clear_prompt(&mut self) {
+        let _ = match self.scan.rows {
+            0 => self.stdout.write_all(b"\r\x1b[J"),
+            n => write!(self.stdout, "\r\x1b[{n}A\x1b[J"),
+        };
+        self.scan.col = 0;
+        self.scan.rows = 0;
     }
 
-    /// Terminal resized: bash gets the new size via `apply`; we erase before
-    /// and redraw after so the region is consistent with what the terminal shows.
+    /// Terminal resized: bash gets the new size via `apply`; we erase before it
+    /// and wait for bash to repaint its prompt.
     pub fn resize(&mut self, apply: impl FnOnce()) {
         if self.task.is_some() {
             // bash idles in readline under the answer: a new size now makes it
@@ -866,27 +839,20 @@ impl Controller {
             self.winch_later = true;
             return;
         }
-        let mut wait_for_bash = false;
-        if self.prompt {
+        let prompt = self.prompt;
+        if prompt {
             // The terminal already reflowed our rows: erase with the new width.
-            wait_for_bash = self
-                .ed
-                .erase_resized(&mut self.stdout, width())
-                .unwrap_or(false);
+            let _ = self.ed.erase_resized(&mut self.stdout, cols());
         }
         apply();
-        if self.prompt && wait_for_bash {
+        if prompt {
             // readline repaints the prompt now: keys that arrive before it
             // must not be drawn over it; the next 133;B takes the line again
             self.leave(false);
             self.scan.b_seen = false;
-        } else if self.prompt {
-            self.draw();
         }
         if self.gate.is_open() {
-            self.gate
-                .resized
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.gate.resized.store(true, Relaxed);
             let _ = (&*self.tasks.wake).write(&[1]);
         }
     }
@@ -947,9 +913,8 @@ mod tests {
         let c = ctl();
         at_prompt(&c);
         let line = "x".repeat(300_000);
-        let mut buf = format!("{line}\r").into_bytes();
-        let n = buf.len();
-        let (r, out) = with(&c, Input::Forward(n), |g| g.on_input(&mut buf, n));
+        let buf = format!("{line}\r").into_bytes();
+        let (r, out) = with(&c, Input::Forward, |g| g.on_input(&buf));
         assert!(matches!(r, Input::Handled(_)));
         // typed into bash in one piece, written by the caller after unlocking
         assert!(out.len() > line.len() && out.ends_with(b"\r"));
@@ -961,13 +926,10 @@ mod tests {
         let c = ctl();
         at_prompt(&c);
         // Enter before the terminal answered the DSR
-        let mut b = b"\r".to_vec();
         with(&c, (), |g| {
-            g.on_input(&mut b, 1);
+            g.on_input(b"\r");
         });
-        let mut reply = b"\x1b[3;7R".to_vec();
-        let n = reply.len();
-        let (r, _) = with(&c, Input::Forward(n), |g| g.on_input(&mut reply, n));
+        let (r, _) = with(&c, Input::Forward, |g| g.on_input(b"\x1b[3;7R"));
         match r {
             Input::ForwardOwned(v) => assert!(v.is_empty(), "{v:?}"),
             _ => panic!("reply must not be forwarded"),
@@ -983,8 +945,7 @@ mod tests {
         assert!(!lock(&c).in_prompt());
         let (armed, _) = with(&c, true, |g| g.after_passthrough_output(B));
         assert!(!armed, "disabled for the rest of the session");
-        let mut k = b"a".to_vec();
-        let (r, _) = with(&c, Input::Handled(false), |g| g.on_input(&mut k, 1));
-        assert!(matches!(r, Input::Forward(_) | Input::ForwardOwned(_)));
+        let (r, _) = with(&c, Input::Handled(false), |g| g.on_input(b"a"));
+        assert!(matches!(r, Input::Forward | Input::ForwardOwned(_)));
     }
 }

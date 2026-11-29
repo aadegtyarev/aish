@@ -6,9 +6,6 @@
 //! the editor. A hook must never block: slow work is done elsewhere and its
 //! result delivered through a [`Handle`]; the editor drops results that were
 //! produced for an older version of the line (generation counter).
-//!
-//! The hooks are plain data in/out (keys, text, spans, rows), so the same
-//! shape can later be spoken to an out-of-process plugin.
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -21,7 +18,6 @@ use crate::theme::Theme;
 
 /// Whether a hook consumed its input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Handled {
     /// Consumed: no later plugin and not the core sees it.
     Yes,
@@ -33,19 +29,15 @@ pub enum Handled {
 
 /// Verdict of [`Plugin::on_submit`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SubmitAction {
     /// Let the line through.
     Submit,
     /// The host handles this line itself (reported as `Event::Intercepted`).
     Intercept,
-    /// Continue with this text instead.
-    Edit(String),
 }
 
 /// Look of a piece of a decoration row; the theme maps it to attributes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum RowStyle {
     /// Plain text.
     Normal,
@@ -169,11 +161,9 @@ pub struct Ctx<'a> {
     pub(crate) buf: &'a mut Buffer,
     pub(crate) theme: &'a Theme,
     pub(crate) handle: Handle,
-    pub(crate) redraw: bool,
 }
 
 impl Ctx<'_> {
-    /// The line.
     pub fn text(&self) -> &str {
         self.buf.text()
     }
@@ -190,7 +180,6 @@ impl Ctx<'_> {
     pub fn set_cursor(&mut self, c: usize) {
         self.buf.set_cursor(c);
     }
-    /// Insert at the cursor.
     pub fn insert(&mut self, s: &str) {
         self.buf.insert_str(s);
     }
@@ -212,17 +201,12 @@ impl Ctx<'_> {
     pub fn generation(&self) -> u64 {
         self.buf.rev()
     }
-    /// Colors and attributes in use.
     pub fn theme(&self) -> &Theme {
         self.theme
     }
     /// Handle for delivering results later.
     pub fn handle(&self) -> Handle {
         self.handle.clone()
-    }
-    /// Ask for a redraw even if nothing in the line changed.
-    pub fn request_redraw(&mut self) {
-        self.redraw = true;
     }
 }
 
