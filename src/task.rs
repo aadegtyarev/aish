@@ -61,7 +61,7 @@ pub enum Key {
 
 impl TaskShared {
     /// Input while the worker waits for a decision. It counts only when the
-    /// chunk is exactly one key (Enter, `s`, `a`, lone Esc), the prompt has
+    /// chunk is exactly one key (Enter, `s`, lone Esc), the prompt has
     /// been up for `KEY_DELAY` and nothing else was typed in the last
     /// `KEY_QUIET` (so typing "yes" or "nah" never decides). Anything else
     /// asks the worker to show the hint.
@@ -75,7 +75,7 @@ impl TaskShared {
         }
         let key = match data {
             [b'\r'] | [b'\n'] => Some(b'\r'),
-            [k @ (b's' | b'a' | 0x1b)] => Some(*k),
+            [k @ (b's' | 0x1b)] => Some(*k),
             _ => None,
         };
         match key {

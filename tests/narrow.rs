@@ -1372,7 +1372,7 @@ fn run_prompt_fits_the_width_and_stays_dim() {
             assert!(
                 t.scr
                     .row_text(hint)
-                    .contains("Enter run · s session · a always · Esc no"),
+                    .contains("Enter run · s session · Esc no"),
                 "{}",
                 t.scr.dump()
             );

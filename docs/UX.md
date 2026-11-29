@@ -181,7 +181,7 @@ $ cargo build 2>&1 | tail -30               ← in the input line; Enter runs it
   - `ask` (default): a dim prompt under the answer, one key decides:
     ```
     │ ▶ apt list --upgradable
-    │   Enter run · s session · a always · Esc no
+    │   Enter run · s session · Esc no
     ```
     The command is shown as it is (control and bidi characters are refused, long
     commands wrap with the bar, at most 12 rows; the hint gets shorter on a narrow
@@ -194,8 +194,8 @@ $ cargo build 2>&1 | tail -30               ← in the input line; Enter runs it
     runs and the model is told so. If bash never starts the line (a syntax error, an
     unfinished quote you cancel), the model is told it did not run; what you run
     next is never taken for its result. **s** — the model runs commands without asking
-    until aish exits and switches to `judge` (see below). **a** — the same, and `run: judge` is saved to the config
-    (a targeted edit). **Esc** — declined: the model is told, it continues.
+    until aish exits and switches to `judge` (see below). There is no "always" key: a lasting
+    `run: judge` is a deliberate `aish run judge --save`. **Esc** — declined: the model is told, it continues.
   - The prompt shows the whole command as it will be typed (newlines as `⏎`, edge or
     repeated blanks as `·`/`·×N`). In every mode, before anything is shown or
     judged, a command of more than 12 rows or 1000 characters is refused ("command

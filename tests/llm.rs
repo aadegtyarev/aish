@@ -1565,8 +1565,7 @@ fn run_once_types_the_command_and_the_model_gets_exit_and_output() {
     p.send("? do it\r").unwrap();
     p.expect("▶ ").unwrap();
     p.expect("basename").unwrap();
-    p.expect("Enter run · s session · a always · Esc no")
-        .unwrap();
+    p.expect("Enter run · s session · Esc no").unwrap();
     assert_eq!(m.requests().len(), 1, "waits for the user");
     settle();
     p.send("\r").unwrap();
@@ -1637,7 +1636,7 @@ fn s_switches_the_session_to_judge() {
 }
 
 #[test]
-fn a_persists_run_judge_in_the_config() {
+fn there_is_no_always_key() {
     let home = TempDir::new().unwrap();
     let m = stepped("chat", run_steps(&[PRINT]));
     let mut p = with_run(&home, &m, "# my note\n");
@@ -1647,14 +1646,14 @@ fn a_persists_run_judge_in_the_config() {
     p.expect("Enter run").unwrap();
     settle();
     p.send("a").unwrap();
+    p.expect("press Enter, s or Esc").unwrap();
+    assert_eq!(m.requests().len(), 1, "a decides nothing");
+    std::thread::sleep(Duration::from_millis(900));
+    p.send("\r").unwrap();
     p.expect("out-42\r\n").unwrap();
     p.expect("all-done").unwrap();
     p.expect("E> ").unwrap();
-    let c = cfg_text(&home);
-    assert!(
-        c.contains("\nrun: judge\n") && c.contains("# my note"),
-        "{c}"
-    );
+    assert!(!cfg_text(&home).contains("run:"));
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 }
@@ -2169,7 +2168,7 @@ fn typing_words_at_the_prompt_never_decides() {
     settle();
     for word in ["yes", "nah", "ok, go ahead"] {
         p.send(word).unwrap();
-        p.expect("press Enter, s, a or Esc").unwrap();
+        p.expect("press Enter, s or Esc").unwrap();
         std::thread::sleep(Duration::from_millis(900));
     }
     // typed one letter at a time, then Enter right after: still nothing

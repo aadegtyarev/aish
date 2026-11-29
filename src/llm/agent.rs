@@ -1445,7 +1445,7 @@ fn judge_note(task: &Task, verdict: &str, reason: &str) {
 /// list, DENY refuses it, the rest asks the user with the reason in view).
 fn approve(llm: &Llm, task: &Task, cmd: &str, listed: bool, question: &str, cwd: &str) -> Approval {
     let mode = llm.run_mode();
-    // `s`/`a` switch to judge; in judge mode there is nothing to grant
+    // `s` switches to judge for the session; in judge mode there is nothing to grant
     let grant = mode == RunMode::Ask;
     let mut reason: Option<String> = None;
     if mode == RunMode::Judge {
@@ -1475,16 +1475,16 @@ fn approve(llm: &Llm, task: &Task, cmd: &str, listed: bool, question: &str, cwd:
 }
 
 const RUN_HINTS_GRANT: &[&str] = &[
-    "Enter run · s session · a always · Esc no",
-    "Enter run · s · a always · Esc",
-    "Enter · s · a · Esc",
-    "⏎ s a Esc",
+    "Enter run · s session · Esc no",
+    "Enter run · s · Esc",
+    "Enter · s · Esc",
+    "⏎ s Esc",
 ];
 const RUN_HINTS: &[&str] = &["Enter run · Esc no", "Enter · Esc", "⏎ Esc"];
 const INSERT_HINTS: &[&str] = &["Enter insert · Esc no", "Enter · Esc", "⏎ Esc"];
 
-/// Show `cmd` with a hint row and wait for the user's key. `grant`: `s` and
-/// `a` switch the run mode to judge.
+/// Show `cmd` with a hint row and wait for the user's key. `grant`: `s`
+/// switches the run mode to judge for the session.
 fn confirm_with(
     task: &Task,
     cmd: &str,
@@ -1503,7 +1503,7 @@ fn confirm_with(
         task.write(&out);
     };
     let hint_keys = if grant {
-        "press Enter, s, a or Esc"
+        "press Enter, s or Esc"
     } else {
         "press Enter or Esc"
     };
@@ -1523,14 +1523,9 @@ fn confirm_with(
                 end(Some("declined"));
                 return Approval::Declined;
             }
-            Key::Press(k @ (b's' | b'a')) if grant => {
+            Key::Press(b's') if grant => {
                 llm.set_run_mode(RunMode::Judge);
-                let kept = k == b'a' && super::cmd::save_run(llm, RunMode::Judge);
-                end(if k == b'a' && !kept {
-                    Some("session only: config unchanged")
-                } else {
-                    None
-                });
+                end(None);
                 return Approval::Go;
             }
             Key::Press(_) => {}

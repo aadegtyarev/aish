@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- The approval prompt of a changing command no longer offers `a always`: `s` grants the session
+  (judge mode until aish exits); a lasting `run: judge` is `aish run judge --save`.
+
 ## [0.4.11] - 2026-11-29
 
 ### Changed
