@@ -115,7 +115,7 @@ pub struct Controller {
     /// We poked the shell about a finished job: swallow its own report line.
     job_window: Option<Instant>,
     prefill_watch: bool,
-    job_lines: crate::llm::jobs::LineStripper,
+    job_lines: super::linestrip::LineStripper,
     typeahead: Vec<u8>,
     /// The key that asks the model (None = off).
     ask: Option<AskKey>,

@@ -138,7 +138,7 @@ impl Model {
             return None;
         }
         let (llm, tracker) = (self.llm.clone(), self.tracker.clone());
-        let run = move |t| ask::run_task(t, move |t| agent::resume(&llm, &tracker, t));
+        let run = move |t| crate::task::run_task(t, move |t| agent::resume(&llm, &tracker, t));
         Some(spawned(mk(), run))
     }
 
@@ -173,7 +173,7 @@ impl Model {
         if form == Form::Help {
             let p = llm.prefix();
             let s = spawned(mk(), |t| {
-                ask::run_task(t, move |t| {
+                crate::task::run_task(t, move |t| {
                     let w = usize::from(t.cols).saturating_sub(3).max(10);
                     write_rows(t, &cmd::form_lines(w, p));
                     None
@@ -197,7 +197,7 @@ impl Model {
         };
         let tracker = self.tracker.clone();
         let s = spawned(mk(), |t| match form {
-            Form::Compact => ask::run_task(t, move |t| {
+            Form::Compact => crate::task::run_task(t, move |t| {
                 let _turn = llm.turn.lock().unwrap_or_else(|e| e.into_inner());
                 compact::run_command(&llm, &target, t);
                 None
@@ -215,7 +215,7 @@ fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, 
     match cmd::parse(line) {
         Cmd::Status => {
             let llm = llm.clone();
-            ask::run_task(t, move |t| {
+            crate::task::run_task(t, move |t| {
                 let r = Renderer::new(&t.theme, t.cols);
                 let mut b = Vec::new();
                 for l in cmd::status_lines(&llm) {
@@ -237,7 +237,7 @@ fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, 
         },
         Cmd::Find(q) => {
             let tracker = tracker.clone();
-            ask::run_task(t, move |t| {
+            crate::task::run_task(t, move |t| {
                 let ls = tracker.lock().map_or_else(
                     |_| Vec::new(),
                     |b| find::user_lines(b.blocks().newest_first(), &q),
@@ -249,7 +249,7 @@ fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, 
         cmd => {
             // (on a worker, like status: the editor finishes its own line first)
             let llm = llm.clone();
-            ask::run_task(t, move |t| {
+            crate::task::run_task(t, move |t| {
                 let w = usize::from(t.cols).saturating_sub(3).max(10);
                 write_rows(t, &cmd::run(&llm, &cmd, w));
                 None

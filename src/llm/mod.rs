@@ -30,7 +30,7 @@ pub mod web;
 /// What a cancelled turn shows.
 const STOP: &str = "⏹";
 
-/// Lock that survives a panic elsewhere: `run_task` catches panics, so a
+/// Lock that survives a panic elsewhere: `task::run_task` catches panics, so a
 /// poisoned lock must not turn memory or the agent into a no-op.
 pub(crate) trait Locked<T> {
     fn locked(&self) -> MutexGuard<'_, T>;

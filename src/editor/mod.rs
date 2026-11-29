@@ -2,5 +2,6 @@
 //! bash PTY. `ctl` is the I/O controller, `scan` follows the output stream.
 
 pub mod ctl;
+pub mod linestrip;
 pub mod overlay;
 pub mod scan;

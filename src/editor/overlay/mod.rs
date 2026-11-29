@@ -219,7 +219,7 @@ impl Overlay {
             self.s.tracker.clone(),
             self.s.screen.clone(),
         );
-        ask::run_task(task, move |t| {
+        crate::task::run_task(task, move |t| {
             ask::overlay_answer(&llm, &tracker, &target, &screen, &q, t)
         });
         self.st = St::Streaming { shared };

@@ -281,6 +281,28 @@ impl TaskMaker {
     }
 }
 
+/// Run `f` on a worker thread; a panic must not leave the terminal waiting:
+/// the task's drop guard (or this) hands the prompt back with `f`'s prefill.
+pub fn run_task(task: Task, f: impl FnOnce(&Task) -> Option<String> + Send + 'static) {
+    std::thread::spawn(move || {
+        // a panic here is caught below: the panic hook must not touch the terminal
+        crate::term::IN_GUARD.with(|x| x.set(true));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&task)));
+        match r {
+            Ok(prefill) => task.finish(prefill),
+            Err(e) => {
+                let msg = e
+                    .downcast_ref::<&str>()
+                    .map(|s| (*s).to_owned())
+                    .or_else(|| e.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                tracing::error!("ask worker panicked: {msg}");
+                task.finish(None);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
