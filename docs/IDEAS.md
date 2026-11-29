@@ -9,6 +9,11 @@
   is tested).
 - 0.4.10 leftovers are not cleaned: random `~/.cache/aish/s-*` directories on servers and the
   laptop's `<state>/aish/ssh/` markers (only 0.4.10 made them).
+- Two import edges left after the cleanup: `llm::ask` ↔ `llm::agent` (`SYSTEM`, `masked_history`
+  one way, `drive`/`start_turn` the other) and `status` → `llm` (only for the `Locked` trait).
+- A `$VAR` added to the config's keys while aish runs is watched for `export` only after a restart.
+- `narrow::ghost_longer_than_the_line_wraps_cleanly_and_leaves_no_residue` failed once under heavy
+  load and passed on rerun; watch for it in CI.
 
 ## Deferred on purpose
 
