@@ -473,6 +473,26 @@ fn init_ssh_writes_the_setting() {
 }
 
 #[test]
+fn init_without_models_skips_the_alias_question_quietly() {
+    let home = tempfile::tempdir().unwrap();
+    let none = "http://127.0.0.1:9/v1";
+    let run = |args: &[&str]| {
+        let mut c = aish_cmd(home.path(), "");
+        c.args(args)
+            .env("AISH_PROBE_OLLAMA", none)
+            .env("AISH_PROBE_LMSTUDIO", none)
+            .env("AISH_PROBE_LLAMACPP", none);
+        let o = c.output().unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let full = run(&["init", "--yes"]);
+    assert!(full.contains("config not created"), "{full}");
+    assert!(!full.contains("no config yet"), "{full}");
+    // asked for on its own, it says why it cannot
+    assert!(run(&["init", "ssh", "--yes"]).contains("no config yet: run aish init first"));
+}
+
+#[test]
 fn rc_defines_the_alias_only_when_on() {
     for (on, cfg) in [(true, "ssh: {alias: on}\n"), (false, "ssh: {alias: off}\n")] {
         let home = tempfile::tempdir().unwrap();

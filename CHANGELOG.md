@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- `aish init` with no models found no longer prints "no config yet: run aish init first" in the middle of
+  itself: the ssh alias question is skipped quietly (`aish init ssh` alone still says why).
+
 ## [0.4.12] - 2026-11-29
 
 ### Changed

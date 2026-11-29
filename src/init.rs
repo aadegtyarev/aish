@@ -245,6 +245,11 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
             );
             return 1;
         }
+        if !crate::config::config_path().is_some_and(|p| p.exists()) {
+            let st = style();
+            println!("{}no config yet: run aish init first{}", st.dim, st.off);
+            return 0;
+        }
         return ssh_step(!yes_all);
     }
     if remove {
@@ -358,15 +363,14 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
 }
 
 /// The `ssh: {alias}` question: `alias ssh='aish ssh'` in aish's shells. The
-/// default is the current setting; without `prompt` nothing changes.
+/// default is the current setting; without `prompt` nothing changes; without a
+/// config there is nothing to set (and none is made for it).
 fn ssh_step(prompt: bool) -> i32 {
-    let st = style();
     let Some(path) = crate::config::config_path() else {
         eprintln!("aish: no HOME");
         return 1;
     };
     let Ok(src) = std::fs::read_to_string(&path) else {
-        println!("{}no config yet: run aish init first{}", st.dim, st.off);
         return 0;
     };
     let on = crate::config::Config::parse(&src).is_ok_and(|c| c.ssh.alias_on());
