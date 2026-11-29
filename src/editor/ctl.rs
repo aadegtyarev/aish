@@ -315,7 +315,12 @@ impl Controller {
     /// the shell about a finished job, its own `[1]+ Done ...` line goes.
     pub fn job_filter(&mut self, out: &mut Vec<u8>) {
         if self.job_window.is_some_and(|t| t.elapsed() < JOB_WINDOW) {
-            *out = self.job_lines.strip(out);
+            let jobs = self
+                .tracker
+                .lock()
+                .map(|t| t.jobs.known())
+                .unwrap_or_default();
+            *out = self.job_lines.strip(out, &jobs);
         } else {
             let held = self.job_lines.finish();
             if !held.is_empty() {

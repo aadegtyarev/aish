@@ -86,6 +86,12 @@ impl Jobs {
         fin
     }
 
+    /// Live jobs and the ones that just ended: `(id, command)`.
+    pub fn known(&self) -> Vec<(u32, String)> {
+        let all = self.list.iter().chain(self.gone.iter().map(|(j, _)| j));
+        all.map(|j| (j.id, j.command.clone())).collect()
+    }
+
     /// One line per job for the model.
     pub fn describe(&self) -> String {
         if self.list.is_empty() {
