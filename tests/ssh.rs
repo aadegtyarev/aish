@@ -16,14 +16,17 @@ const KEY: &str = "sk-REAL-KEY-123";
 const BRAVE: &str = "BRAVE-REAL-456";
 
 /// The fake ssh: logs its arguments; a master start and `-O` calls just succeed
-/// (`-O forward` prints a port), anything else runs on the "server".
+/// (`-O forward` prints a port, unless ClearAllForwardings cancels it, as in real ssh),
+/// anything else runs on the "server".
 const FAKE_SSH: &str = r#"#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
-case " $* " in *" -fN "*) exit 0 ;; esac
+all=" $* "
+case "$all" in *" -fN "*) exit 0 ;; esac
 op=
 while :; do
   case "$1" in -S|-o|-R|-p|-F) shift 2 ;; -t|-T) shift ;; -O) op=$2; shift 2 ;; *) break ;; esac
 done
+case "$all" in *ClearAllForwardings=yes*) [ "$op" = forward ] && exit 255 ;; esac
 [ "$op" = forward ] && { echo 4242; exit 0; }
 [ -n "$op" ] && exit 0
 shift

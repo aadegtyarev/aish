@@ -136,7 +136,7 @@ impl Master {
 
     fn ssh(&self) -> Command {
         let mut c = Command::new("ssh");
-        c.arg("-S").arg(&self.sock).args(MUX);
+        c.arg("-S").arg(&self.sock);
         c
     }
 
@@ -181,6 +181,7 @@ impl Master {
         let st = self
             .ssh()
             .arg("-t")
+            .args(MUX)
             .args(&self.args)
             .arg(format!("sh -c {}", quote(script)))
             .status();
@@ -189,7 +190,7 @@ impl Master {
 
     /// Plain ssh with the user's arguments over the master.
     fn plain(&self) -> i32 {
-        exit_code(self.ssh().args(&self.args).status())
+        exit_code(self.ssh().args(MUX).args(&self.args).status())
     }
 
     /// Forward a port on the server's loopback to the gateway socket; the port.
