@@ -28,8 +28,17 @@ pub struct Skill {
     pub err: Option<String>,
 }
 
+/// The pin name of the built-in skill that writes skills.
+pub const PIN_NEW: &str = "new-skill";
+
+impl Skill {
+    pub fn valid(&self) -> bool {
+        self.err.is_none()
+    }
+}
+
 pub fn reserved(n: &str) -> bool {
-    matches!(n, "all" | "new-skill")
+    matches!(n, "all" | PIN_NEW)
 }
 
 pub fn valid_name(n: &str) -> bool {
@@ -199,7 +208,7 @@ pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
         return String::new();
     };
     let (c, all) = &*l;
-    let ok: Vec<&Skill> = all.iter().filter(|s| s.err.is_none()).collect();
+    let ok: Vec<&Skill> = all.iter().filter(|s| s.valid()).collect();
     if ok.is_empty() {
         return String::new();
     }
@@ -218,14 +227,14 @@ pub fn context(llm: &Llm, q: &str, cwd: &str) -> String {
 pub fn pinned_text(llm: &Llm, c: &SkillsCfg, all: &[Skill]) -> String {
     let pins = llm.pinned.locked().clone();
     let body = |n: &String| match n.as_str() {
-        "new-skill" => Some(
+        PIN_NEW => Some(
             NEW_SKILL
                 .replace("{desc}", &c.desc.to_string())
                 .replace("{body}", &c.body.to_string()),
         ),
         _ => all
             .iter()
-            .find(|s| &s.name == n && s.err.is_none())
+            .find(|s| &s.name == n && s.valid())
             .map(|s| s.body.clone()),
     };
     let t: String = pins
@@ -267,21 +276,17 @@ pub fn attach(llm: &Llm, q: &str, tools: bool) -> Option<(Option<String>, Vec<St
                 pins.remove(&x);
                 off.push(x);
             }
-        } else if n == "all" || n == "new-skill" || all.iter().any(|s| s.name == n) {
+        } else if n == "all" || n == PIN_NEW || all.iter().any(|s| s.name == n) {
             let names: Vec<&str> = match n {
                 "all" => all
                     .iter()
-                    .filter(|s| s.err.is_none())
+                    .filter(|s| s.valid())
                     .map(|s| s.name.as_str())
                     .collect(),
                 n => vec![n],
             };
             for x in names {
-                match all
-                    .iter()
-                    .find(|s| s.name == x)
-                    .filter(|_| x != "new-skill")
-                {
+                match all.iter().find(|s| s.name == x).filter(|_| x != PIN_NEW) {
                     Some(Skill { err: Some(e), .. }) => notes.push(format!("{e}: {x}")),
                     None if !tools => notes.push("new-skill needs a model with tools".into()),
                     _ if pins.insert(x.into()) => on.push(x.to_owned()),

@@ -70,6 +70,7 @@ fn alias(id: &str) -> String {
 }
 
 #[derive(Serialize)]
+/// `{id, effort}`: a provider's model and a role's pick.
 struct CfgModel {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,16 +89,9 @@ struct CfgProvider {
 }
 
 #[derive(Serialize)]
-struct CfgRole {
-    id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    effort: Option<String>,
-}
-
-#[derive(Serialize)]
 struct Cfg {
     providers: Vec<CfgProvider>,
-    roles: BTreeMap<&'static str, CfgRole>,
+    roles: BTreeMap<&'static str, CfgModel>,
 }
 
 /// Unique config alias for each model id of one provider (`a:b` -> `a-b`, `a-b-2`...).
@@ -225,7 +219,7 @@ pub fn build_with(
     if let Some((f, m, a)) = complete {
         roles.insert(
             "complete",
-            CfgRole {
+            CfgModel {
                 id: format!("{}/{a}", f.id),
                 effort: None,
             },
@@ -247,7 +241,7 @@ pub fn build_with(
     if let Some((id, effort, label)) = pick {
         roles.insert(
             "chat",
-            CfgRole {
+            CfgModel {
                 id,
                 effort: effort.map(Into::into),
             },

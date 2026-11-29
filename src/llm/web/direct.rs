@@ -1,9 +1,6 @@
 //! Our own page fetch: public hosts only, vetted at connect time, every
 //! redirect hop re-checked, size and time limited, no cookies.
 
-use std::io::Read;
-use std::time::Duration;
-
 use super::html;
 use super::ssrf::Vetted;
 use super::BODY_CAP;
@@ -25,27 +22,19 @@ fn is_text_type(ct: &str) -> bool {
 /// Short reason for a transport error (the resolver's refusal included).
 fn reason(e: &ureq::Error) -> String {
     match e {
-        ureq::Error::Status(c, _) => format!("http {c}"),
-        ureq::Error::Transport(t) => {
-            let s = t.to_string();
-            if s.contains("blocked") {
-                "blocked: not a public address".to_owned()
-            } else {
-                super::short_err(e)
-            }
+        ureq::Error::Transport(t) if t.to_string().contains("blocked") => {
+            "blocked: not a public address".to_owned()
         }
+        _ => super::short_err(e),
     }
 }
 
 pub fn fetch(start: &str, allow: &[String]) -> Result<Page, String> {
-    let agent = ureq::AgentBuilder::new()
+    let agent = super::agent_builder()
         .resolver(Vetted {
             allow: allow.to_vec(),
         })
         .redirects(0)
-        .timeout_connect(Duration::from_secs(5))
-        .timeout(Duration::from_secs(15))
-        .user_agent("Mozilla/5.0 (compatible; aish)")
         .build();
     let mut url = url::Url::parse(start).map_err(|_| "invalid URL".to_owned())?;
     for _ in 0..=MAX_HOPS {
@@ -74,12 +63,7 @@ pub fn fetch(start: &str, allow: &[String]) -> Result<Page, String> {
         if !is_text_type(&ct) {
             return Err(format!("unsupported content type {ct}"));
         }
-        let mut buf = Vec::new();
-        resp.into_reader()
-            .take(BODY_CAP as u64)
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("read: {e}"))?;
-        let body = String::from_utf8_lossy(&buf);
+        let body = super::read_text(resp, BODY_CAP)?;
         let is_html = ct.contains("html") && !body.trim_start().starts_with(['{', '[']);
         let text = if is_html {
             html::to_text(&body, Some(&url))

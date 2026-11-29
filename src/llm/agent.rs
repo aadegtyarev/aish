@@ -22,8 +22,8 @@ use super::mask::mask;
 use super::render::{fit_line, one_line, run_rows, unsafe_cmd, Renderer};
 use super::skills;
 use super::web::{self, Web};
-use super::Locked;
 use super::{Llm, Target};
+use super::{Locked, STOP};
 use crate::blocks::{Block, BlockTracker};
 use crate::config::{PromptEdit, RunMode};
 use crate::fsio::write_atomic;
@@ -286,8 +286,8 @@ pub fn request_parts(llm: &Llm, overlay: bool, o: &Offer) -> (String, Vec<Tool>)
         .filter(|s| match s.name {
             "skill" => sk
                 .as_deref()
-                .is_some_and(|(c, v)| c.auto_on() && v.iter().any(|s| s.err.is_none())),
-            "skill_save" => sk.is_some() && llm.pinned.locked().contains("new-skill"),
+                .is_some_and(|(c, v)| c.auto_on() && v.iter().any(|s| s.valid())),
+            "skill_save" => sk.is_some() && llm.pinned.locked().contains(skills::PIN_NEW),
             "run" => run.is_some(),
             "read_file" => files,
             "web_search" => o.search,
@@ -323,11 +323,6 @@ pub struct Turn {
     pub overlay: bool,
 }
 
-#[derive(Debug, Clone)]
-pub struct Bg {
-    pub log: PathBuf,
-}
-
 /// A turn paused on a command the user has to run.
 #[derive(Debug)]
 pub struct Pending {
@@ -335,7 +330,7 @@ pub struct Pending {
     call_id: String,
     /// The text put into the input line.
     proposed: String,
-    bg: Option<Bg>,
+    bg: Option<PathBuf>,
     at: Instant,
     stage: Stage,
 }
@@ -361,7 +356,7 @@ enum ToolOut {
     /// Result for the model and what to show to the user.
     Done { result: String, shown: String },
     /// Put into the input line; the turn pauses.
-    Handoff { line: String, bg: Option<Bg> },
+    Handoff { line: String, bg: Option<PathBuf> },
     /// `insert`: the user agrees, then it is put into the input line.
     Insert { line: String },
     /// `ask`: shown to the user; the turn pauses for the answer.
@@ -372,7 +367,7 @@ enum ToolOut {
     /// The model wants to run it in the user's bash (`run: ask|judge`).
     Run {
         line: String,
-        bg: Option<Bg>,
+        bg: Option<PathBuf>,
         /// What the user is shown and the hard list judged.
         cmd: String,
         /// On the hard list.
@@ -901,7 +896,7 @@ fn tool_skill_save(llm: &Llm, v: &Value) -> ToolOut {
     let (Some(l), Some(dir)) = (skills::loaded(llm), llm.skills_dir()) else {
         return fail("skills are off");
     };
-    if !llm.pinned.locked().contains("new-skill") {
+    if !llm.pinned.locked().contains(skills::PIN_NEW) {
         return fail("not available: the user has not loaded @new-skill");
     }
     if !skills::valid_name(&name) {
@@ -990,7 +985,7 @@ fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
         let n = format!("{}-{n}", std::process::id());
         let log = dir.join(format!("{n}.log"));
         let line = format!("{} &>{} &", cmd.trim_end(), shell_path(&log));
-        (line, Some(Bg { log }))
+        (line, Some(log))
     } else {
         (cmd.clone(), None)
     };
@@ -1084,7 +1079,7 @@ enum Calls {
     /// Cancelled or out of steps: the turn ends.
     Stop,
     /// The user has to act: call id, line, background job, where it waits.
-    Paused(String, String, Option<Bg>, Stage),
+    Paused(String, String, Option<PathBuf>, Stage),
 }
 
 /// The agent loop for one turn. Returns the text for the input line.
@@ -1127,7 +1122,7 @@ impl Drive<'_> {
         let task = self.task;
         loop {
             if task.cancelled() {
-                note_only(task, "⏹");
+                note_only(task, STOP);
                 return None;
             }
             let (res, mut s) = self.stream_once();
@@ -1236,7 +1231,7 @@ impl Drive<'_> {
         let (task, llm) = (self.task, self.llm);
         let mut out = Vec::new();
         if matches!(e, Error::Cancelled) {
-            s.r.note("⏹", &mut out);
+            s.r.note(STOP, &mut out);
             task.write(&out);
             return Flow::Stop;
         }
@@ -1320,7 +1315,7 @@ impl Drive<'_> {
             overlay: self.turn.overlay,
             web: self.web.as_ref(),
         };
-        let mut paused: Option<(String, String, Option<Bg>, Stage)> = None;
+        let mut paused: Option<(String, String, Option<PathBuf>, Stage)> = None;
         for c in calls {
             if paused.is_some() {
                 self.turn.msgs.push(Message::tool_result(
@@ -1330,8 +1325,7 @@ impl Drive<'_> {
                 continue;
             }
             if task.cancelled() {
-                note_only(task, "⏹");
-                return Calls::Stop;
+                return stopped(task);
             }
             self.turn.steps += 1;
             if self.turn.steps > MAX_STEPS {
@@ -1345,8 +1339,7 @@ impl Drive<'_> {
             match out {
                 ToolOut::Done { result, shown } => {
                     if task.cancelled() {
-                        note_only(task, "⏹");
-                        return Calls::Stop;
+                        return stopped(task);
                     }
                     note_only(task, &shown);
                     self.turn.msgs.push(Message::tool_result(&c.id, result));
@@ -1357,8 +1350,7 @@ impl Drive<'_> {
                 ToolOut::Insert { line } => match confirm_with(task, &line, None, INSERT_HINTS, false, llm) {
                     Approval::Go => paused = Some((c.id.clone(), line, None, Stage::Prefilled)),
                     Approval::Cancelled => {
-                        note_only(task, "⏹");
-                        return Calls::Stop;
+                        return stopped(task);
                     }
                     _ => self.turn.msgs.push(Message::tool_result(
                         &c.id,
@@ -1377,8 +1369,7 @@ impl Drive<'_> {
                     listed,
                 } => match approve(llm, task, &cmd, listed, &self.turn.q, &cwd_of(self.tracker)) {
                     Approval::Cancelled => {
-                        note_only(task, "⏹");
-                        return Calls::Stop;
+                        return stopped(task);
                     }
                     Approval::Declined => self.turn.msgs.push(Message::tool_result(
                         &c.id,
@@ -1591,6 +1582,12 @@ fn search_notes(r: &Renderer, searches: &[String], out: &mut Vec<u8>) {
     }
 }
 
+/// The user cancelled: say so and end the turn.
+fn stopped(task: &Task) -> Calls {
+    note_only(task, STOP);
+    Calls::Stop
+}
+
 pub(super) fn note_only(task: &Task, text: &str) {
     let r = Renderer::new(&task.theme, task.cols);
     let mut out = Vec::new();
@@ -1660,7 +1657,7 @@ impl Pending {
                 "The user edited the command before running it. What they actually ran: {ran}\n"
             ));
         }
-        if let Some(bg) = &self.bg {
+        if let Some(log) = &self.bg {
             let id = block
                 .output
                 .trim_start()
@@ -1669,13 +1666,13 @@ impl Pending {
                 .and_then(|n| n.parse::<u32>().ok());
             res.push_str(&format!(
                 "Started in the background (exit {code}); output goes to {}.",
-                bg.log.display()
+                log.display()
             ));
             if let Some(id) = id {
                 res.push_str(&format!(
                     " Job number: {id}: use job_output({id}) and jobs()."
                 ));
-                llm.jobs.locked().link(id, bg.log.clone());
+                llm.jobs.locked().link(id, log.clone());
             }
         } else if typed {
             let status = match block.exit_code {
@@ -2030,10 +2027,7 @@ mod tests {
         let d = tempfile::TempDir::new().unwrap();
         let cfg = d.path().join("config.yaml");
         std::fs::write(&cfg, "memory: 20\nsystem: {append: EXTRA}\n").unwrap();
-        let llm = Llm {
-            path: Some(cfg.clone()),
-            ..Arc::try_unwrap(Llm::new()).ok().unwrap()
-        };
+        let llm = Llm::at(cfg.clone());
         let on = Offer {
             tools: true,
             native: false,
@@ -2058,10 +2052,7 @@ mod tests {
             sys.contains("save it with memory in that turn") && e < m && sys.ends_with("10.0.0.5")
         );
         std::fs::write(&cfg, "memory: off\nsystem: {replace: BASE}\n").unwrap();
-        let llm = Llm {
-            path: Some(cfg),
-            ..Arc::try_unwrap(Llm::new()).ok().unwrap()
-        };
+        let llm = Llm::at(cfg);
         let (sys, tools) = request_parts(&llm, false, &on);
         assert!(sys.starts_with("BASE") && !sys.contains("NAS") && !sys.contains("with memory"));
         assert!(tools.iter().all(|t| t.name != "memory"));

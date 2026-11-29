@@ -664,10 +664,10 @@ fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
             }
         }
     }
-    if pins.contains("new-skill") {
+    if pins.contains(super::skills::PIN_NEW) {
         v.push(Ln("◆ new-skill".into(), " built in".into()));
     }
-    let ok: Vec<_> = all.iter().filter(|s| s.err.is_none()).collect();
+    let ok: Vec<_> = all.iter().filter(|s| s.valid()).collect();
     let n = chars(&super::skills::catalog(&ok, &[], 0));
     let auto = if c.auto_on() { "auto" } else { "manual" };
     v.push(Ln::dim(format!("catalog {n} chars · {auto}")));
@@ -781,10 +781,7 @@ mod tests {
     #[test]
     fn skill_command_makes_a_stub_and_refuses_bad_names() {
         let d = tempfile::TempDir::new().unwrap();
-        let llm = Llm {
-            path: Some(d.path().join("config.yaml")),
-            ..Arc::try_unwrap(Llm::new()).ok().unwrap()
-        };
+        let llm = Llm::at(d.path().join("config.yaml"));
         let c = skill_command(&llm, "deploy").unwrap();
         assert!(
             c.starts_with("${EDITOR:-vi} ") && c.contains("skills/deploy.md"),

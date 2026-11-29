@@ -26,6 +26,9 @@ pub mod suggest;
 pub mod wait;
 pub mod web;
 
+/// What a cancelled turn shows.
+const STOP: &str = "⏹";
+
 /// Lock that survives a panic elsewhere: `run_task` catches panics, so a
 /// poisoned lock must not turn memory or the agent into a no-op.
 pub(crate) trait Locked<T> {
@@ -131,6 +134,15 @@ pub struct Llm {
 }
 
 impl Llm {
+    /// A fresh `Llm` reading the config at `path`.
+    #[cfg(test)]
+    pub(crate) fn at(path: PathBuf) -> Llm {
+        Llm {
+            path: Some(path),
+            ..Arc::try_unwrap(Llm::new()).ok().unwrap()
+        }
+    }
+
     pub fn new() -> Arc<Llm> {
         Arc::new(Llm {
             path: config::config_path(),
@@ -516,12 +528,7 @@ mod tests {
         let d = tempfile::TempDir::new().unwrap();
         let p = d.path().join("config.yaml");
         std::fs::write(&p, cfg).unwrap();
-        let l = Llm::new();
-        let l = Arc::new(Llm {
-            path: Some(p),
-            ..Arc::try_unwrap(l).ok().unwrap()
-        });
-        (l, d)
+        (Arc::new(Llm::at(p)), d)
     }
 
     const FB: &str = "providers:\n  - {id: p, url: 'http://127.0.0.1:1/v1', type: chat, models: {a: {id: A}, b: {id: B}, c: {id: C}}}\nroles:\n  chat: {id: [a, b, c]}\n  complete: b\n";

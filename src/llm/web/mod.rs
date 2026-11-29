@@ -162,12 +162,15 @@ pub struct Outcome {
     pub shown: String,
 }
 
-pub(crate) fn agent() -> ureq::Agent {
+pub(crate) fn agent_builder() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
         .user_agent("Mozilla/5.0 (compatible; aish)")
-        .build()
+}
+
+pub(crate) fn agent() -> ureq::Agent {
+    agent_builder().build()
 }
 
 pub(crate) fn short_err(e: &ureq::Error) -> String {
@@ -186,24 +189,27 @@ pub(crate) fn read_text(resp: ureq::Response, cap: usize) -> Result<String, Stri
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// The error of a search or read that the user interrupted.
+const CANCELLED: &str = "cancelled";
+
 /// Run blocking `f` on a thread, waiting in short ticks so Ctrl-C is prompt.
 /// The thread itself is bounded by the HTTP timeouts.
 fn cancellable<T: Send + 'static>(
     cancel: &AtomicBool,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
     });
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return None;
+            return Err(CANCELLED.to_owned());
         }
         match rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(v) => return Some(v),
+            Ok(v) => return v,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(CANCELLED.to_owned()),
         }
     }
 }
@@ -254,8 +260,6 @@ pub fn search(web: &Web, query: &str, cancel: &AtomicBool) -> Result<Outcome, St
             Backend::Duckduckgo => {
                 let (u, q) = (web.ddg_url.clone(), q.clone());
                 cancellable(cancel, move || ddg::search(&u, &q))
-                    .ok_or_else(|| "cancelled".to_owned())
-                    .and_then(|r| r)
             }
             Backend::Brave => {
                 let (u, k, q) = (
@@ -264,8 +268,6 @@ pub fn search(web: &Web, query: &str, cancel: &AtomicBool) -> Result<Outcome, St
                     q.clone(),
                 );
                 cancellable(cancel, move || brave::search(&u, &k, &q))
-                    .ok_or_else(|| "cancelled".to_owned())
-                    .and_then(|r| r)
             }
             Backend::Direct | Backend::Jina => continue,
         };
@@ -278,7 +280,7 @@ pub fn search(web: &Web, query: &str, cancel: &AtomicBool) -> Result<Outcome, St
                 })
             }
             Ok(_) => errs.push(format!("{}: no results", b.name())),
-            Err(e) if e == "cancelled" => return Err(e),
+            Err(e) if e == CANCELLED => return Err(e),
             Err(e) => errs.push(format!("{}: {e}", b.name())),
         }
     }
@@ -334,10 +336,7 @@ pub fn read(web: &Web, url: &str, cancel: &AtomicBool) -> Result<Outcome, String
         let r: Result<(String, bool), String> = match b {
             Backend::Direct => {
                 let (u, allow) = (url.to_owned(), web.allow_private.clone());
-                cancellable(cancel, move || direct::fetch(&u, &allow))
-                    .ok_or_else(|| "cancelled".to_owned())
-                    .and_then(|r| r)
-                    .map(|p| (p.text, p.weak))
+                cancellable(cancel, move || direct::fetch(&u, &allow)).map(|p| (p.text, p.weak))
             }
             Backend::Jina => {
                 let exempt = format!(
@@ -351,8 +350,6 @@ pub fn read(web: &Web, url: &str, cancel: &AtomicBool) -> Result<Outcome, String
                 }
                 let (base, key, u) = (web.jina_url.clone(), web.jina_key.clone(), url.to_owned());
                 cancellable(cancel, move || jina::read(&base, key.as_deref(), &u))
-                    .ok_or_else(|| "cancelled".to_owned())
-                    .and_then(|r| r)
                     .map(|t| (t, false))
             }
             _ => continue,
@@ -375,7 +372,7 @@ pub fn read(web: &Web, url: &str, cancel: &AtomicBool) -> Result<Outcome, String
                     });
                 }
             }
-            Err(e) if e == "cancelled" => return Err(e),
+            Err(e) if e == CANCELLED => return Err(e),
             // a private target must not be handed to a third party either
             Err(e) if b == Backend::Direct && e.starts_with("blocked") => {
                 return Err(format!("direct: {e}"))

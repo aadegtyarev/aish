@@ -41,7 +41,7 @@ pub fn short_reason(e: &Error, t: &Target) -> String {
             )
         }
         Error::Api(m) => format!("{}: {}", t.label, m.chars().take(60).collect::<String>()),
-        Error::Cancelled => "⏹".into(),
+        Error::Cancelled => super::STOP.into(),
         Error::NotConnected => e.to_string(),
     }
 }

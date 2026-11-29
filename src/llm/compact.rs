@@ -251,7 +251,7 @@ pub fn run_command(llm: &Llm, chat: &Target, task: &Task) {
     }
     match compact(llm, chat, task) {
         Ok((a, b)) => mark(task, &done_line(a, b)),
-        Err(Error::Cancelled) => mark(task, "⏹"),
+        Err(Error::Cancelled) => mark(task, super::STOP),
         Err(e) => mark(
             task,
             &format!("compact failed · {}", short_reason(&e, chat)),
@@ -284,7 +284,7 @@ pub fn before_turn(llm: &Llm, chat: &Target, task: &Task) -> bool {
     match compact(llm, chat, task) {
         Ok((a, b)) => mark(task, &done_line(a, b)),
         Err(Error::Cancelled) => {
-            mark(task, "⏹");
+            mark(task, super::STOP);
             return false;
         }
         Err(e) => {
