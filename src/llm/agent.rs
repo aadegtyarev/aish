@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use aish_llm::{Error, Event, Message, Request, Tool, ToolCall, Usage};
 use serde_json::Value;
 
-use super::allow::{is_secret_path, plan, resolve_program, safe_path_dirs, Plan};
+use super::allow::{plan, readable, resolve_program, safe_path_dirs, Plan};
 use super::ask::{masked_history, remember_turn, short_reason, SYSTEM};
 use super::cmd::edit_distance;
 use super::coach::{Fix, WAIT};
@@ -682,14 +682,10 @@ pub fn read_file(path: &str, cwd: &str, start: usize, max: usize) -> Result<Stri
         )
     };
     let cannot = |e: std::io::Error| refuse("cannot read", format!("cannot read {path}: {e}"));
-    if is_secret_path(path) {
+    if !readable(path, cwd) {
         return Err(secret());
     }
-    let p = expand(path, cwd);
-    let real = std::fs::canonicalize(&p).map_err(cannot)?;
-    if is_secret_path(&real.to_string_lossy()) || is_secret_path(&p.to_string_lossy()) {
-        return Err(secret());
-    }
+    let real = std::fs::canonicalize(expand(path, cwd)).map_err(cannot)?;
     if !std::fs::metadata(&real).map_err(cannot)?.is_file() {
         return Err(refuse(
             "not a file",
@@ -1956,6 +1952,10 @@ mod tests {
                 e.contains("refused") || e.contains("cannot read"),
                 "{p}: {e}"
             );
+        }
+        // same answer as `run cat`: another process's files are refused
+        for p in ["/proc/1/status", "/proc/self/stack"] {
+            assert_eq!(read_file(p, cwd, 1, 10).unwrap_err().why, "secret file", "{p}");
         }
         assert!(read_file("sneaky", cwd, 1, 10)
             .unwrap_err()

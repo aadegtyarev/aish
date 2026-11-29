@@ -47,7 +47,7 @@ const SECRET_DIRS: &[&str] = &[
 ];
 
 /// Files whose content must never go to a model by our own hand.
-pub fn is_secret_path(p: &str) -> bool {
+fn is_secret_path(p: &str) -> bool {
     let e = expand_tilde(p);
     let parts: Vec<String> = e
         .split('/')
@@ -64,37 +64,19 @@ pub fn is_secret_path(p: &str) -> bool {
     }) {
         return true;
     }
-    base.starts_with(".env")
-        || base.ends_with(".env")
-        || base.starts_with("id_")
-        || [".key", ".pem", ".p12", ".pfx", ".kdbx", ".keystore"]
-            .iter()
-            .any(|x| base.ends_with(x))
-        || [
-            ".git-credentials",
-            ".npmrc",
-            ".pypirc",
-            ".pgpass",
-            ".netrc",
-            "_netrc",
-            ".bash_history",
-            ".zsh_history",
-            ".sh_history",
-            ".python_history",
-            ".psql_history",
-            ".mysql_history",
-            ".node_repl_history",
-            ".lesshst",
-        ]
-        .contains(&base.as_str())
+    SECRET_NAMES.iter().any(|n| glob(n, base))
         || (parts.first().map(String::as_str) == Some("etc")
-            && (base.starts_with("shadow")
-                || base.starts_with("gshadow")
-                || base.starts_with("sudoers")
-                || dirs.iter().any(|d| d.starts_with("sudoers"))))
+            && dirs.iter().any(|d| d.starts_with("sudoers")))
         || (parts.first().map(String::as_str) == Some("proc")
             && ["environ", "cmdline", "mem", "maps"].contains(&base.as_str()))
-        || (e.ends_with(".config/aish/config.yaml"))
+}
+
+/// `name` against a pattern with at most one `*`.
+fn glob(pat: &str, name: &str) -> bool {
+    match pat.split_once('*') {
+        Some((a, b)) => name.len() >= a.len() + b.len() && name.starts_with(a) && name.ends_with(b),
+        None => pat == name,
+    }
 }
 
 /// `w` as the kernel resolves it from `cwd`: `~` expanded, symlinks followed
@@ -877,13 +859,18 @@ fn paths_ok(words: &[String], cwd: &str) -> bool {
             parts.push(v.to_owned());
         }
     }
-    parts.iter().all(|w| {
-        if is_secret_path(w) {
-            return false;
-        }
-        let real = resolve(w, cwd);
-        !(is_secret_path(&real.to_string_lossy()) || via_proc_pid(w, cwd))
-    })
+    parts.iter().all(|w| readable(w, cwd))
+}
+
+/// `path` (as written, from `cwd`) may be read by our own hand: no secret by
+/// name or after resolving symlinks, nothing of another process's.
+pub fn readable(path: &str, cwd: &str) -> bool {
+    let real = resolve(path, cwd);
+    let joined = Path::new(cwd).join(expand_tilde(path));
+    ![path, &joined.to_string_lossy(), &real.to_string_lossy()]
+        .into_iter()
+        .any(is_secret_path)
+        && !via_proc_pid(path, cwd)
 }
 
 /// A plan for `cmd` if it only reads, `None` otherwise. `extra`: the config's
@@ -1123,6 +1110,23 @@ mod tests {
         let p = plan("grep 'a b' \"c d\" | head -2", &[], "/tmp/x").unwrap();
         assert_eq!(p.stages[0], ["grep", "a b", "c d"]);
         assert_eq!(p.stages.len(), 2);
+    }
+
+    #[test]
+    fn one_secret_table_and_one_readable_check() {
+        // every SECRET_NAMES entry is a secret path, with a glob filled in
+        for n in SECRET_NAMES {
+            let name = n.replace('*', "x");
+            assert!(is_secret_path(&format!("/a/{name}")), "{name}");
+        }
+        assert!(is_secret_path("~/.config/gh/hosts.yml") && is_secret_path("/a/hosts.yml"));
+        assert!(!is_secret_path("/a/hosts.yaml"));
+        // read_file and run agree on another process's files
+        for p in ["/proc/1/status", "/proc/self/stack", "/dev/fd/../../1/environ"] {
+            assert!(!readable(p, "/"), "{p}");
+            assert!(plan(&format!("cat {p}"), &[], "/").is_none(), "{p}");
+        }
+        assert!(readable("/etc/hosts", "/") && readable("/proc/mounts", "/"));
     }
 
     #[test]
