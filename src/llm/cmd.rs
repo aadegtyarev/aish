@@ -390,7 +390,7 @@ pub fn save_run(llm: &Llm, mode: RunMode) -> bool {
 fn save_tool(llm: &Llm, name: &str, on: bool) -> bool {
     persist(
         llm,
-        |s| crate::config_edit::set_tool(s, name, on_off(on)),
+        |s| crate::config_edit::set_nested(s, "tools", name, on_off(on)),
         |c| c.tools.on(name) == on,
     )
 }

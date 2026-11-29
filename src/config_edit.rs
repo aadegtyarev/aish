@@ -195,6 +195,14 @@ fn rewrite(lines: &mut [String], j: usize, f: impl FnOnce(&str) -> Option<String
     Some(())
 }
 
+/// Replace the value of the `key: value` line `i` (`rest` is what follows the key).
+fn set_line_value(lines: &mut [String], i: usize, rest: &str, value: &str) -> Option<()> {
+    let colon = body(&lines[i]).len() - rest.len();
+    rewrite(lines, i, |l| {
+        Some(format!("{}{}", &l[..colon], replace_value(rest, value)))
+    })
+}
+
 /// Set the role `role` inside the block mapping that starts under key line `i`.
 fn edit_mapping(
     lines: &mut Vec<String>,
@@ -220,7 +228,6 @@ fn edit_mapping(
         return Some(());
     };
     let rest = key_rest(&lines[j], role)?.to_owned();
-    let colon = body(&lines[j]).len() - rest.len();
     let (vs, ve) = value_span(&rest);
     if vs == ve {
         // block mapping: `id:` below
@@ -231,20 +238,11 @@ fn edit_mapping(
         if s2 == e2 {
             return None; // block list
         }
-        let c2 = body(&lines[k]).len() - r2.len();
-        return rewrite(lines, k, |l| {
-            Some(format!(
-                "{}{}",
-                &l[..c2],
-                replace_value(&r2, &spec_for(&r2[s2..e2], new)?)
-            ))
-        });
+        return set_line_value(lines, k, &r2, &spec_for(&r2[s2..e2], new)?);
     }
     let spec = rest[vs..ve].to_owned();
     let newspec = spec_for(&spec, new)?;
-    rewrite(lines, j, |l| {
-        Some(format!("{}{}", &l[..colon], replace_value(&rest, &newspec)))
-    })
+    set_line_value(lines, j, &rest, &newspec)
 }
 
 fn spec_for(old: &str, new: &str) -> Option<String> {
@@ -285,7 +283,6 @@ pub fn set_role(src: &str, profile: Option<&str>, role: &str, refs: &[String]) -
                 .map(|j| indent(&lines[j]))?;
             let i = (a..b).find(|&j| indent(&lines[j]) == c && key_rest(&lines[j], p).is_some())?;
             let rest = key_rest(&lines[i], p)?.to_owned();
-            let colon = body(&lines[i]).len() - rest.len();
             let (vs, ve) = value_span(&rest);
             if vs == ve {
                 edit_mapping(&mut lines, i, role, &new, false, eol)?;
@@ -304,9 +301,7 @@ pub fn set_role(src: &str, profile: Option<&str>, role: &str, refs: &[String]) -
                     }
                     None => format!("{}, {role}: {new}{}", &flow[..ib].trim_end(), &flow[ib..]),
                 };
-                rewrite(&mut lines, i, |l| {
-                    Some(format!("{}{}", &l[..colon], replace_value(&rest, &edited)))
-                })?;
+                set_line_value(&mut lines, i, &rest, &edited)?;
             }
         }
     }
@@ -324,10 +319,7 @@ pub fn set_profile(src: &str, name: &str) -> Option<String> {
             if a == b {
                 return None;
             }
-            let colon = body(&lines[i]).len() - rest.len();
-            rewrite(&mut lines, i, |l| {
-                Some(format!("{}{}", &l[..colon], replace_value(&rest, name)))
-            })?;
+            set_line_value(&mut lines, i, &rest, name)?;
         }
         None => {
             let at = lines.len();
@@ -349,10 +341,7 @@ pub fn set_top(src: &str, key: &str, value: &str) -> Option<String> {
             if a == b || rest[a..b].starts_with(['[', '{', '|', '>', '&', '*']) {
                 return None;
             }
-            let colon = body(&lines[i]).len() - rest.len();
-            rewrite(&mut lines, i, |l| {
-                Some(format!("{}{}", &l[..colon], replace_value(&rest, value)))
-            })?;
+            set_line_value(&mut lines, i, &rest, value)?;
         }
         None => {
             let at = lines.len();
@@ -360,12 +349,6 @@ pub fn set_top(src: &str, key: &str, value: &str) -> Option<String> {
         }
     }
     Some(join(&lines))
-}
-
-/// Set `name: value` inside the top-level `tools:` mapping (block or flow
-/// form), creating the section when it is missing.
-pub fn set_tool(src: &str, name: &str, value: &str) -> Option<String> {
-    set_nested(src, "tools", name, value)
 }
 
 /// Set `run: <mode>`; when `run:` is a mapping, its `mode:` key.
@@ -394,7 +377,6 @@ pub fn set_nested(src: &str, top: &str, name: &str, value: &str) -> Option<Strin
     };
     let rest = key_rest(&lines[i], top)?.to_owned();
     let (vs, ve) = value_span(&rest);
-    let colon = body(&lines[i]).len() - rest.len();
     if vs != ve {
         // flow map on the key line: `tools: {web: off}`
         let flow = rest[vs..ve].to_owned();
@@ -406,9 +388,7 @@ pub fn set_nested(src: &str, top: &str, name: &str, value: &str) -> Option<Strin
             }
             None => format!("{}, {name}: {value}{}", flow[..ib].trim_end(), &flow[ib..]),
         };
-        rewrite(&mut lines, i, |l| {
-            Some(format!("{}{}", &l[..colon], replace_value(&rest, &edited)))
-        })?;
+        set_line_value(&mut lines, i, &rest, &edited)?;
         return Some(join(&lines));
     }
     let (a, b) = region(&lines, i);
@@ -426,10 +406,7 @@ pub fn set_nested(src: &str, top: &str, name: &str, value: &str) -> Option<Strin
             if s2 == e2 {
                 return None;
             }
-            let c2 = body(&lines[j]).len() - r.len();
-            rewrite(&mut lines, j, |l| {
-                Some(format!("{}{}", &l[..c2], replace_value(&r, value)))
-            })?;
+            set_line_value(&mut lines, j, &r, value)?;
         }
         None => {
             let last = (a..b)
@@ -607,12 +584,13 @@ mod tests {
         );
         assert_eq!(set_top("run: [x]\n", "run", "judge"), None);
         assert_eq!(
-            set_tool("a: 1\n", "web", "off").unwrap(),
+            set_nested("a: 1\n", "tools", "web", "off").unwrap(),
             "a: 1\ntools:\n  web: off\n"
         );
         assert_eq!(
-            set_tool(
+            set_nested(
                 "tools:\n  run: on\n  # c\n  web: on # keep\nx: 1\n",
+                "tools",
                 "web",
                 "off"
             )
@@ -620,26 +598,26 @@ mod tests {
             "tools:\n  run: on\n  # c\n  web: off # keep\nx: 1\n"
         );
         assert_eq!(
-            set_tool("tools:\n  run: on\nx: 1\n", "files", "off").unwrap(),
+            set_nested("tools:\n  run: on\nx: 1\n", "tools", "files", "off").unwrap(),
             "tools:\n  run: on\n  files: off\nx: 1\n"
         );
         assert_eq!(
-            set_tool("tools: {run: on}\n", "web", "off").unwrap(),
+            set_nested("tools: {run: on}\n", "tools", "web", "off").unwrap(),
             "tools: {run: on, web: off}\n"
         );
         assert_eq!(
-            set_tool("tools: {run: on}\n", "run", "off").unwrap(),
+            set_nested("tools: {run: on}\n", "tools", "run", "off").unwrap(),
             "tools: {run: off}\n"
         );
         assert_eq!(
-            set_tool("tools: {}\n", "run", "off").unwrap(),
+            set_nested("tools: {}\n", "tools", "run", "off").unwrap(),
             "tools: {run: off}\n"
         );
         assert_eq!(
-            set_tool("tools:\nx: 1\n", "run", "off").unwrap(),
+            set_nested("tools:\nx: 1\n", "tools", "run", "off").unwrap(),
             "tools:\n  run: off\nx: 1\n"
         );
-        assert_eq!(set_tool("tools: ~\n", "run", "off"), None);
+        assert_eq!(set_nested("tools: ~\n", "tools", "run", "off"), None);
         assert_eq!(set_run("run: ask\n", "judge").unwrap(), "run: judge\n");
         assert_eq!(set_run("a: 1\n", "judge").unwrap(), "a: 1\nrun: judge\n");
         assert_eq!(
