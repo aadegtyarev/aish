@@ -285,3 +285,41 @@ fn ctrl_q_at_the_prompt_toggles_the_question_marker() {
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 }
+
+/// The rc reports exported watched variables when they change (and nothing
+/// otherwise): a changed key, a proxy, an unset; not an unexported one.
+#[test]
+fn rc_reports_exported_watched_variables_when_they_change() {
+    use std::io::Write;
+    let home = TempDir::new().unwrap();
+    let rc = home.path().join("rc.bash");
+    std::fs::write(&rc, include_str!("../src/rc.bash")).unwrap();
+    let mut child = Command::new("bash")
+        .args(["--rcfile".as_ref(), rc.as_os_str(), "-i".as_ref()])
+        .env_clear()
+        .env("HOME", home.path())
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("AISH_NONCE", "N1")
+        .env("AISH_ENV_VARS", "TESTK TESTQ http_proxy")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script =
+        "TESTQ=plain\nexport TESTK='a b'\ntrue\nexport http_proxy=http://p:1\nunset TESTK\nexit\n";
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let reports: Vec<&str> = s.split("\x1b]1337;aish;env=").skip(1).collect();
+    let line = |i: usize| reports[i].split('\x07').next().unwrap();
+    assert_eq!(reports.len(), 3, "{s:?}");
+    assert_eq!(line(0), "N1;TESTK=a%20b TESTQ http_proxy");
+    assert_eq!(line(1), "N1;TESTK=a%20b TESTQ http_proxy=http://p:1");
+    assert_eq!(line(2), "N1;TESTK TESTQ http_proxy=http://p:1");
+}

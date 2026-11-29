@@ -12,7 +12,7 @@ pub mod mock;
 mod proxy;
 mod responses;
 mod server;
-pub use proxy::{agent_for, proxy_for};
+pub use proxy::{agent_for, env_var, proxy_for, set_env_view};
 pub use server::{embed, fetch_n_ctx, list_models, model_loading};
 
 use std::io::{BufRead, BufReader, Read};

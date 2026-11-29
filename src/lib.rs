@@ -66,14 +66,27 @@ fn session_nonce() -> String {
     )
 }
 
+/// Variables whose exported values the shell reports back: the proxy settings
+/// and the `$VAR`s the config's keys refer to.
+fn watched_vars(cfg: Option<&config::Config>) -> String {
+    let mut v: Vec<String> = ["http_proxy", "https_proxy", "all_proxy", "no_proxy"]
+        .iter()
+        .flat_map(|n| [n.to_string(), n.to_uppercase()])
+        .collect();
+    v.extend(cfg.iter().flat_map(|c| c.key_vars()).map(String::from));
+    v.retain(|n| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    v.join(" ")
+}
+
 /// The interactive bash that runs under the proxy.
-fn bash_command(rc: &std::path::Path, nonce: &str, ssh_alias: bool) -> Command {
+fn bash_command(rc: &std::path::Path, nonce: &str, ssh_alias: bool, vars: &str) -> Command {
     let mut cmd = Command::new("bash");
     cmd.arg("--rcfile")
         .arg(rc)
         .arg("-i")
         .env("AISH", "1")
-        .env("AISH_NONCE", nonce);
+        .env("AISH_NONCE", nonce)
+        .env("AISH_ENV_VARS", vars);
     if is_login() {
         cmd.env("AISH_LOGIN", "1");
     }
@@ -154,6 +167,7 @@ pub fn run() -> Result<i32> {
         }
         None => Some(editor::overlay::AskKey::DEFAULT),
     };
+    let vars = watched_vars(cfg.as_deref());
     let ssh_alias = cfg.as_ref().is_some_and(|c| c.ssh.alias_on());
     let enabled_modules = cfg.and_then(|c| c.modules.clone());
     llm::firstrun::spawn(llm.clone());
@@ -163,8 +177,10 @@ pub fn run() -> Result<i32> {
     let rc = shell::install_rc()?;
     let signals = term::Signals::register()?;
     let nonce = session_nonce();
-    let (mut child, master) =
-        pty::spawn(bash_command(&rc, &nonce, ssh_alias), &term::window_size())?;
+    let (mut child, master) = pty::spawn(
+        bash_command(&rc, &nonce, ssh_alias, &vars),
+        &term::window_size(),
+    )?;
 
     let raw = term::RawGuard::enter();
     let tracker = Arc::new(Mutex::new(blocks::BlockTracker::with_nonce(nonce.clone())));

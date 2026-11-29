@@ -3459,3 +3459,58 @@ fn a_request_after_the_gateway_went_away_is_refused_without_failover() {
     p.expect("E> ").unwrap();
     assert_eq!(m.requests().len(), sent, "nothing was sent after it");
 }
+
+/// What the session exports reaches aish at the next prompt: a key the config
+/// refers to by `$VAR`, and the proxy settings.
+fn env_session(home: &TempDir, url: &str) -> Session {
+    let cfg = mock_config(url).replace("type: chat", "type: chat\n    key: $TESTKEY");
+    write_config(home.path(), &cfg);
+    let mut p = spawn(base(home));
+    p.expect("E> ").unwrap();
+    p
+}
+
+#[test]
+fn exported_key_reaches_the_next_request() {
+    let home = TempDir::new().unwrap();
+    let m = answering_mock();
+    let mut p = env_session(&home, &m.url());
+    settle();
+    p.send("export TESTKEY=sk-e2e-value\r").unwrap();
+    let f = p.expect("E> ").unwrap();
+    assert!(!String::from_utf8_lossy(f.before()).contains("1337"));
+    settle();
+    p.send("? hi\r").unwrap();
+    p.expect("Hello").unwrap();
+    let r = m.requests();
+    let q = r
+        .iter()
+        .find(|r| r.path.ends_with("/chat/completions"))
+        .unwrap();
+    assert_eq!(q.header("authorization"), Some("Bearer sk-e2e-value"));
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
+fn exported_proxy_routes_a_non_loopback_request() {
+    let home = TempDir::new().unwrap();
+    let proxy = answering_mock();
+    let mut p = env_session(&home, "http://llm.example.test/v1");
+    settle();
+    p.send(format!(
+        "export http_proxy=http://127.0.0.1:{}\r",
+        proxy.port
+    ))
+    .unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? hi\r").unwrap();
+    p.expect("Hello").unwrap();
+    assert!(proxy
+        .requests()
+        .iter()
+        .any(|r| r.path.contains("llm.example.test")));
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}

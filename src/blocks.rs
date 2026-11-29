@@ -275,9 +275,24 @@ impl Perform for Collector {
                     self.passthrough = true;
                     return;
                 }
+                // `path=<nonce>;<value>` and `env=<nonce>;n=v n2 ...`: a program's own
+                // output cannot carry the nonce.
                 if let Some(p) = payload.strip_prefix(b"path=") {
-                    self.path = Some(percent_decode(&String::from_utf8_lossy(p)));
-                    self.path_version += 1;
+                    if let Some(v) = ours(p, &self.nonce) {
+                        self.path = Some(percent_decode(&String::from_utf8_lossy(v)));
+                        self.path_version += 1;
+                    }
+                    return;
+                }
+                if let Some(p) = payload.strip_prefix(b"env=") {
+                    if let Some(v) = ours(p, &self.nonce) {
+                        aish_llm::set_env_view(String::from_utf8_lossy(v).split(' ').map(|e| {
+                            match e.split_once('=') {
+                                Some((k, v)) => (k.into(), Some(percent_decode(v))),
+                                None => (e.into(), None),
+                            }
+                        }));
+                    }
                     return;
                 }
                 if let Some(p) = payload.strip_prefix(b"p=") {
@@ -289,6 +304,12 @@ impl Perform for Collector {
     }
 
     fn csi_dispatch(&mut self, _: &Params, _: &[u8], _: bool, _: char) {}
+}
+
+/// The value of a `<nonce>;<value>` private payload, if the nonce is ours (empty: any).
+fn ours<'a>(p: &'a [u8], nonce: &str) -> Option<&'a [u8]> {
+    let i = p.iter().position(|&b| b == b';')?;
+    (nonce.is_empty() || p[..i] == *nonce.as_bytes()).then(|| &p[i + 1..])
 }
 
 /// Feed raw PTY output; query finished blocks.
@@ -488,7 +509,20 @@ mod tests {
         let b: Vec<_> = t.blocks().last(10).collect();
         assert_eq!(b.len(), 1);
         assert_eq!(b[0].exit_code, Some(0));
-        t.feed(b"\x1b]1337;aish;path=/a:/b%20c\x07");
+        t.feed(b"\x1b]1337;aish;path=n1;/a:/b%20c\x07");
         assert_eq!(t.path(), (Some("/a:/b c"), 1));
+        // untagged or wrong nonce: program output cannot fake the shell's reports
+        t.feed(b"\x1b]1337;aish;path=/x\x07\x1b]1337;aish;path=bad;/x\x07");
+        assert_eq!(t.path(), (Some("/a:/b c"), 1));
+    }
+
+    #[test]
+    fn env_report_needs_the_nonce() {
+        let mut t = BlockTracker::with_nonce("n1".into());
+        t.feed(b"\x1b]1337;aish;env=n1;BLK_A=a%20b BLK_B\x07");
+        t.feed(b"\x1b]1337;aish;env=bad;BLK_A=evil\x07\x1b]1337;aish;env=BLK_C=x\x07");
+        assert_eq!(aish_llm::env_var("BLK_A").as_deref(), Some("a b"));
+        assert_eq!(aish_llm::env_var("BLK_B"), None);
+        assert_eq!(aish_llm::env_var("BLK_C"), None);
     }
 }

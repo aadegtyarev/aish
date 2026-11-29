@@ -4,6 +4,35 @@
 # marks of foreign shells (ssh, docker exec, nested integrations) are ignored.
 __aish_n=${AISH_NONCE-}
 unset AISH_NONCE
+# Percent-encode $1 into $__aish_enc using bytes (C locale), capped at 8 KiB.
+__aish_encode() {
+  local LC_ALL=C s=${1:0:8192} ch i h
+  __aish_enc=
+  for (( i = 0; i < ${#s}; i++ )); do
+    ch=${s:i:1}
+    case $ch in
+      [A-Za-z0-9_./=:,@+-]) __aish_enc+=$ch ;;
+      *) printf -v h '%%%02X' "'$ch"; __aish_enc+=$h ;;
+    esac
+  done
+}
+
+# Exported variables aish wants to see (proxy settings, keys the config refers to):
+# their state is reported when it changes. The baseline is taken before the user's rc
+# files, so only what the session changes is reported.
+__aish_ev=${AISH_ENV_VARS-}
+unset AISH_ENV_VARS
+__aish_envs() {
+  local n v
+  __aish_env=
+  for n in $__aish_ev; do
+    v=$n
+    if [[ -v $n && ${!n@a} == *x* ]]; then __aish_encode "${!n}"; v+="=$__aish_enc"; fi
+    __aish_env+="$v "
+  done
+}
+__aish_envs 2>/dev/null
+__aish_env0=$__aish_env
 # ssh through aish (config `ssh: {alias: on}`, the value is aish's path); before ~/.bashrc, so the user's own alias wins.
 if [[ -n ${AISH_SSH_ALIAS-} ]]; then
   printf -v __aish_a '%q ssh' "$AISH_SSH_ALIAS"
@@ -38,19 +67,6 @@ __aish_funsub=0
 if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 3) )); then
   __aish_funsub=1
 fi
-
-# Percent-encode $1 into $__aish_enc using bytes (C locale), capped at 8 KiB.
-__aish_encode() {
-  local LC_ALL=C s=${1:0:8192} ch i h
-  __aish_enc=
-  for (( i = 0; i < ${#s}; i++ )); do
-    ch=${s:i:1}
-    case $ch in
-      [A-Za-z0-9_./=:,@+-]) __aish_enc+=$ch ;;
-      *) printf -v h '%%%02X' "'$ch"; __aish_enc+=$h ;;
-    esac
-  done
-}
 
 # Runs first in PROMPT_COMMAND so that $1 is the user's command status.
 __aish_pre() {
@@ -142,7 +158,12 @@ __aish_post() {
   if [[ $PATH != "${__aish_path-}" ]]; then
     __aish_path=$PATH
     __aish_encode "$PATH"
-    printf '\e]1337;aish;path=%s\a' "$__aish_enc"
+    printf '\e]1337;aish;path=%s;%s\a' "$__aish_n" "$__aish_enc"
+  fi
+  __aish_envs
+  if [[ $__aish_env != "$__aish_env0" ]]; then
+    __aish_env0=$__aish_env
+    printf '\e]1337;aish;env=%s;%s\a' "$__aish_n" "${__aish_env% }"
   fi
   __aish_jobs prompt
   [[ ${PS1-} == *'133;B;aish='* ]] || PS1='\[\e]133;A;aish='"$__aish_n"'\a\]'"${PS1-}"'\[\e]133;B;aish='"$__aish_n"'\a\]'

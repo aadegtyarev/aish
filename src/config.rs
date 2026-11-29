@@ -108,8 +108,22 @@ impl Provider {
 /// Literal key, or the value of `$ENV` (None if unset/empty).
 pub fn resolve_key(key: &str) -> Option<String> {
     match key.strip_prefix('$') {
-        Some(var) => std::env::var(var).ok().filter(|v| !v.is_empty()),
+        Some(var) => aish_llm::env_var(var).filter(|v| !v.is_empty()),
         None => Some(key.to_string()),
+    }
+}
+
+impl Config {
+    /// Names of the `$VAR`s that keys refer to.
+    pub fn key_vars(&self) -> Vec<&str> {
+        let web = match &self.web {
+            Setting::Value(w) => [w.brave_key.as_deref(), w.jina_key.as_deref()],
+            _ => [None; 2],
+        };
+        let prov = self.providers.iter().map(|p| p.key.as_deref());
+        prov.chain(web)
+            .filter_map(|k| k?.strip_prefix('$'))
+            .collect()
     }
 }
 

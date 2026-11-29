@@ -9,6 +9,12 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Variables you export in the session reach aish at the next prompt: keys the config refers to
+  (`key: $NAME`) and the proxy settings, so `export DEEPSEEK_API_KEY=...`, `source .env` or
+  `export HTTPS_PROXY=...` take effect without restarting aish.
+
 ## [0.4.14] - 2026-11-29
 
 ### Changed

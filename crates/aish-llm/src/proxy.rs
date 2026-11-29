@@ -5,6 +5,29 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
+/// The shell's view of exported variables (aish is bash's parent, so it never
+/// sees `export`): name -> value, `None` = unset there. Consulted before the
+/// process environment. Values are never logged.
+static VIEW: std::sync::Mutex<Option<std::collections::HashMap<String, Option<String>>>> =
+    std::sync::Mutex::new(None);
+
+/// Merge the shell's report into the view.
+pub fn set_env_view(updates: impl IntoIterator<Item = (String, Option<String>)>) {
+    VIEW.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .extend(updates);
+}
+
+/// `name` as the shell sees it, else as aish's own environment has it.
+pub fn env_var(name: &str) -> Option<String> {
+    let v = VIEW.lock().unwrap_or_else(|e| e.into_inner());
+    match v.as_ref().and_then(|m| m.get(name)) {
+        Some(x) => x.clone(),
+        None => std::env::var(name).ok(),
+    }
+}
+
 /// The proxy URL for `url` given an environment lookup, or `None` for direct.
 fn choose(get: impl Fn(&str) -> Option<String>, url: &str) -> Option<String> {
     let get = |k: &str| {
@@ -55,7 +78,7 @@ fn in_cidr(host: &str, net: &str, bits: &str) -> bool {
 
 /// The proxy for requests to `url` (credentials in the proxy URL work).
 pub fn proxy_for(url: &str) -> Option<ureq::Proxy> {
-    ureq::Proxy::new(choose(|k| std::env::var(k).ok(), url)?).ok()
+    ureq::Proxy::new(choose(env_var, url)?).ok()
 }
 
 /// `b` with the proxy for `url` set. An agent carries one proxy, so build one
@@ -133,5 +156,17 @@ mod tests {
     #[test]
     fn credentials_accepted() {
         assert!(ureq::Proxy::new("http://user:pass@proxy.example:3128").is_ok());
+    }
+
+    #[test]
+    fn shell_view_wins_and_unset_means_unset() {
+        std::env::set_var("VIEW_T_HOME", "own");
+        assert_eq!(env_var("VIEW_T_HOME").as_deref(), Some("own"));
+        set_env_view([
+            ("VIEW_T_HOME".into(), None),
+            ("VIEW_T_NEW".into(), Some("v".into())),
+        ]);
+        assert_eq!(env_var("VIEW_T_HOME"), None);
+        assert_eq!(env_var("VIEW_T_NEW").as_deref(), Some("v"));
     }
 }

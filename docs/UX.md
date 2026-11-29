@@ -384,6 +384,9 @@ updates the binary.
   / `HTTP_PROXY` by scheme (`ALL_PROXY` as the fallback; credentials in the URL work) and
   `NO_PROXY` (hosts, `.domain`, `*`, IPv4 CIDR). Loopback (`127.0.0.0/8`, `::1`, `localhost`) is
   always direct, so the local gateway and `aish put` never see the proxy.
+- Variables you export in the session (keys referenced by the config, proxy settings) reach aish
+  at the next prompt: the shell reports changes over a private channel only it can write to, and
+  an unset variable counts as unset. Values are never logged, shown or sent to the model.
 - Nothing runs without your Enter (or your `s`), except read-only commands. In `judge` mode risky
   commands still ask.
 - A planted `.git/config` (a clean filter, `gpg.program`) can make read-only git
