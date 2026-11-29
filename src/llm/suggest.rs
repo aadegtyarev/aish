@@ -283,7 +283,7 @@ fn worker(
             s.begin();
         }
         let sentence = is_sentence(&job.line, llm)
-            .then(|| sentence_system(&super::agent::reply_language(llm.config().as_deref())));
+            .then(|| sentence_system(&super::reply_language(llm.config().as_deref())));
         // a model that is down: the next one, silently
         let mut res = Err(aish_llm::Error::Cancelled);
         for t in &ts {

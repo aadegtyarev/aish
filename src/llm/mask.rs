@@ -266,9 +266,52 @@ fn mask_urls(line: &str) -> String {
     out
 }
 
+use aish_llm::{Message, Part};
+
+/// Earlier turns as sent: masked unless the provider is local. The stored
+/// conversation stays untouched.
+pub fn masked_history(c: &[Message], local: bool) -> Vec<Message> {
+    if local {
+        return c.to_vec();
+    }
+    c.iter()
+        .map(|m| Message {
+            role: m.role,
+            parts: m
+                .parts
+                .iter()
+                .map(|p| match p {
+                    Part::Text(t) => Part::Text(mask(t)),
+                    Part::ToolCall(c) => Part::ToolCall(aish_llm::ToolCall {
+                        arguments: mask(&c.arguments),
+                        ..c.clone()
+                    }),
+                    Part::ToolResult { id, content } => Part::ToolResult {
+                        id: id.clone(),
+                        content: mask(content),
+                    },
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_is_masked_for_remote_only() {
+        let h = vec![
+            Message::user("export API_KEY=abc123 why"),
+            Message::assistant("use https://u:pw@h/x"),
+        ];
+        let m = masked_history(&h, false);
+        assert_eq!(m[0].text(), "export API_KEY=*** why");
+        assert_eq!(m[1].text(), "use https://u:***@h/x");
+        assert_eq!(masked_history(&h, true), h);
+        assert_eq!(h[0].text(), "export API_KEY=abc123 why"); // stored copy intact
+    }
 
     #[test]
     fn env_assignments() {

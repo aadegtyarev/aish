@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use aish_llm::{Message, Request};
 
-use super::agent::reply_language;
 use super::render::Renderer;
+use super::reply_language;
 use super::Llm;
 use crate::config::Coach;
 use crate::task::Task;

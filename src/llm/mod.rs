@@ -48,7 +48,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use aish_llm::{Endpoint, Kind, Message};
+use aish_llm::{Endpoint, Error, Kind, Message};
 
 use crate::config::{self, Config, ProviderType, Setting};
 
@@ -61,6 +61,33 @@ impl Target {
             mask::mask(s)
         }
     }
+}
+
+/// Short, user-facing reason for an error.
+pub fn short_reason(e: &Error, t: &Target) -> String {
+    match e {
+        Error::Connect(_) | Error::Timeout => format!("no answer from {}", t.label),
+        Error::Http {
+            status: status @ (401 | 403),
+            ..
+        } => format!("{status} from {}", t.provider),
+        Error::Http { status, message } => {
+            format!(
+                "{status} from {}: {}",
+                t.provider,
+                message.chars().take(60).collect::<String>()
+            )
+        }
+        Error::Api(m) => format!("{}: {}", t.label, m.chars().take(60).collect::<String>()),
+        Error::Cancelled => STOP.into(),
+        Error::NotConnected => e.to_string(),
+    }
+}
+
+/// `language:` from the config, else English (the language of aish itself).
+pub fn reply_language(cfg: Option<&crate::config::Config>) -> String {
+    cfg.and_then(|c| c.language.clone())
+        .unwrap_or_else(|| "English".into())
 }
 
 /// A role resolved to something we can call.
@@ -492,8 +519,7 @@ pub(crate) fn label(r: &config::Resolved<'_>) -> String {
 
 /// Errors that make the next model of a role worth trying (nothing was
 /// answered yet): no connection, timeout, server error, model not found.
-pub fn failover(e: &aish_llm::Error) -> bool {
-    use aish_llm::Error;
+pub fn failover(e: &Error) -> bool {
     match e {
         Error::Connect(_) | Error::Timeout => true,
         Error::Http { status, .. } => *status == 404 || *status >= 500,
@@ -523,6 +549,16 @@ pub fn is_local(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reply_language_from_config() {
+        let c = crate::config::Config {
+            language: Some("Russian".into()),
+            ..Default::default()
+        };
+        assert_eq!(reply_language(Some(&c)), "Russian");
+        assert_eq!(reply_language(None), "English");
+    }
 
     fn llm_with(cfg: &str) -> (Arc<Llm>, tempfile::TempDir) {
         let d = tempfile::TempDir::new().unwrap();
@@ -568,7 +604,6 @@ mod tests {
 
     #[test]
     fn failover_errors() {
-        use aish_llm::Error;
         assert!(failover(&Error::Connect("x".into())));
         assert!(failover(&Error::Timeout));
         assert!(failover(&Error::Http {

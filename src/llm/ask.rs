@@ -2,11 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use aish_llm::{Error, Message, Part};
-
-use super::agent;
+use super::agent::{self, DEFAULT_Q};
 use super::context;
-use super::mask::mask;
 use super::render::Renderer;
 use super::skills;
 use super::Locked;
@@ -14,80 +11,6 @@ use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::RunMode;
 use crate::task::Task;
-
-pub(crate) const SYSTEM: &str =
-    "You are a terse assistant inside aish, an AI wrapper around the user's bash terminal. \
-Use light markdown (**bold**, `code`, short lists). \
-Use the given context (recent commands and output, cwd, OS, git) instead of asking for it; \
-answer the question asked, not the last error. \
-Commands must run as is, no <placeholders>; ask if a value is unknown. \
-Never claim or undo a change no command made; say so if nothing changed. \
-About aish itself read /usr/share/doc/aish/ or github.com/aadegtyarev/aish instead of guessing; \
-`aish help` lists its commands.";
-
-/// Short, user-facing reason for an error.
-pub fn short_reason(e: &Error, t: &Target) -> String {
-    match e {
-        Error::Connect(_) | Error::Timeout => format!("no answer from {}", t.label),
-        Error::Http {
-            status: status @ (401 | 403),
-            ..
-        } => format!("{status} from {}", t.provider),
-        Error::Http { status, message } => {
-            format!(
-                "{status} from {}: {}",
-                t.provider,
-                message.chars().take(60).collect::<String>()
-            )
-        }
-        Error::Api(m) => format!("{}: {}", t.label, m.chars().take(60).collect::<String>()),
-        Error::Cancelled => super::STOP.into(),
-        Error::NotConnected => e.to_string(),
-    }
-}
-
-/// Earlier turns as sent: masked unless the provider is local. The stored
-/// conversation stays untouched.
-pub fn masked_history(c: &[Message], local: bool) -> Vec<Message> {
-    if local {
-        return c.to_vec();
-    }
-    c.iter()
-        .map(|m| Message {
-            role: m.role,
-            parts: m
-                .parts
-                .iter()
-                .map(|p| match p {
-                    Part::Text(t) => Part::Text(mask(t)),
-                    Part::ToolCall(c) => Part::ToolCall(aish_llm::ToolCall {
-                        arguments: mask(&c.arguments),
-                        ..c.clone()
-                    }),
-                    Part::ToolResult { id, content } => Part::ToolResult {
-                        id: id.clone(),
-                        content: mask(content),
-                    },
-                })
-                .collect(),
-        })
-        .collect()
-}
-
-fn msg_chars(m: &Message) -> usize {
-    m.parts
-        .iter()
-        .map(|p| match p {
-            Part::Text(t) => t.len(),
-            Part::ToolCall(c) => c.arguments.len() + c.name.len(),
-            Part::ToolResult { content, .. } => content.len(),
-        })
-        .sum()
-}
-
-pub(crate) fn convo_chars(c: &[Message]) -> usize {
-    c.iter().map(msg_chars).sum()
-}
 
 /// Run `f` on a worker thread; a panic must not leave the terminal waiting:
 /// the task's drop guard (or this) hands the prompt back with `f`'s prefill.
@@ -141,9 +64,6 @@ pub fn spawn(
         run_turn(&llm, &tracker, &target, task, ctx, q, false)
     });
 }
-
-/// What an empty `?n` asks; the user typed nothing, so the coach skips it.
-pub const DEFAULT_Q: &str = "Explain what went wrong or what the last output means, briefly.";
 
 /// One question: compact if needed, start the turn with `ctx`, drive it.
 fn run_turn(
@@ -285,32 +205,9 @@ pub fn overlay_answer(
     Some(cmd)
 }
 
-/// Keep a finished turn: the bare question, the tool traffic, the answer.
-/// (The memory is cut to `cap_tokens` as a last resort; compaction normally
-/// acts long before.)
-pub fn remember_turn(llm: &Llm, turn: &agent::Turn, cap_tokens: usize) {
-    let mut c = llm.convo.locked();
-    c.push(Message::user(turn.q.clone()));
-    c.extend(turn.msgs.iter().skip(1).cloned());
-    super::compact::drop_oldest(&mut c, cap_tokens);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn history_is_masked_for_remote_only() {
-        let h = vec![
-            Message::user("export API_KEY=abc123 why"),
-            Message::assistant("use https://u:pw@h/x"),
-        ];
-        let m = masked_history(&h, false);
-        assert_eq!(m[0].text(), "export API_KEY=*** why");
-        assert_eq!(m[1].text(), "use https://u:***@h/x");
-        assert_eq!(masked_history(&h, true), h);
-        assert_eq!(h[0].text(), "export API_KEY=abc123 why"); // stored copy intact
-    }
 
     #[test]
     fn tail_keeps_the_end_within_limits() {
@@ -340,19 +237,5 @@ mod tests {
         s.tail.clear();
         let c = overlay_context(&s, None);
         assert!(!c.contains("alternate") && c.contains("none yet"));
-    }
-
-    #[test]
-    fn memory_is_cut_at_the_cap_by_whole_turns() {
-        let llm = Llm::new();
-        for i in 0..5 {
-            let mut turn = agent::start_turn(Vec::new(), "ctx".into(), format!("q{i}"));
-            turn.msgs.push(Message::assistant("a".repeat(100)));
-            remember_turn(&llm, &turn, 112);
-        }
-        let c = llm.convo.locked();
-        assert!(
-            convo_chars(&c) <= 450 && c.len().is_multiple_of(2) && c[0].text().starts_with('q')
-        );
     }
 }

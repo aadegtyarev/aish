@@ -3,12 +3,12 @@
 
 use aish_llm::{Error, Event, Message, Part, Request, Role};
 
-use super::ask::{convo_chars, masked_history, short_reason};
 use super::context::{trim_middle, CHARS_PER_TOKEN};
+use super::mask::masked_history;
 use super::render::{fit_line, Renderer};
 use super::wait::Waiter;
 use super::Locked;
-use super::{Llm, Target};
+use super::{short_reason, Llm, Target};
 use crate::task::Task;
 
 /// The window assumed when neither the config nor the server says: the
@@ -26,6 +26,21 @@ that replace it. Keep: the user's goal and constraints; commands that were run w
 errors and their causes; the current cwd, host and state; decisions made; open questions and next steps. \
 Drop chit-chat and repeated output. Use terse bullet points. Never invent anything that is not in the conversation. \
 If an earlier summary is included, fold it into the new one. Reply with the notes only.";
+
+fn msg_chars(m: &Message) -> usize {
+    m.parts
+        .iter()
+        .map(|p| match p {
+            Part::Text(t) => t.len(),
+            Part::ToolCall(c) => c.arguments.len() + c.name.len(),
+            Part::ToolResult { content, .. } => content.len(),
+        })
+        .sum()
+}
+
+pub fn convo_chars(c: &[Message]) -> usize {
+    c.iter().map(msg_chars).sum()
+}
 
 /// Tokens in `chars` characters (a rough estimate).
 pub fn tokens_of(chars: usize) -> usize {
