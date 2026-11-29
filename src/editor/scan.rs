@@ -2,26 +2,36 @@
 //! and the OSC 133 marks that drive prompt mode.
 
 use unicode_width::UnicodeWidthChar;
+use vte::{Params, Parser, Perform};
 
-use crate::osc::tagged;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum St {
-    Ground,
-    Esc,
-    Csi,
-    Osc,
-    OscEsc,
-    /// DCS/APC/PM/SOS: swallow until ST.
-    Str,
-    StrEsc,
-}
+use crate::osc::{tagged, OscGuard};
 
 /// Mouse reporting modes the overlay turns off (and puts back).
 pub const MOUSE_MODES: [u16; 5] = [1000, 1002, 1003, 1006, 1015];
 
+/// OSC 133 marks seen in one chunk of output.
+#[derive(Default)]
+pub struct Marks {
+    /// A: a prompt is being (re)drawn.
+    pub a: bool,
+    /// B: the prompt is printed.
+    pub b: bool,
+    /// C or D: a command started or finished.
+    pub cd: bool,
+}
+
+impl Marks {
+    pub fn any(&self) -> bool {
+        self.a || self.b || self.cd
+    }
+}
+
 pub struct Scan {
-    pub col: u16,
+    parser: Parser,
+    guard: OscGuard,
+    width: u16,
+    marks: Marks,
+    col: u16,
     /// Rows the cursor went down since the last prompt mark (a prompt wider
     /// than the terminal, or one with newlines, spans several rows).
     pub rows: u16,
@@ -41,24 +51,10 @@ pub struct Scan {
     /// A space right after 133;B: readline's trick for a prompt that fills the
     /// row (`" \r"` moves the cursor to the next row). A CR next cancels it.
     space_after_b: bool,
-    st: St,
-    osc: [u8; 64],
-    osc_n: usize,
-    csi: [u8; 24],
-    csi_n: usize,
     /// Our session nonce; OSC 133 marks without it (foreign shells) are ignored.
     nonce: String,
-    utf: [u8; 4],
-    utf_n: usize,
-    utf_need: usize,
     /// Prompt printed (133;B) and no command started since.
     pub b_seen: bool,
-    /// 133;A seen since last cleared (a prompt is being (re)drawn).
-    pub saw_a: bool,
-    /// 133;C or D seen since last cleared.
-    pub saw_cd: bool,
-    /// 133;B seen since last cleared.
-    pub saw_b: bool,
     /// Something printable was written after the last B: bash's line is not
     /// empty (type-ahead echoed by readline) or it is still drawing.
     pub printed_after_b: bool,
@@ -81,6 +77,10 @@ impl Default for Scan {
 impl Scan {
     pub fn new(nonce: String) -> Self {
         Scan {
+            parser: Parser::new(),
+            guard: OscGuard::default(),
+            width: 80,
+            marks: Marks::default(),
             nonce,
             col: 0,
             rows: 0,
@@ -90,18 +90,7 @@ impl Scan {
             moved_after_b: false,
             lf_rows: None,
             space_after_b: false,
-            st: St::Ground,
-            osc: [0; 64],
-            osc_n: 0,
-            csi: [0; 24],
-            csi_n: 0,
-            utf: [0; 4],
-            utf_n: 0,
-            utf_need: 0,
             b_seen: false,
-            saw_a: false,
-            saw_cd: false,
-            saw_b: false,
             printed_after_b: false,
             bracketed: false,
             alt: false,
@@ -110,200 +99,58 @@ impl Scan {
         }
     }
 
-    pub fn feed(&mut self, data: &[u8], width: u16) {
-        let width = width.max(1);
-        for &b in data {
-            match self.st {
-                St::Ground => self.ground(b, width),
-                St::Esc => {
-                    self.st = match b {
-                        b'[' => {
-                            self.csi_n = 0;
-                            St::Csi
-                        }
-                        b']' => {
-                            self.osc_n = 0;
-                            St::Osc
-                        }
-                        b'P' | b'_' | b'^' | b'X' => St::Str,
-                        0x1b => St::Esc,
-                        // Charset selection etc. take one more byte; harmless to
-                        // treat it as ground text of width 0 below.
-                        b'(' | b')' | b'*' | b'+' | b'#' | b'%' => St::Csi,
-                        _ => St::Ground,
-                    }
-                }
-                St::Csi => {
-                    if (0x40..=0x7e).contains(&b) || b == 0x18 || b == 0x1a {
-                        if matches!(b, b'h' | b'l') && self.csi[..self.csi_n].first() == Some(&b'?')
-                        {
-                            self.private_mode(b == b'h');
-                        }
-                        self.st = St::Ground;
-                    } else if b == 0x1b {
-                        self.st = St::Esc;
-                    } else if self.csi_n < self.csi.len() {
-                        self.csi[self.csi_n] = b;
-                        self.csi_n += 1;
-                    }
-                }
-                St::Osc => match b {
-                    0x07 => self.end_osc(),
-                    0x1b => self.st = St::OscEsc,
-                    0x18 | 0x1a => self.st = St::Ground,
-                    _ => {
-                        if self.osc_n < self.osc.len() {
-                            self.osc[self.osc_n] = b;
-                            self.osc_n += 1;
-                        }
-                    }
-                },
-                St::OscEsc => {
-                    if b == b'\\' {
-                        self.end_osc();
-                    } else {
-                        self.st = St::Esc;
-                        self.feed(&[b], width);
-                    }
-                }
-                St::Str => match b {
-                    0x07 | 0x18 | 0x1a => self.st = St::Ground,
-                    0x1b => self.st = St::StrEsc,
-                    _ => {}
-                },
-                St::StrEsc => {
-                    self.st = if b == b'\\' { St::Ground } else { St::Str };
-                }
+    /// Scan terminal-bound output; returns the marks it carried.
+    pub fn feed(&mut self, data: &[u8], width: u16) -> Marks {
+        self.width = width.max(1);
+        // vte buffers unterminated OSCs without bound; cut them off with CAN.
+        let mut parser = std::mem::take(&mut self.parser);
+        let mut rest = data;
+        while let Some(i) = self.guard.advance(rest) {
+            parser.advance(self, &rest[..=i]);
+            parser.advance(self, &[0x18]);
+            rest = &rest[i + 1..];
+        }
+        parser.advance(self, rest);
+        self.parser = parser;
+        std::mem::take(&mut self.marks)
+    }
+
+    /// We rewrote the prompt area ourselves (cursor to column 0 of its first
+    /// row): forget the prompt's rows and its end.
+    pub fn reset_prompt(&mut self) {
+        self.col = 0;
+        self.rows = 0;
+        self.b_seen = false;
+    }
+
+    /// Resolve what the previous output left pending (a space right after
+    /// 133;B, an LF; see the fields) now that the next one arrives.
+    /// `cr`: it is a carriage return.
+    fn settle(&mut self, cr: bool) {
+        if std::mem::take(&mut self.space_after_b) && !cr {
+            self.printed_after_b = true; // it was real typed-ahead text
+        }
+        if let Some(r) = self.lf_rows.take() {
+            if cr {
+                self.rows = r;
             }
         }
     }
 
-    /// `CSI ? Pm h|l`: remember the modes the overlay needs to know about.
-    fn private_mode(&mut self, on: bool) {
-        for p in self.csi[1..self.csi_n].split(|&c| c == b';') {
-            match p {
-                b"2004" => self.bracketed = on,
-                b"1049" | b"1047" | b"47" => self.alt = on,
-                b"25" => self.cursor_hidden = !on,
-                m => {
-                    let n = std::str::from_utf8(m)
-                        .ok()
-                        .and_then(|x| x.parse::<u16>().ok());
-                    if let Some(i) = MOUSE_MODES.iter().position(|&x| Some(x) == n) {
-                        if on {
-                            self.mouse |= 1 << i;
-                        } else {
-                            self.mouse &= !(1 << i);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn end_osc(&mut self) {
-        self.st = St::Ground;
-        let o = &self.osc[..self.osc_n];
-        let ours = tagged(o.split(|&b| b == b';'), &self.nonce);
-        if ours && o.len() >= 5 && &o[..4] == b"133;" && (o.len() == 5 || o[5] == b';') {
-            match o[4] {
-                b'A' => {
-                    self.rows = 0;
-                    self.soft_rows = 0;
-                    self.b_seen = false;
-                    self.saw_a = true;
-                }
-                b'B' => {
-                    self.b_col = self.col;
-                    self.b_soft = self.soft_rows;
-                    self.moved_after_b = false;
-                    self.b_seen = true;
-                    self.saw_b = true;
-                    self.printed_after_b = false;
-                }
-                b'C' | b'D' => {
-                    self.b_seen = false;
-                    self.saw_cd = true;
-                    self.alt = false; // a new command starts on the main screen
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn adv(&mut self, w: u16, width: u16) {
+    fn adv(&mut self, w: u16) {
         if w == 0 {
             return;
         }
         if self.b_seen {
             self.printed_after_b = true;
         }
-        if self.col + w > width {
+        if self.col + w > self.width {
             self.rows = self.rows.saturating_add(1);
             self.soft_rows = self.soft_rows.saturating_add(1);
             self.col = w;
         } else {
             self.col += w;
         }
-    }
-
-    fn ground(&mut self, b: u8, width: u16) {
-        if std::mem::take(&mut self.space_after_b) && b != b'\r' {
-            self.printed_after_b = true; // it was real typed-ahead text
-        }
-        if let Some(r) = self.lf_rows.take() {
-            if b == b'\r' {
-                self.rows = r;
-            }
-        }
-        if self.utf_need > 0 {
-            if b & 0xc0 == 0x80 {
-                self.utf[self.utf_n] = b;
-                self.utf_n += 1;
-                if self.utf_n == self.utf_need {
-                    self.utf_need = 0;
-                    if let Some(c) = std::str::from_utf8(&self.utf[..self.utf_n])
-                        .ok()
-                        .and_then(|s| s.chars().next())
-                    {
-                        self.adv(c.width().unwrap_or(0) as u16, width);
-                    }
-                }
-                return;
-            }
-            self.utf_need = 0; // broken sequence: reprocess b
-        }
-        match b {
-            0x1b => self.st = St::Esc,
-            b'\r' => self.col = 0,
-            b'\n' | 0x0b | 0x0c => {
-                self.lf_rows = Some(self.rows.saturating_add(1));
-                self.rows = 0;
-                self.soft_rows = 0;
-            }
-            0x08 => {
-                self.moved_after_b |= self.b_seen;
-                self.col = self.col.saturating_sub(1);
-            }
-            b'\t' => self.col = ((self.col / 8 + 1) * 8).min(width - 1),
-            0x00..=0x1f | 0x7f => {}
-            b' ' if self.b_seen && !self.printed_after_b => {
-                self.space_after_b = true;
-                self.adv(1, width);
-                self.printed_after_b = false;
-            }
-            0x20..=0x7e => self.adv(1, width),
-            0xc2..=0xdf => self.start_utf(b, 2),
-            0xe0..=0xef => self.start_utf(b, 3),
-            0xf0..=0xf4 => self.start_utf(b, 4),
-            _ => {}
-        }
-    }
-
-    fn start_utf(&mut self, b: u8, need: usize) {
-        self.utf[0] = b;
-        self.utf_n = 1;
-        self.utf_need = need;
     }
 
     /// Where the input starts: column and soft-wrapped rows above it. The end
@@ -329,6 +176,94 @@ impl Scan {
     }
 }
 
+impl Perform for Scan {
+    fn print(&mut self, c: char) {
+        self.settle(false);
+        if c == ' ' && self.b_seen && !self.printed_after_b {
+            self.space_after_b = true;
+            self.adv(1);
+            self.printed_after_b = false;
+        } else {
+            self.adv(c.width().unwrap_or(0) as u16);
+        }
+    }
+
+    fn execute(&mut self, byte: u8) {
+        self.settle(byte == b'\r');
+        match byte {
+            b'\r' => self.col = 0,
+            b'\n' | 0x0b | 0x0c => {
+                self.lf_rows = Some(self.rows.saturating_add(1));
+                self.rows = 0;
+                self.soft_rows = 0;
+            }
+            0x08 => {
+                self.moved_after_b |= self.b_seen;
+                self.col = self.col.saturating_sub(1);
+            }
+            b'\t' => self.col = ((self.col / 8 + 1) * 8).min(self.width - 1),
+            _ => {}
+        }
+    }
+
+    /// `CSI ? Pm h|l`: remember the modes the overlay needs to know about.
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _: bool, action: char) {
+        self.settle(false);
+        if intermediates != b"?" || !matches!(action, 'h' | 'l') {
+            return;
+        }
+        let on = action == 'h';
+        for &m in params.iter().flatten() {
+            match m {
+                2004 => self.bracketed = on,
+                1049 | 1047 | 47 => self.alt = on,
+                25 => self.cursor_hidden = !on,
+                _ => {
+                    if let Some(i) = MOUSE_MODES.iter().position(|&x| x == m) {
+                        if on {
+                            self.mouse |= 1 << i;
+                        } else {
+                            self.mouse &= !(1 << i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn osc_dispatch(&mut self, params: &[&[u8]], _bell: bool) {
+        self.settle(false);
+        let [b"133", mark, rest @ ..] = params else {
+            return;
+        };
+        if !tagged(rest.iter().copied(), &self.nonce) {
+            return;
+        }
+        match *mark {
+            b"A" => {
+                self.rows = 0;
+                self.soft_rows = 0;
+                self.b_seen = false;
+                self.marks.a = true;
+            }
+            b"B" => {
+                self.b_col = self.col;
+                self.b_soft = self.soft_rows;
+                self.moved_after_b = false;
+                self.b_seen = true;
+                self.marks.b = true;
+                self.printed_after_b = false;
+            }
+            b"C" | b"D" => {
+                self.b_seen = false;
+                self.marks.cd = true;
+                self.alt = false; // a new command starts on the main screen
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,13 +271,13 @@ mod tests {
     #[test]
     fn column_and_marks() {
         let mut s = Scan::default();
-        s.feed(b"\x1b]133;A\x07\x1b[1;32muser\x1b[0m> \x1b]133;B\x1b\\", 80);
+        let m = s.feed(b"\x1b]133;A\x07\x1b[1;32muser\x1b[0m> \x1b]133;B\x1b\\", 80);
         assert_eq!(s.col, 6);
-        assert!(s.b_seen && s.saw_a);
+        assert!(s.b_seen && m.a && m.b && !m.cd);
         s.feed("日本\r\nxy".as_bytes(), 80);
         assert_eq!(s.col, 2);
-        s.feed(b"\x1b]133;C\x07", 80);
-        assert!(!s.b_seen && s.saw_cd);
+        let m = s.feed(b"\x1b]133;C\x07", 80);
+        assert!(!s.b_seen && m.cd);
     }
 
     #[test]
@@ -382,14 +317,14 @@ mod tests {
     #[test]
     fn foreign_marks_are_ignored() {
         let mut s = Scan::new("abc".into());
-        s.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07", 80); // untagged: ssh/docker/nested shell
-        assert!(!s.b_seen && !s.saw_a && !s.saw_b);
+        let m = s.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07", 80); // untagged: ssh/docker/nested shell
+        assert!(!s.b_seen && !m.any());
         s.feed(b"\x1b]133;B;aish=zzz\x07", 80);
         assert!(!s.b_seen);
-        s.feed(b"\x1b]133;A;aish=abc\x07$ \x1b]133;B;aish=abc\x07", 80);
-        assert!(s.b_seen && s.saw_a);
-        s.feed(b"\x1b]133;D;130;aish=abc\x07", 80);
-        assert!(!s.b_seen && s.saw_cd);
+        let m = s.feed(b"\x1b]133;A;aish=abc\x07$ \x1b]133;B;aish=abc\x07", 80);
+        assert!(s.b_seen && m.a);
+        let m = s.feed(b"\x1b]133;D;130;aish=abc\x07", 80);
+        assert!(!s.b_seen && m.cd);
     }
 
     #[test]

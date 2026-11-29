@@ -357,12 +357,9 @@ impl Controller {
     /// Output that is going to the terminal while we are NOT in prompt mode;
     /// call after writing it. Returns whether the quiet timer should run.
     pub fn after_passthrough_output(&mut self, data: &[u8]) -> bool {
-        self.scan.feed(data, cols());
-        if std::mem::take(&mut self.scan.saw_cd) {
+        if self.scan.feed(data, cols()).cd {
             self.dirty = false;
         }
-        self.scan.saw_a = false;
-        self.scan.saw_b = false;
         self.armed()
     }
 
@@ -374,14 +371,12 @@ impl Controller {
         self.erase();
         let _ = self.stdout.write_all(data);
         let w = cols();
-        self.scan.feed(data, w);
-        if self.scan.saw_a || self.scan.saw_b || self.scan.saw_cd {
+        let marks = self.scan.feed(data, w);
+        if marks.any() {
             // bash is redrawing its prompt (A..B, or B alone after a resize of a
             // multi-line prompt) or running something: let go and pick the line
             // up again at the next quiet B.
-            self.scan.saw_a = false;
-            self.scan.saw_b = false;
-            if std::mem::take(&mut self.scan.saw_cd) {
+            if marks.cd {
                 self.dirty = false;
             }
             self.leave(false);
@@ -390,13 +385,11 @@ impl Controller {
         let col = self.scan.column(w);
         if col != 0 {
             let _ = self.stdout.write_all(b"\r\n");
-            self.scan.col = 0;
         }
         // Stray output (background job...): ask bash to repaint its prompt below
         // it (private key bound to redraw-current-line); the repaint carries
         // OSC 133 A/B so we pick the line up again like at any prompt.
-        self.scan.rows = 0; // readline repaints the last line only, from here
-        self.scan.b_seen = false;
+        self.scan.reset_prompt(); // readline repaints the last line only, from here
         self.leave(false);
         self.send(REDRAW_KEY);
         false
@@ -431,7 +424,6 @@ impl Controller {
         let pad = "\r\n".repeat(usize::from(self.scan.rows));
         self.clear_prompt();
         let _ = write!(self.stdout, "{text}{pad}");
-        self.scan.b_seen = false;
         self.send(REDRAW_KEY);
         if shown {
             self.llm.notice_shown();
@@ -812,8 +804,7 @@ impl Controller {
         if up > 0 {
             let pad = "\r\n".repeat(usize::from(up) + 1);
             let _ = self.stdout.write_all(pad.as_bytes());
-            self.scan.col = 0;
-            self.scan.b_seen = false;
+            self.scan.reset_prompt();
             self.send(REDRAW_KEY);
         } else {
             self.send(b"\r");
@@ -826,8 +817,7 @@ impl Controller {
             0 => self.stdout.write_all(b"\r\x1b[J"),
             n => write!(self.stdout, "\r\x1b[{n}A\x1b[J"),
         };
-        self.scan.col = 0;
-        self.scan.rows = 0;
+        self.scan.reset_prompt();
     }
 
     /// Terminal resized: bash gets the new size via `apply`; we erase before it
