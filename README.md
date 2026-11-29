@@ -59,8 +59,8 @@ If something goes wrong, `AISH_DISABLE=1 bash` starts plain bash.
 - **Web:** search and page reading for the model ([more](docs/UX.md#web)).
 - **Language coach:** corrects your questions in the reply language
   ([more](docs/UX.md#language-coach)).
-- **aish ssh:** `ssh` with aish on the server, your models stay on your laptop
-  ([more](docs/UX.md#aish-ssh)).
+- **aish ssh:** `ssh` with aish on the server: its own, or yours with the laptop's models (API keys
+  never leave the laptop) ([more](docs/UX.md#aish-ssh)).
 - **Models and profiles:** `aish models`, `aish model`, `aish profile`
   ([more](docs/UX.md#the-aish-command)).
 
