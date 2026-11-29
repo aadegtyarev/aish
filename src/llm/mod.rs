@@ -50,7 +50,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use aish_llm::{Endpoint, Error, Kind, Message};
 
-use crate::config::{self, Config, ProviderType, Setting};
+use crate::config::{self, Config, Setting};
 
 impl Target {
     /// `s` as sent: masked unless the provider is local.
@@ -361,10 +361,7 @@ impl Llm {
     fn make_target(&self, r: &config::Resolved<'_>) -> Target {
         Target {
             ep: Endpoint {
-                kind: match r.provider.kind {
-                    ProviderType::Chat => Kind::Chat,
-                    ProviderType::Responses => Kind::Responses,
-                },
+                kind: r.provider.kind,
                 url: r.provider.url.clone(),
                 via: r.provider.via.clone(),
                 gw: self
@@ -383,8 +380,7 @@ impl Llm {
                 Setting::Value(_) => true,
                 Setting::Off => false,
                 Setting::Unset => {
-                    r.provider.kind == ProviderType::Responses
-                        && r.provider.url.contains("api.openai.com")
+                    r.provider.kind == Kind::Responses && r.provider.url.contains("api.openai.com")
                 }
             },
             tools: r.model.tools != Some(false) && !self.no_tools.locked().contains(&label(r)),

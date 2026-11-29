@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use aish_llm::Kind;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -58,9 +59,10 @@ fn switch<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ProviderType {
+/// Reads `type: chat|responses` straight into `aish_llm::Kind`.
+#[derive(Deserialize)]
+#[serde(remote = "Kind", rename_all = "lowercase")]
+enum KindDef {
     Chat,
     Responses,
 }
@@ -89,8 +91,8 @@ pub struct Provider {
     /// `url` stays what the checks about the provider (local? openai?) use.
     #[serde(default)]
     pub via: Option<String>,
-    #[serde(rename = "type")]
-    pub kind: ProviderType,
+    #[serde(rename = "type", with = "KindDef")]
+    pub kind: Kind,
     pub key: Option<String>,
     #[serde(default)]
     pub models: HashMap<String, Model>,
@@ -883,7 +885,7 @@ mod tests {
         assert_eq!(c.providers.len(), 2);
         let chat = c.resolve("chat").unwrap();
         assert_eq!(chat.provider.id, "cloud");
-        assert_eq!(chat.provider.kind, ProviderType::Responses);
+        assert_eq!(chat.provider.kind, Kind::Responses);
         assert_eq!(chat.model.id, "gpt-6");
         assert_eq!(chat.effort.as_deref(), Some("low")); // role overrides model
         assert_eq!(chat.model.context_window, Setting::Value(400000));
