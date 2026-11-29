@@ -10,9 +10,7 @@ use crate::blocks::BlockTracker;
 use crate::complete::{complete_files, finish, Sidecar, TIMEOUT};
 use crate::llm::cmd::sub_names;
 use crate::llm::Llm;
-use crate::module::{Env, Module};
-
-pub struct CompletionModule;
+use crate::module::Env;
 
 type Slot = Arc<Mutex<Option<Arc<Sidecar>>>>;
 
@@ -89,34 +87,28 @@ impl CompletionSource for WithLlm {
     }
 }
 
-impl Module for CompletionModule {
-    fn name(&self) -> &'static str {
-        "completion"
-    }
-
-    fn editor_plugins(&mut self, env: &Env) -> Vec<Box<dyn Plugin>> {
-        let slot: Slot = Arc::new(Mutex::new(None));
-        // The sidecar boots slowly (bash-completion, ~/.bashrc): start it on a
-        // thread, then teach the highlighter its aliases/functions and PATH.
-        let s2 = slot.clone();
-        let resolver = env.resolver.clone();
-        std::thread::spawn(move || {
-            let Some(sc) = Sidecar::new() else { return };
-            if let Ok(mut g) = s2.lock() {
-                *g = Some(sc.clone());
-            }
-            if let Some(r) = sc.names(std::time::Duration::from_secs(10)) {
-                // First item is the sidecar's PATH (unused: the shell reports
-                // its live PATH itself); the rest are aliases/functions/builtins.
-                resolver.set_extra(r.items.into_iter().skip(1));
-            }
-        });
-        vec![Box::new(CompletionPager::new(WithLlm {
-            inner: Bash {
-                sidecar: slot,
-                tracker: env.tracker.clone(),
-            },
-            llm: env.llm.clone(),
-        }))]
-    }
+pub fn plugins(env: &Env) -> Vec<Box<dyn Plugin>> {
+    let slot: Slot = Arc::new(Mutex::new(None));
+    // The sidecar boots slowly (bash-completion, ~/.bashrc): start it on a
+    // thread, then teach the highlighter its aliases/functions and PATH.
+    let s2 = slot.clone();
+    let resolver = env.resolver.clone();
+    std::thread::spawn(move || {
+        let Some(sc) = Sidecar::new() else { return };
+        if let Ok(mut g) = s2.lock() {
+            *g = Some(sc.clone());
+        }
+        if let Some(r) = sc.names(std::time::Duration::from_secs(10)) {
+            // First item is the sidecar's PATH (unused: the shell reports
+            // its live PATH itself); the rest are aliases/functions/builtins.
+            resolver.set_extra(r.items.into_iter().skip(1));
+        }
+    });
+    vec![Box::new(CompletionPager::new(WithLlm {
+        inner: Bash {
+            sidecar: slot,
+            tracker: env.tracker.clone(),
+        },
+        llm: env.llm.clone(),
+    }))]
 }

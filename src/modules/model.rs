@@ -15,8 +15,8 @@ use crate::llm::render::{fit_line, Renderer};
 use crate::llm::suggest::{LsCache, ModelSuggest};
 use crate::llm::{agent, find};
 use crate::llm::{ask, compact, Llm};
-use crate::module::{Env, Module, ASK_TOGGLE};
-use crate::task::Task;
+use crate::module::{Env, ASK_TOGGLE};
+use crate::task::{Task, TaskShared};
 
 /// Paints the prefix in the accent color and the rest as plain text.
 struct Accent(char);
@@ -61,10 +61,20 @@ impl Plugin for AskToggle {
     }
 }
 
-#[derive(Default)]
-pub struct ModelModule {
-    env: Option<(Arc<Llm>, Arc<Mutex<BlockTracker>>)>,
+pub struct Model {
+    llm: Arc<Llm>,
+    tracker: Arc<Mutex<BlockTracker>>,
     ls: Arc<LsCache>,
+}
+
+/// What the model did with an intercepted line.
+pub enum Reply {
+    /// Not ours: the shell gets the line.
+    Pass,
+    /// Handled; the text for the line below is in `out`.
+    Notice,
+    /// A worker answers and writes the rows.
+    Task(Arc<TaskShared>),
 }
 
 /// Lines the model module takes: questions, `aish ...` and the configured
@@ -75,13 +85,23 @@ fn claims(line: &str, llm: &Llm) -> bool {
         || is_short_line(line, llm.command().as_deref())
 }
 
-impl Module for ModelModule {
-    fn name(&self) -> &'static str {
-        "model"
+/// Hands `t` to `f`; the controller keeps the shared part to know when it ends.
+fn spawned(t: Task, f: impl FnOnce(Task)) -> Arc<TaskShared> {
+    let shared = t.shared.clone();
+    f(t);
+    shared
+}
+
+impl Model {
+    pub fn new(env: &Env) -> Self {
+        Self {
+            llm: env.llm.clone(),
+            tracker: env.tracker.clone(),
+            ls: Arc::default(),
+        }
     }
 
-    fn editor_plugins(&mut self, env: &Env) -> Vec<Box<dyn Plugin>> {
-        self.env = Some((env.llm.clone(), env.tracker.clone()));
+    pub fn plugins(&self, env: &Env) -> Vec<Box<dyn Plugin>> {
         let llm = env.llm.clone();
         let p = env.llm.prefix();
         let hint = HintText::new(&p.to_string());
@@ -104,29 +124,29 @@ impl Module for ModelModule {
         ]
     }
 
-    fn on_block_finished(&mut self, block: &crate::blocks::Block) {
+    /// A command finished (command, output, exit code, ...).
+    pub fn on_block(&self, block: &crate::blocks::Block) {
         self.ls.invalidate();
-        if let Some((llm, _)) = &self.env {
-            agent::on_block(llm, block);
-        }
+        agent::on_block(&self.llm, block);
     }
 
-    fn on_resume(&mut self, task: &mut Option<Task>) -> bool {
-        let Some((llm, tracker)) = self.env.clone() else {
-            return false;
-        };
-        if !agent::resumable(&llm) {
-            return false;
+    /// The prompt is about to be shown: continue the agent's earlier work (it
+    /// resumes after the user ran its command). `mk` makes the task only when
+    /// there is something to continue.
+    pub fn resume(&self, mk: &dyn Fn() -> Task) -> Option<Arc<TaskShared>> {
+        if !agent::resumable(&self.llm) {
+            return None;
         }
-        let Some(t) = task.take() else { return false };
-        ask::run_task(t, move |t| agent::resume(&llm, &tracker, t));
-        true
+        let (llm, tracker) = (self.llm.clone(), self.tracker.clone());
+        let run = move |t| ask::run_task(t, move |t| agent::resume(&llm, &tracker, t));
+        Some(spawned(mk(), run))
     }
 
-    fn on_intercept(&mut self, line: &str, out: &mut Vec<u8>, task: &mut Option<Task>) -> bool {
-        let Some((llm, tracker)) = self.env.clone() else {
-            return false;
-        };
+    /// A line the editor's intercept plugins claimed. Write what should be
+    /// shown below it into `out` (no trailing newline); for a slow reply `mk`
+    /// makes the task and a worker thread answers.
+    pub fn intercept(&self, line: &str, out: &mut Vec<u8>, mk: &dyn Fn() -> Task) -> Reply {
+        let llm = self.llm.clone();
         if agent::asking(&llm) && !claims(line, &llm) {
             agent::answer(&llm, line);
             let note = if line.trim().is_empty() {
@@ -135,32 +155,31 @@ impl Module for ModelModule {
                 "answer sent"
             };
             out.extend_from_slice(format!("│ {note}").as_bytes());
-            return true;
+            return Reply::Notice;
         }
         if !claims(line, &llm) {
-            return false;
+            return Reply::Pass;
         }
         let Some(form) = prefix::parse(line, llm.prefix()) else {
-            return aish_command(&llm, &tracker, line, out, task);
+            let s = spawned(mk(), |t| aish_command(&llm, &self.tracker, line, t));
+            return Reply::Task(s);
         };
         if form == Form::Chat {
             let on = !llm.chat.fetch_xor(true, Relaxed);
             let msg = if on { "chat on" } else { "chat off" };
             out.extend_from_slice(format!("◇ {msg}").as_bytes());
-            return true;
+            return Reply::Notice;
         }
         if form == Form::Help {
-            let Some(t) = task.take() else {
-                out.extend_from_slice("│ busy".as_bytes());
-                return true;
-            };
             let p = llm.prefix();
-            ask::run_task(t, move |t| {
-                let w = usize::from(t.cols).saturating_sub(3).max(10);
-                write_rows(t, &cmd::form_lines(w, p));
-                None
+            let s = spawned(mk(), |t| {
+                ask::run_task(t, move |t| {
+                    let w = usize::from(t.cols).saturating_sub(3).max(10);
+                    write_rows(t, &cmd::form_lines(w, p));
+                    None
+                })
             });
-            return true;
+            return Reply::Task(s);
         }
         if let Ok(mut pend) = llm.pending.lock() {
             *pend = None; // a new question ends a paused turn
@@ -168,21 +187,18 @@ impl Module for ModelModule {
         if form == Form::New {
             if !llm.reset_memory() {
                 out.extend_from_slice("◇ busy · Ctrl-C first".as_bytes());
-                return true;
+                return Reply::Notice;
             }
             out.extend_from_slice("◇ new conversation".as_bytes());
-            return true;
+            return Reply::Notice;
         }
         let Some(target) = llm.target("chat") else {
             let n = "│ no model configured · aish config";
             out.extend_from_slice(n.as_bytes());
-            return true;
+            return Reply::Notice;
         };
-        let Some(t) = task.take() else {
-            out.extend_from_slice("│ busy".as_bytes());
-            return true;
-        };
-        match form {
+        let tracker = self.tracker.clone();
+        let s = spawned(mk(), |t| match form {
             Form::Compact => ask::run_task(t, move |t| {
                 let _turn = llm.turn.lock().unwrap_or_else(|e| e.into_inner());
                 compact::run_command(&llm, &target, t);
@@ -192,22 +208,14 @@ impl Module for ModelModule {
                 ask::spawn(llm, tracker, target, blocks, text, t);
             }
             Form::New | Form::Help | Form::Chat => {}
-        }
-        true
+        });
+        Reply::Task(s)
     }
 }
 
-fn aish_command(
-    llm: &Arc<Llm>,
-    tracker: &Arc<Mutex<BlockTracker>>,
-    line: &str,
-    out: &mut Vec<u8>,
-    task: &mut Option<Task>,
-) -> bool {
-    let cmd = cmd::parse(line);
-    match cmd {
+fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, t: Task) {
+    match cmd::parse(line) {
         Cmd::Status => {
-            let Some(t) = task.take() else { return false };
             let llm = llm.clone();
             ask::run_task(t, move |t| {
                 let r = Renderer::new(&t.theme, t.cols);
@@ -219,30 +227,17 @@ fn aish_command(
                 None
             });
         }
-        Cmd::Init => match task.take() {
-            Some(t) => t.finish(Some("aish init".into())),
-            None => return false,
-        },
-        Cmd::Config => match task.take() {
-            Some(t) => t.finish(Some(cmd::config_command(llm))),
-            None => return false,
-        },
-        Cmd::Memory => match task.take() {
-            Some(t) => t.finish(Some(cmd::memory_command(llm))),
-            None => return false,
-        },
-        Cmd::Skills(Some(n)) => {
-            let Some(t) = task.take() else { return false };
-            match cmd::skill_command(llm, &n) {
-                Ok(c) => t.finish(Some(c)),
-                Err(e) => {
-                    write_rows(&t, &[cmd::Ln::dim(e)]);
-                    t.finish(None)
-                }
+        Cmd::Init => t.finish(Some("aish init".into())),
+        Cmd::Config => t.finish(Some(cmd::config_command(llm))),
+        Cmd::Memory => t.finish(Some(cmd::memory_command(llm))),
+        Cmd::Skills(Some(n)) => match cmd::skill_command(llm, &n) {
+            Ok(c) => t.finish(Some(c)),
+            Err(e) => {
+                write_rows(&t, &[cmd::Ln::dim(e)]);
+                t.finish(None)
             }
-        }
+        },
         Cmd::Find(q) => {
-            let Some(t) = task.take() else { return false };
             let tracker = tracker.clone();
             ask::run_task(t, move |t| {
                 let ls = tracker.lock().map_or_else(
@@ -253,16 +248,9 @@ fn aish_command(
                 None
             });
         }
-        _ => {
-            let Some(t) = task.take() else {
-                // busy: only the cheap switches work without a task
-                let ls = cmd::run(llm, &cmd, 34);
-                let text: Vec<String> = ls.iter().map(|l| format!("{}{}", l.0, l.1)).collect();
-                out.extend_from_slice(format!("│ {}", text.join(" ")).as_bytes());
-                return true;
-            };
+        cmd => {
             // (on a worker, like status: the editor finishes its own line first)
-            let (llm, cmd) = (llm.clone(), cmd);
+            let llm = llm.clone();
             ask::run_task(t, move |t| {
                 let w = usize::from(t.cols).saturating_sub(3).max(10);
                 write_rows(t, &cmd::run(&llm, &cmd, w));
@@ -270,7 +258,6 @@ fn aish_command(
             });
         }
     }
-    true
 }
 
 /// Rows of a command's output, each cut to the width.

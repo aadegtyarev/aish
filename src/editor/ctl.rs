@@ -23,7 +23,8 @@ use super::overlay::{self, AskKey, AskReq, Detector, Gate};
 use super::scan::Scan;
 use crate::blocks::{Block, BlockTracker};
 use crate::llm::Llm;
-use crate::module::{self, Env, Module};
+use crate::module::{self, Env, Modules};
+use crate::modules::model::Reply;
 use crate::resolve::Resolver;
 use crate::task::{TaskMaker, TaskShared};
 use crate::term::cols;
@@ -102,9 +103,8 @@ pub struct Controller {
     disabled: bool,
     outbox: Vec<u8>,
     stdout: File,
-    modules: Vec<Box<dyn Module>>,
+    modules: Modules,
     events: Vec<Event>,
-    notice: Vec<u8>,
     llm: Arc<Llm>,
     tasks: TaskMaker,
     /// An answer is streaming: keys are buffered, Ctrl-C cancels.
@@ -172,7 +172,7 @@ impl Controller {
             resolver: Resolver::default(),
             history: SharedHistory::new(Box::new(MemHistory::default())),
         };
-        let mut modules = module::builtin(enabled);
+        let (plugins, modules) = module::build(&env, enabled);
         // A late plugin result writes a byte to the wake pipe; the input thread
         // polls it next to stdin and calls `poll_plugins` (no lock taken here).
         let mut keys = Keymap::emacs();
@@ -185,10 +185,8 @@ impl Controller {
             .waker(move || {
                 let _ = (&*wake).write(&[1]);
             });
-        for m in &mut modules {
-            for p in m.editor_plugins(&env) {
-                b = b.with_boxed(p);
-            }
+        for p in plugins {
+            b = b.with_boxed(p);
         }
         Arc::new(Mutex::new(Controller {
             ed: b.build(),
@@ -202,7 +200,6 @@ impl Controller {
             stdout,
             modules,
             events: Vec::with_capacity(8),
-            notice: Vec::new(),
             llm,
             tasks,
             task: None,
@@ -301,8 +298,8 @@ impl Controller {
 
     /// A command block finished (called from the output thread).
     pub fn on_block(&mut self, block: &Block) {
-        for m in &mut self.modules {
-            m.on_block_finished(block);
+        if let Some(m) = &self.modules.model {
+            m.on_block(block);
         }
     }
 
@@ -447,8 +444,6 @@ impl Controller {
             return;
         }
         if self.task.is_none() {
-            let mut task = Some(self.tasks.make(self.ed.theme(), cols()));
-            let shared = task.as_ref().map(|t| t.shared.clone());
             // the model's approved command: typed into bash as if by the
             // user, but only into an empty line (nothing typed meanwhile);
             // otherwise the model is told and the turn continues
@@ -461,17 +456,17 @@ impl Controller {
                 self.send_line(&line);
                 return;
             }
-            let taken = self.modules.iter_mut().any(|m| m.on_resume(&mut task));
-            if taken && task.is_none() {
+            let mk = || self.tasks.make(self.ed.theme(), cols());
+            if let Some(shared) = self.modules.model.as_ref().and_then(|m| m.resume(&mk)) {
                 // bash's prompt is on this line: the continued answer replaces it
                 self.clear_prompt();
                 self.leave(true);
-                self.task = shared;
+                self.task = Some(shared);
                 return;
             }
         }
-        for m in &mut self.modules {
-            m.on_prompt();
+        if let Some(h) = &mut self.modules.highlight {
+            h.on_prompt();
         }
         self.prompt = true;
         self.running_cmd = None;
@@ -683,41 +678,42 @@ impl Controller {
 
     /// A line the modules may answer instead of bash.
     fn intercepted(&mut self, line: &str) {
-        let mut notice = std::mem::take(&mut self.notice);
-        notice.clear();
-        let mut task = Some(self.tasks.make(self.ed.theme(), cols()));
-        let shared = task.as_ref().map(|t| t.shared.clone());
-        let handled = self
-            .modules
-            .iter_mut()
-            .any(|m| m.on_intercept(line, &mut notice, &mut task));
-        if handled && task.is_none() {
-            // Answer comes from a worker thread; it writes the rows.
-            let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
-            self.leave(true);
-            self.task = shared;
-        } else if handled {
-            // The typed line stays on screen, the notice follows,
-            // and a bare Enter makes bash print a fresh prompt (its
-            // line is empty: an empty block, which the tracker drops).
-            let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
-            let _ = self.stdout.write_all(b"\r\n");
-            let dim = self.ed.theme().enabled;
-            if dim {
-                let _ = write!(self.stdout, "\x1b[{}m", self.ed.theme().dim);
+        let mut notice = Vec::new();
+        let mk = || self.tasks.make(self.ed.theme(), cols());
+        let reply = match &self.modules.model {
+            Some(m) => m.intercept(line, &mut notice, &mk),
+            None => Reply::Pass,
+        };
+        match reply {
+            Reply::Task(shared) => {
+                // Answer comes from a worker thread; it writes the rows.
+                let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
+                self.leave(true);
+                self.task = Some(shared);
             }
-            let _ = self.stdout.write_all(&notice);
-            if dim {
-                let _ = self.stdout.write_all(b"\x1b[0m");
+            Reply::Notice => {
+                // The typed line stays on screen, the notice follows,
+                // and a bare Enter makes bash print a fresh prompt (its
+                // line is empty: an empty block, which the tracker drops).
+                let _ = self.ed.draw_final(&mut self.stdout, cols(), line);
+                let _ = self.stdout.write_all(b"\r\n");
+                let dim = self.ed.theme().enabled;
+                if dim {
+                    let _ = write!(self.stdout, "\x1b[{}m", self.ed.theme().dim);
+                }
+                let _ = self.stdout.write_all(&notice);
+                if dim {
+                    let _ = self.stdout.write_all(b"\x1b[0m");
+                }
+                self.leave(true);
+                self.bare_enter();
             }
-            self.leave(true);
-            self.bare_enter();
-        } else {
-            self.erase();
-            self.leave(true);
-            self.send_line(line);
+            Reply::Pass => {
+                self.erase();
+                self.leave(true);
+                self.send_line(line);
+            }
         }
-        self.notice = notice;
     }
 
     fn handle_events(&mut self, events: &mut Vec<Event>) {

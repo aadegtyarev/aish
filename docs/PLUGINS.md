@@ -26,16 +26,15 @@ results whose generation is stale and the host's `waker` is called so it can
 
 ## aish modules (`src/module.rs`, `src/modules/`)
 
-`trait Module` hooks: `editor_plugins(env)` (once, returns plugins),
-`on_block_finished(block)`, `on_prompt()`, `on_intercept(line, out, task)` (a slow reply takes the `Task`: a worker thread streams rows to the terminal and calls `finish(prefill)`; meanwhile keys are buffered and Ctrl-C sets the task's cancel flag).
+Each module builds its editor plugins once at startup (`module::build`); the Controller calls the `model` part directly (`on_block`, `resume`, `intercept(line, out, mk)`: a slow reply makes the `Task`, a worker thread streams rows to the terminal and calls `finish(prefill)`; meanwhile keys are buffered and Ctrl-C sets the task's cancel flag) and the `highlight` part on each prompt.
 Built-ins: `history`, `highlight`, `completion` (bash sidecar), `model`
 (`?` questions, `aish` command, model suggestions). Config `modules: [history, completion]` selects a
 subset; absent means all.
 
 Lifecycle: startup (config, modules build editor plugins) -> output stream
-(OSC 133 B + 10 ms quiet = prompt shown, `on_prompt`, editor takes the line)
--> Enter (`on_submit` hooks; claimed lines go to `on_intercept`, others are
-typed into bash) -> command runs -> OSC 133 D (`on_block_finished`).
+(OSC 133 B + 10 ms quiet = prompt shown, `Highlight::on_prompt`, editor takes the line)
+-> Enter (`on_submit` hooks; claimed lines go to `Model::intercept`, others are
+typed into bash) -> command runs -> OSC 133 D (`Model::on_block`).
 
 ## Planned: out-of-process plugins (design note, not implemented)
 
@@ -45,5 +44,5 @@ are requests carrying `{text, cursor, generation}` and returning
 suggestions/spans/rows; `on_key`, `on_buffer_change`, `on_submit`,
 `on_block_finished` are notifications or requests; async answers are
 notifications tagged with the `generation` they were computed for, which maps
-onto `Handle::deliver`. A proxy `Plugin`/`Module` implementation per process
+onto `Handle::deliver`. A proxy `Plugin` implementation per process
 keeps the in-process API unchanged.

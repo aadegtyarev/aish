@@ -3,9 +3,7 @@
 use aish_editor::plugins::{HistorySearch, HistorySuggest};
 use aish_editor::{MemHistory, Plugin};
 
-use crate::module::{Env, Module};
-
-pub struct HistoryModule;
+use crate::module::Env;
 
 fn histfile() -> Option<std::path::PathBuf> {
     if let Some(p) = std::env::var_os("HISTFILE").filter(|v| !v.is_empty()) {
@@ -14,22 +12,16 @@ fn histfile() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".bash_history"))
 }
 
-impl Module for HistoryModule {
-    fn name(&self) -> &'static str {
-        "history"
-    }
-
-    fn editor_plugins(&mut self, env: &Env) -> Vec<Box<dyn Plugin>> {
-        let hist = env.history.clone();
-        std::thread::spawn(move || {
-            let data = histfile()
-                .and_then(|p| std::fs::read(p).ok())
-                .unwrap_or_default();
-            hist.set(Box::new(MemHistory::parse(&String::from_utf8_lossy(&data))));
-        });
-        vec![
-            Box::new(HistorySuggest::new(env.history.clone())),
-            Box::new(HistorySearch::new(env.history.clone())),
-        ]
-    }
+pub fn plugins(env: &Env) -> Vec<Box<dyn Plugin>> {
+    let hist = env.history.clone();
+    std::thread::spawn(move || {
+        let data = histfile()
+            .and_then(|p| std::fs::read(p).ok())
+            .unwrap_or_default();
+        hist.set(Box::new(MemHistory::parse(&String::from_utf8_lossy(&data))));
+    });
+    vec![
+        Box::new(HistorySuggest::new(env.history.clone())),
+        Box::new(HistorySearch::new(env.history.clone())),
+    ]
 }
