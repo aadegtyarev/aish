@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-11-29
+
 ### Changed
 
 - `aish ssh` (laptop mode) works with tmux on the server and survives disconnects: one directory
@@ -369,7 +371,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.11...HEAD
+[0.4.11]: https://github.com/aadegtyarev/aish/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/aadegtyarev/aish/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/aadegtyarev/aish/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/aadegtyarev/aish/compare/v0.4.7...v0.4.8
