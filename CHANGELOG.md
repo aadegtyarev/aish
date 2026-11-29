@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-11-29
+
 ### Added
 
 - 32-bit ARM (armv7, hard-float): a static tarball and an `armhf` apt package, so Wiren Board WB6/WB7 and
@@ -396,7 +398,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.12...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.13...HEAD
+[0.4.13]: https://github.com/aadegtyarev/aish/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/aadegtyarev/aish/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/aadegtyarev/aish/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/aadegtyarev/aish/compare/v0.4.9...v0.4.10
