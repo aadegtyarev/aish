@@ -25,7 +25,7 @@ install_apt() {
   curl -fsSL "$site/aish.asc" -o "$tmp/aish.asc"
   sudo install -d -m 755 /etc/apt/keyrings
   sudo install -m 644 "$tmp/aish.asc" /etc/apt/keyrings/aish.asc
-  echo "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/aish.asc] $site stable main" | sudo tee /etc/apt/sources.list.d/aish.list >/dev/null
+  echo "deb [arch=amd64,arm64,armhf signed-by=/etc/apt/keyrings/aish.asc] $site stable main" | sudo tee /etc/apt/sources.list.d/aish.list >/dev/null
   sudo apt-get update
   sudo apt-get install -y aish
   cleanup
@@ -39,6 +39,7 @@ install_tarball() {
   case $(uname -m) in
     x86_64|amd64) arch=x86_64 ;;
     aarch64|arm64) arch=aarch64 ;;
+    armv7l|armv7|armhf) arch=armv7 ;;
     *) die "unsupported architecture $(uname -m)" ;;
   esac
   tmp=$(mktemp -d)
@@ -92,7 +93,7 @@ main() {
     command -v curl >/dev/null 2>&1 || die "curl is required"
     local dpa=""
     command -v dpkg >/dev/null 2>&1 && dpa=$(dpkg --print-architecture 2>/dev/null || true)
-    if [[ -z $bin && -r /etc/os-release && ( $dpa == amd64 || $dpa == arm64 ) ]] \
+    if [[ -z $bin && -r /etc/os-release && ( $dpa == amd64 || $dpa == arm64 || $dpa == armhf ) ]] \
       && grep -qiE '^ID(_LIKE)?=.*(debian|ubuntu)' /etc/os-release \
       && command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
       install_apt
