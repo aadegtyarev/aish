@@ -211,7 +211,7 @@ fn help_rows(head: &str, desc: &str, w: usize) -> Vec<Ln> {
 }
 
 const HELP: &[(&str, &str)] = &[
-    ("status", "models and link"),
+    ("status", "models and whether they answer"),
     ("models", "list models"),
     ("model [role] <model>", "switch model and save"),
     ("chat|complete <model>", "same for a role"),
@@ -230,11 +230,9 @@ const HELP: &[(&str, &str)] = &[
     ("config", "open the config"),
     ("memory", "edit the model's memory"),
     ("skills [name]", "list skills, edit one"),
-    ("init", "set up launch"),
-    (
-        "ssh [options] host",
-        "ssh with aish on the server; models and memory stay here",
-    ),
+    ("init", "set up launch and models"),
+    ("update", "install the latest release"),
+    ("ssh [options] host", "ssh with aish on the server"),
     (
         "put <file>...",
         "on an aish ssh server: send files to the laptop",

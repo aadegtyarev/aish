@@ -20,7 +20,7 @@ use crate::shell::quote;
 use crate::update::{self, sha256_hex};
 
 const VER: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server, models and memory from here\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";
+const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";
 /// ssh options that take a value.
 const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 /// ssh options that mean "not an interactive login": plain ssh.

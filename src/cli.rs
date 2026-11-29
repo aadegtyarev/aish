@@ -16,7 +16,7 @@ pub fn dispatch(args: &[std::ffi::OsString]) -> Option<i32> {
         }
         "--help" if args.len() == 1 => {
             println!(
-                "aish {}: bash with a line editor and LLM help\n\n  aish            start the shell\n  aish status     show models and whether they answer\n  aish models     list models by provider\n  aish model [chat|complete] <model>   set a role's model (saved)\n  aish profile [name]   list or switch profiles\n  aish help       the commands\n  aish config     edit the config (prints the path if not a terminal)\n  aish init       set up: start aish from ~/.bashrc, detect models (--remove undoes)\n  aish update     install the latest release (--check: only look)\n  aish ssh <host>  ssh with aish on the server; models, memory, skills stay here\n  aish put <file>...   on that server: send files to the laptop (~/Downloads/aish/<host>/)\n\nOther arguments go to bash.",
+                "aish {}: bash with a line editor and LLM help\n\n  aish                       start the shell\n  aish status                models and whether they answer\n  aish models                list models\n  aish model [role] <model>  switch model and save\n  aish profile [name]        profiles, switch\n  aish config                open the config\n  aish init                  set up launch and models (--remove undoes)\n  aish update                install the latest release (--check: only look)\n  aish ssh [options] host    ssh with aish on the server\n  aish put <file>...         on an aish ssh server: send files to the laptop\n  aish help                  this help\n\nOther arguments go to bash. In a session: aish help for all commands.",
                 env!("CARGO_PKG_VERSION")
             );
             Some(0)
