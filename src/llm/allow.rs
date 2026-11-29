@@ -1064,7 +1064,7 @@ mod tests {
     }
 
     #[test]
-    fn review_1_ansi_c_quoting_and_dollar() {
+    fn ansi_c_quoting_and_dollar_are_refused() {
         for c in [
             "git diff $'--output=~/.bashrc'",
             "find . $'-delete'",
@@ -1080,7 +1080,7 @@ mod tests {
     }
 
     #[test]
-    fn review_2_brace_expansion() {
+    fn brace_expansion_is_refused() {
         for c in ["git diff --{output=/tmp/x,stat}", "ls {a,b}", "ls a{b"] {
             assert!(!ok(c), "{c:?}");
         }
@@ -1088,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn review_3_globs_and_option_injection() {
+    fn globs_and_option_injection() {
         for c in [
             "cat ~/.ss?/id_*",
             "head ~/.config/*/keys.env",
@@ -1129,7 +1129,7 @@ mod tests {
     }
 
     #[test]
-    fn review_4_secret_paths_and_wide_recursion() {
+    fn secret_paths_and_wide_recursion() {
         for p in [
             "~/.ssh/id_rsa",
             "/home/u/.ssh/config",
@@ -1214,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn review_5_ps_environment() {
+    fn ps_environment() {
         for c in [
             "ps e",
             "ps auxe",
@@ -1232,7 +1232,7 @@ mod tests {
     }
 
     #[test]
-    fn review_6_no_option_abbreviations() {
+    fn no_option_abbreviations() {
         for c in [
             "tail --fol log",
             "tail --foll log",
@@ -1257,7 +1257,7 @@ mod tests {
     }
 
     #[test]
-    fn review_7_systemctl_is_local_and_cargo_is_not_run() {
+    fn systemctl_is_local_and_cargo_is_not_run() {
         for c in [
             "systemctl status -H user@host x",
             "systemctl status --host=h x",
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn review_8_git_is_neutered() {
+    fn git_is_neutered() {
         let p = plan("git diff --stat", &[], "/tmp/x").unwrap();
         assert_eq!(
             p.stages[0],
@@ -1311,7 +1311,7 @@ mod tests {
     }
 
     #[test]
-    fn round2_recursive_search_excludes_secret_names_last() {
+    fn recursive_search_excludes_secret_names_last() {
         let p = plan("grep -r --include='*' KEY .", &[], "/tmp/x").unwrap();
         let a = &p.stages[0];
         let inc = a.iter().position(|x| x == "--include=*").unwrap();
@@ -1359,7 +1359,7 @@ mod tests {
     }
 
     #[test]
-    fn round2_no_symlink_following_searches() {
+    fn no_symlink_following_searches() {
         for c in [
             "grep -R x .",
             "grep --dereference-recursive x .",
@@ -1374,7 +1374,7 @@ mod tests {
     }
 
     #[test]
-    fn round2_program_lookup_ignores_relative_and_cwd_entries() {
+    fn program_lookup_ignores_relative_and_cwd_entries() {
         let d = std::env::temp_dir().join(format!("aish-pl-{}", std::process::id()));
         let tree = d.join("proj");
         std::fs::create_dir_all(tree.join("bin")).unwrap();
@@ -1405,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn round2_glued_values_and_rev_path_are_secret_checked() {
+    fn glued_values_and_rev_path_are_secret_checked() {
         for c in [
             "grep --file=id_rsa x",
             "grep --file=~/.ssh/known x",

@@ -1,8 +1,8 @@
-//! Differential freeze of `plan` (argv, or `-`) and `on_hard_list` over tricky
-//! inputs: a lexer or table refactor must not move any line. Moved on purpose
-//! (one lexer, one secret table): `"a\$b"` keeps no backslash as bash reads it;
-//! `#` comments, `\r` and backslash-newline are refused; `2>&'1'` and
-//! `2>&1|` mean `2>&1`; searches exclude only the dot secret dirs by name.
+//! Freeze of `plan` (argv, or `-`) and `on_hard_list` over tricky inputs: a
+//! lexer or table change must not move any line. Rows that moved on purpose:
+//! `"a\$b"` keeps no backslash as bash reads it; `#` comments, `\r` and
+//! backslash-newline are refused; `2>&'1'` and `2>&1|` mean `2>&1`; searches
+//! exclude only the dot secret dirs by name.
 
 use super::*;
 
