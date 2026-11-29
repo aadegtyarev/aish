@@ -115,7 +115,7 @@ pub(super) const TOOLS: [ToolSpec; 13] = [
         overlay_ok: true,
         desc: "List the shell's current background jobs.",
         schema: r#"{"type":"object","properties":{}}"#,
-        run: |e, _, _| done(e.llm.jobs.locked().describe(), "jobs"),
+        run: |e, _, _| done(e.tracker.locked().jobs.describe(), "jobs"),
     },
     ToolSpec {
         name: "job_output",
@@ -579,7 +579,8 @@ pub(super) fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
         };
         let _ = std::fs::create_dir_all(&dir);
         let n = {
-            let mut j = env.llm.jobs.locked();
+            let mut t = env.tracker.locked();
+            let j = &mut t.jobs;
             j.seq += 1;
             j.seq
         };
@@ -609,7 +610,7 @@ pub(super) fn tool_run(env: &Env, v: &Value, cols: usize) -> ToolOut {
 pub(super) fn tool_job_output(env: &Env, v: &Value) -> ToolOut {
     let id = arg_u(v, "id").unwrap_or(0) as u32;
     let lines = arg_u(v, "lines").unwrap_or(40).clamp(1, 500);
-    let log = env.llm.jobs.locked().log_of(id);
+    let log = env.tracker.locked().jobs.log_of(id);
     let r = match log {
         None => {
             format!("error: job {id} has no log (only jobs started with run(background=true) do)")

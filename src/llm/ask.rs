@@ -35,7 +35,7 @@ pub fn spawn(
             None => q.to_owned(),
         };
         let mut ctx = context::build(&tracker, blocks, target.window);
-        let jobs = llm.jobs.locked().describe();
+        let jobs = tracker.locked().jobs.describe();
         if !jobs.starts_with("no ") {
             ctx.push_str(&format!("background jobs:\n{jobs}\n"));
         }

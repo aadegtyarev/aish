@@ -14,7 +14,6 @@ pub mod convo;
 pub mod find;
 pub mod firstrun;
 pub mod hard;
-pub mod jobs;
 pub mod judge;
 mod lex;
 pub mod mask;
@@ -131,11 +130,8 @@ pub struct Llm {
     failed: Mutex<HashMap<String, Instant>>,
     /// An agent turn waiting for the user to run a proposed command.
     pub pending: agent::PendingCell,
-    pub jobs: Mutex<jobs::Jobs>,
     /// Session overrides of `run:` and `tools:`.
     pub opts: Mutex<opts::Opts>,
-    /// The job poller found a dead pid: the controller should poke the shell.
-    pub job_poll: AtomicBool,
     /// The question prefix, read once per session.
     prefix: std::sync::OnceLock<char>,
     /// The summary at the head of the memory was made from unmasked text.
@@ -168,9 +164,7 @@ impl Llm {
             no_tools: Mutex::default(),
             failed: Mutex::default(),
             pending: agent::PendingCell::default(),
-            jobs: Mutex::default(),
             opts: Mutex::default(),
-            job_poll: AtomicBool::new(false),
             prefix: std::sync::OnceLock::new(),
             summary_raw: AtomicBool::new(false),
             skills: Mutex::default(),
@@ -460,7 +454,7 @@ pub struct Notices {
     /// Runs once the text was actually shown (update-check marks "notified"
     /// only then).
     pub on_shown: Option<Box<dyn FnOnce() + Send>>,
-    pub jobs: Vec<jobs::Finished>,
+    pub jobs: Vec<crate::jobs::Finished>,
 }
 
 impl Notices {

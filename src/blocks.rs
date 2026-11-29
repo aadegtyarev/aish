@@ -3,6 +3,7 @@
 //! Marks: A prompt start, B input start, C output start, D;<exit> finished.
 //! Private `1337;aish;p=<cmd>` (percent-encoded) arrives just before D.
 
+use crate::jobs::{Finished, Jobs};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -292,6 +293,8 @@ impl Perform for Collector {
 
 /// Feed raw PTY output; query finished blocks.
 pub struct BlockTracker {
+    /// The shell's background jobs, as far as aish knows them.
+    pub jobs: Jobs,
     parser: Parser,
     guard: OscGuard,
     state: Collector,
@@ -300,6 +303,7 @@ pub struct BlockTracker {
 impl Default for BlockTracker {
     fn default() -> Self {
         BlockTracker {
+            jobs: Jobs::default(),
             parser: Parser::new(),
             guard: OscGuard::default(),
             state: Collector::default(),
@@ -344,15 +348,16 @@ impl BlockTracker {
         std::mem::take(&mut self.state.empty_prompt)
     }
 
-    /// The job table and finished jobs, if the shell reported news since the last call.
-    pub fn take_job_update(&mut self) -> Option<(Vec<JobRow>, Vec<JobEnd>)> {
+    /// If the shell reported job news since the last call: how many jobs are
+    /// live, whether one ended, and the jobs that finished (the table is
+    /// updated here).
+    pub fn take_job_update(&mut self) -> Option<(usize, bool, Vec<Finished>)> {
         if !std::mem::take(&mut self.state.jobs_changed) {
             return None;
         }
-        Some((
-            self.state.jobs.clone(),
-            std::mem::take(&mut self.state.job_ends),
-        ))
+        let ends = std::mem::take(&mut self.state.job_ends);
+        let fin = self.jobs.apply(&self.state.jobs, &ends);
+        Some((self.state.jobs.len(), !ends.is_empty(), fin))
     }
 
     /// PATH of the shell (reported by the integration whenever it changes)

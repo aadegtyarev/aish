@@ -8,6 +8,7 @@ mod config_edit;
 mod editor;
 mod fsio;
 mod init;
+mod jobs;
 mod llm;
 mod module;
 mod modules;

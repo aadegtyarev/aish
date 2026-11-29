@@ -133,7 +133,7 @@ impl Model {
     /// A command finished (command, output, exit code, ...).
     pub fn on_block(&self, block: &crate::blocks::Block) {
         self.ls.invalidate();
-        agent::on_block(&self.llm, block);
+        agent::on_block(&self.llm, &self.tracker, block);
     }
 
     /// The prompt is about to be shown: continue the agent's earlier work (it

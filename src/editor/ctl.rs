@@ -12,6 +12,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ use aish_editor::{
 use super::overlay::{self, AskKey, AskReq, Detector, Gate};
 use super::scan::Scan;
 use crate::blocks::{Block, BlockTracker};
+use crate::jobs::Finished;
 use crate::llm::{Llm, Locked, Notices};
 use crate::module::{self, Env, Modules};
 use crate::modules::model::Reply;
@@ -114,6 +116,8 @@ pub struct Controller {
     pending_prefill: Option<String>,
     /// We poked the shell about a finished job: swallow its own report line.
     job_window: Option<Instant>,
+    /// The job poller found a dead pid: poke the shell at the next quiet moment.
+    job_poll: Arc<AtomicBool>,
     prefill_watch: bool,
     job_lines: super::linestrip::LineStripper,
     typeahead: Vec<u8>,
@@ -130,12 +134,12 @@ pub struct Controller {
 
 /// While background jobs exist: notice when one of their pids dies (cheap
 /// kill(0) checks twice a second) and ask the controller to poke the shell.
-fn spawn_job_poller(llm: Arc<Llm>, wake: Waker) {
+fn spawn_job_poller(tracker: Arc<Mutex<BlockTracker>>, poll: Arc<AtomicBool>, wake: Waker) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(500));
-        let dead = llm.jobs.lock().is_ok_and(|mut j| j.newly_dead());
+        let dead = tracker.lock().is_ok_and(|mut t| t.jobs.newly_dead());
         if dead {
-            llm.job_poll.store(true, Relaxed);
+            poll.store(true, Relaxed);
             wake.wake();
         }
     });
@@ -163,7 +167,8 @@ impl Controller {
             wake: wake.clone(),
         };
         llm.set_waker(wake.clone());
-        spawn_job_poller(llm.clone(), wake.clone());
+        let job_poll = Arc::new(AtomicBool::new(false));
+        spawn_job_poller(tracker.clone(), job_poll.clone(), wake.clone());
         let gate = Arc::new(Gate::default());
         gate.set_waker(wake.clone());
         let env = Env {
@@ -202,6 +207,7 @@ impl Controller {
             task: None,
             pending_prefill: None,
             job_window: None,
+            job_poll,
             prefill_watch: false,
             job_lines: Default::default(),
             typeahead: Vec::new(),
@@ -321,17 +327,11 @@ impl Controller {
     }
 
     /// News about background jobs from the shell (output thread).
-    pub fn on_jobs(&mut self, rows: Vec<crate::blocks::JobRow>, ends: Vec<crate::blocks::JobEnd>) {
-        let fin = self
-            .llm
-            .jobs
-            .lock()
-            .map(|mut j| j.apply(&rows, &ends))
-            .unwrap_or_default();
+    pub fn on_jobs(&mut self, live: usize, ended: bool, fin: Vec<Finished>) {
         if let Some(m) = &self.modules.model {
-            m.set_jobs(rows.len());
+            m.set_jobs(live);
         }
-        if !ends.is_empty() {
+        if ended {
             self.job_window = None;
         }
         if !fin.is_empty() {
@@ -395,7 +395,7 @@ impl Controller {
         let th = self.ed.theme();
         let mut text = String::new();
         for f in &n.jobs {
-            let (ok, t) = crate::llm::jobs::notice_text(f, cols() as usize);
+            let (ok, t) = crate::jobs::notice_text(f, cols() as usize);
             let (c, m) = if ok { ("32", "✓") } else { ("31", "✗") };
             text.push_str(&format!(
                 " {} {}\r\n",
@@ -620,7 +620,7 @@ impl Controller {
 
     /// A plugin delivered something (async completion...).
     pub fn poll_plugins(&mut self) {
-        if self.llm.job_poll.swap(false, Relaxed) && self.prompt && self.task.is_none() {
+        if self.job_poll.swap(false, Relaxed) && self.prompt && self.task.is_none() {
             self.job_window = Some(Instant::now());
             self.send(JOBS_KEY);
         }

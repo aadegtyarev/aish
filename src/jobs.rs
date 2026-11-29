@@ -171,7 +171,7 @@ pub fn notice_text(f: &Finished, cols: usize) -> (bool, String) {
         .max(8);
     (
         ok,
-        format!("{head}{}{tail}", super::render::one_line(&f.cmd, room)),
+        format!("{head}{}{tail}", crate::llm::render::one_line(&f.cmd, room)),
     )
 }
 

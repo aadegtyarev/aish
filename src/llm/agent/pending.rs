@@ -126,7 +126,7 @@ pub(crate) fn small_edit(proposed: &str, ran: &str) -> bool {
 }
 
 /// A block finished: is it the command a paused turn waits for?
-pub fn on_block(llm: &Llm, block: &Block) {
+pub fn on_block(llm: &Llm, tracker: &Mutex<BlockTracker>, block: &Block) {
     let mut g = llm.pending.locked();
     let Some(p) = g.as_mut() else { return };
     if !matches!(p.stage, Stage::Prefilled | Stage::Typed { .. }) {
@@ -136,7 +136,7 @@ pub fn on_block(llm: &Llm, block: &Block) {
         *g = None;
         return;
     }
-    match p.result_of(llm, block) {
+    match p.result_of(tracker, block) {
         Some(res) => p.stage = Stage::Done(res),
         // the user did something else: the agent stops silently
         None => *g = None,
@@ -145,7 +145,7 @@ pub fn on_block(llm: &Llm, block: &Block) {
 
 impl Pending {
     /// The tool result for `block`, `None` when it is not this command.
-    fn result_of(&self, llm: &Llm, block: &Block) -> Option<String> {
+    fn result_of(&self, tracker: &Mutex<BlockTracker>, block: &Block) -> Option<String> {
         let ran = block.command.trim();
         let (typed, not_run) = match self.stage {
             Stage::Typed { not_run } => (true, not_run),
@@ -183,7 +183,7 @@ impl Pending {
                 res.push_str(&format!(
                     " Job number: {id}: use job_output({id}) and jobs()."
                 ));
-                llm.jobs.locked().link(id, log.clone());
+                tracker.locked().jobs.link(id, log.clone());
             }
         } else if typed {
             let status = match block.exit_code {
@@ -310,7 +310,7 @@ mod tests {
     fn an_empty_enter_racing_the_injection_does_not_hide_the_result() {
         let llm = pending_llm("echo hi");
         not_run(&llm);
-        on_block(&llm, &block("echo hi"));
+        on_block(&llm, &Mutex::default(), &block("echo hi"));
         let g = llm.pending.locked();
         assert!(matches!(&g.as_ref().unwrap().stage, Stage::Done(r) if r.contains("out")));
     }
@@ -319,17 +319,17 @@ mod tests {
     fn after_not_run_an_empty_history_entry_is_not_the_result() {
         let llm = pending_llm("echo hi");
         not_run(&llm);
-        on_block(&llm, &block(""));
+        on_block(&llm, &Mutex::default(), &block(""));
         assert!(llm.pending.locked().is_none());
     }
 
     #[test]
     fn a_near_match_is_not_the_typed_command() {
         let llm = pending_llm("cargo build --release");
-        on_block(&llm, &block("cargo build --releas"));
+        on_block(&llm, &Mutex::default(), &block("cargo build --releas"));
         assert!(llm.pending.locked().is_none());
         let llm = pending_llm("echo a\necho b");
-        on_block(&llm, &block("echo a; echo b"));
+        on_block(&llm, &Mutex::default(), &block("echo a; echo b"));
         let g = llm.pending.locked();
         assert!(matches!(g.as_ref().unwrap().stage, Stage::Done(_)));
     }
