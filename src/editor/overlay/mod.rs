@@ -128,11 +128,7 @@ impl Overlay {
     }
 
     fn dim(&self, t: &str) -> String {
-        if self.s.theme.enabled {
-            format!("\x1b[{}m{t}\x1b[0m", self.s.theme.dim)
-        } else {
-            t.to_owned()
-        }
+        self.s.theme.paint(&self.s.theme.dim, t)
     }
 
     fn header_row(&self) -> String {

@@ -3,6 +3,8 @@
 //! blocks in ~/.bashrc (and ~/.tmux.conf), a backup of each file once.
 
 use std::io::{BufRead, IsTerminal, Write};
+
+use crate::term::dim;
 use std::path::{Path, PathBuf};
 
 use crate::llm::firstrun::{self, Detected};
@@ -131,25 +133,8 @@ fn write_with_backup(path: &Path, content: &str) -> std::io::Result<()> {
     crate::fsio::write_atomic(path, content, None)
 }
 
-pub struct Style {
-    pub dim: &'static str,
-    pub off: &'static str,
-}
-
-pub fn style() -> Style {
-    if std::env::var_os("NO_COLOR").is_some() || !std::io::stdout().is_terminal() {
-        Style { dim: "", off: "" }
-    } else {
-        Style {
-            dim: "\x1b[2m",
-            off: "\x1b[0m",
-        }
-    }
-}
-
 fn ask(prompt: &str, default: &str) -> Option<String> {
-    let st = style();
-    print!("{prompt} {}[{default}]{} ", st.dim, st.off);
+    print!("{prompt} {} ", dim(&format!("[{default}]")));
     let _ = std::io::stdout().flush();
     let mut s = String::new();
     match std::io::stdin().lock().read_line(&mut s) {
@@ -266,8 +251,7 @@ fn ssh_only(interactive: bool, yes_all: bool) -> i32 {
         return 1;
     }
     if !crate::config::config_path().is_some_and(|p| p.exists()) {
-        let st = style();
-        println!("{}no config yet: run aish init first{}", st.dim, st.off);
+        println!("{}", dim("no config yet: run aish init first"));
         return 0;
     }
     ssh_step(!yes_all)
@@ -284,11 +268,10 @@ struct NewConfig {
 /// Offers a config from autodetect when there is none (or the user wants it
 /// regenerated).
 fn new_config(path: Option<&Path>, exists: bool, prompt: bool) -> Option<NewConfig> {
-    let st = style();
     let mut regenerate = !exists;
     if exists {
         let shown = path.map(tilde).unwrap_or_default();
-        println!("{}config exists, keeping: {shown}{}", st.dim, st.off);
+        println!("{}", dim(&format!("config exists, keeping: {shown}")));
         if prompt {
             if let Some(a) = ask(
                 "Regenerate from autodetect (the old one goes to .bak)?",
@@ -304,8 +287,8 @@ fn new_config(path: Option<&Path>, exists: bool, prompt: bool) -> Option<NewConf
     let d: Detected = firstrun::detect();
     let Some((yaml, chat, comp)) = d.config() else {
         println!(
-            "{}no models found (llama.cpp :8080, ollama, LM Studio, $OPENAI_API_KEY, $DEEPSEEK_API_KEY) — config not created{}",
-            st.dim, st.off
+                "{}",
+            dim("no models found (llama.cpp :8080, ollama, LM Studio, $OPENAI_API_KEY, $DEEPSEEK_API_KEY) — config not created")
         );
         return None;
     };
@@ -340,7 +323,6 @@ fn apply(
 
 /// The plain `aish init`: where to start, models, summary, apply.
 fn setup(bashrc: &Path, tmux: &Path, interactive: bool, yes_all: bool) -> i32 {
-    let st = style();
     let prompt = interactive && !yes_all;
     let Some(mode) = ask_mode(prompt) else {
         return 1;
@@ -368,7 +350,7 @@ fn setup(bashrc: &Path, tmux: &Path, interactive: bool, yes_all: bool) -> i32 {
         );
     }
     if changes.is_empty() && new_cfg.is_none() {
-        println!("{}already set up{}", st.dim, st.off);
+        println!("{}", dim("already set up"));
         return ssh_step(prompt);
     }
     if !interactive && !yes_all {
@@ -381,7 +363,7 @@ fn setup(bashrc: &Path, tmux: &Path, interactive: bool, yes_all: bool) -> i32 {
         match ask("Apply?", "Y") {
             Some(a) if !matches!(a.to_lowercase().as_str(), "n" | "no") => {}
             _ => {
-                println!("{}cancelled{}", st.dim, st.off);
+                println!("{}", dim("cancelled"));
                 return 1;
             }
         }
@@ -395,12 +377,12 @@ fn setup(bashrc: &Path, tmux: &Path, interactive: bool, yes_all: bool) -> i32 {
         return 1;
     }
     println!(
-        "{}done. A new bash starts aish; to skip once: AISH_DISABLE=1 bash{}",
-        st.dim, st.off
+        "{}",
+        dim("done. A new bash starts aish; to skip once: AISH_DISABLE=1 bash")
     );
     println!(
-        "{}login shell: add aish's path to /etc/shells and run chsh -s <path>{}",
-        st.dim, st.off
+        "{}",
+        dim("login shell: add aish's path to /etc/shells and run chsh -s <path>")
     );
     0
 }

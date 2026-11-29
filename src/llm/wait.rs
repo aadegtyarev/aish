@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aish_editor::Theme;
 use aish_llm::{Endpoint, Event};
 
 use super::render::fit_line;
@@ -92,11 +93,7 @@ impl Waiter {
 
     /// The wait of a conversation summary: `◇ ⠹ compacting… · 4s`.
     pub fn start_compacting(task: &Task) -> Waiter {
-        let bar = if task.theme.enabled {
-            format!("\x1b[{}m◇ \x1b[0m", task.theme.dim)
-        } else {
-            "◇ ".to_owned()
-        };
+        let bar = task.theme.paint(&task.theme.dim, "◇ ");
         Self::start_with(task, None, Phase::Compacting, bar)
     }
 
@@ -111,8 +108,8 @@ impl Waiter {
         let phase = Arc::new(AtomicU8::new(first as u8));
         let stop = Arc::new(AtomicBool::new(false));
         let (p, s) = (phase.clone(), stop.clone());
-        let (color, cols) = (task.theme.enabled, usize::from(task.cols));
-        let thread = std::thread::spawn(move || ticker(w, p, s, probe, color, bar, cols));
+        let (theme, cols) = (task.theme.clone(), usize::from(task.cols));
+        let thread = std::thread::spawn(move || ticker(w, p, s, probe, theme, bar, cols));
         Waiter {
             phase,
             stop,
@@ -154,11 +151,7 @@ impl Drop for Waiter {
 }
 
 fn bar_of(task: &Task) -> String {
-    if task.theme.enabled {
-        format!("\x1b[{}m│ \x1b[0m", task.theme.dim)
-    } else {
-        "│ ".to_owned()
-    }
+    task.theme.paint(&task.theme.dim, "│ ")
 }
 
 fn ticker(
@@ -166,7 +159,7 @@ fn ticker(
     phase: Arc<AtomicU8>,
     stop: Arc<AtomicBool>,
     probe: Option<Endpoint>,
-    color: bool,
+    theme: Theme,
     bar: String,
     cols: usize,
 ) {
@@ -193,15 +186,10 @@ fn ticker(
             }
         }
         let p = Phase::from(phase.load(Relaxed));
-        let text = status_text(p, el.as_secs(), tick, color, cols);
+        let text = status_text(p, el.as_secs(), tick, theme.enabled, cols);
         // the spinner turns with the text; the row is redrawn only when it changed
         if text != last {
-            let dim = if color {
-                ("\x1b[2m", "\x1b[0m")
-            } else {
-                ("", "")
-            };
-            let row = format!("{bar}{}{text}{}", dim.0, dim.1);
+            let row = format!("{bar}{}", theme.paint(&theme.dim, &text));
             if !w.show(row.as_bytes()) {
                 return;
             }

@@ -83,12 +83,6 @@ fn parse(args: &[String]) -> Parsed {
     p
 }
 
-/// One dim line on stderr.
-pub fn dim(msg: &str) {
-    let s = crate::init::style();
-    eprintln!("{}{msg}{}", s.dim, s.off);
-}
-
 fn rand_hex(n: usize) -> Result<String, String> {
     let mut b = vec![0u8; n];
     let mut f = std::fs::File::open("/dev/urandom").map_err(|e| e.to_string())?;
@@ -378,7 +372,7 @@ fn own_session(
     let Some(path) = own_aish(m)? else {
         return Ok(None);
     };
-    dim(&mode_line(m.short(), true));
+    crate::term::note(&mode_line(m.short(), true));
     passthrough_mark();
     Ok(Some(m.tty(&format!("AISH_LOGIN=1 exec {}", quote(&path)))))
 }
@@ -436,14 +430,14 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let config = sync::rewrite_config(&src)?;
     sync::push(m, &dir, &config, &format!("{port} {token}"), &files)?;
 
-    dim(&mode_line(m.short(), false));
+    crate::term::note(&mode_line(m.short(), false));
     passthrough_mark();
     let code = m.tty(&format!(
         "export AISH_LOGIN=1 AISH_CONFIG_DIR={dir} AISH_BIN=$HOME/.cache/aish/bin; exec \"$AISH_BIN/aish\""
     ));
     let (pulled, left) = (sync::pull(m, &dir, cfg_dir, memory), sync::leave(m, &dir));
     if let Some(e) = pulled.err().or(left.err()) {
-        dim(&format!("aish ssh: {e} · synced next time"));
+        crate::term::note(&format!("aish ssh: {e} · synced next time"));
     }
     Ok(code)
 }
@@ -495,7 +489,7 @@ pub fn run(args: &[OsString]) -> i32 {
     match session(&m, p.local) {
         Ok(c) => c,
         Err(e) => {
-            dim(&format!("aish ssh: {e} · plain ssh"));
+            crate::term::note(&format!("aish ssh: {e} · plain ssh"));
             m.plain()
         }
     }

@@ -394,24 +394,19 @@ impl Controller {
     fn write_notices(&mut self, notice: Option<String>, jobs: Vec<crate::llm::jobs::Finished>) {
         let shown = notice.is_some();
         let th = self.ed.theme();
-        let (a, b) = if th.enabled {
-            (format!("\x1b[{}m", th.dim), "\x1b[0m")
-        } else {
-            (String::new(), "")
-        };
         let mut text = String::new();
         for f in &jobs {
             let (ok, t) = crate::llm::jobs::notice_text(f, cols() as usize);
             let (c, m) = if ok { ("32", "✓") } else { ("31", "✗") };
-            if th.enabled {
-                text.push_str(&format!(" \x1b[{c}m{m}\x1b[0m {a}{t}{b}\r\n"));
-            } else {
-                text.push_str(&format!(" {m} {t}\r\n"));
-            }
+            text.push_str(&format!(
+                " {} {}\r\n",
+                th.paint(c, m),
+                th.paint(&th.dim, &t)
+            ));
         }
         if let Some(n) = notice {
             let n = crate::llm::render::fit_line(&n, cols() as usize);
-            text.push_str(&format!("{a}{n}{b}\r\n"));
+            text.push_str(&format!("{}\r\n", th.paint(&th.dim, &n)));
         }
         // A prompt of several rows: go to its top, and leave as many rows
         // below the notice as readline will clear when it repaints.

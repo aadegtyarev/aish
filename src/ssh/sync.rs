@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde_norway::Value;
 
-use super::{dim, Master};
+use super::Master;
 use crate::update::sha256_hex;
 
 const MAX_FILE: u64 = 256 << 10;
@@ -226,13 +226,13 @@ fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
             continue;
         }
         if e.size() > MAX_FILE || total + e.size() > MAX_TOTAL {
-            dim(&format!("{name} from the server is too big, skipped"));
+            crate::term::note(&format!("{name} from the server is too big, skipped"));
             continue;
         }
         total += e.size();
         let mut text = String::new();
         if e.read_to_string(&mut text).is_err() {
-            dim(&format!("{name} from the server is not text, skipped"));
+            crate::term::note(&format!("{name} from the server is not text, skipped"));
             continue;
         }
         files.push((name, text));
@@ -273,7 +273,7 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
                 path
             }
             Merge::Conflict => {
-                dim(&format!(
+                crate::term::note(&format!(
                     "{name} changed here and on {}: the server's copy is {name}.{}",
                     m.short(),
                     m.short()
@@ -289,12 +289,12 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
                 crate::fsio::write_atomic(&target, text, Some(0o600)).map_err(|e| e.to_string())
             });
         if let Err(e) = saved {
-            dim(&format!("{name} from {}: {e}, skipped", m.short()));
+            crate::term::note(&format!("{name} from {}: {e}, skipped", m.short()));
             applied.retain(|a| *a != name.as_str());
         }
     }
     if !applied.is_empty() {
-        dim(&format!(
+        crate::term::note(&format!(
             "changed here from {}: {}",
             m.short(),
             applied.join(", ")

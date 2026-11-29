@@ -54,6 +54,15 @@ impl Theme {
         }
     }
 
+    /// `text` in the SGR `sgr`, or as is when colors are off.
+    pub fn paint(&self, sgr: &str, text: &str) -> String {
+        if self.enabled {
+            format!("\x1b[{sgr}m{text}\x1b[0m")
+        } else {
+            text.to_owned()
+        }
+    }
+
     /// [`Theme::plain`] if `NO_COLOR` is set and non-empty, else the default.
     pub fn from_env() -> Self {
         if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {

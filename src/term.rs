@@ -3,6 +3,7 @@
 use std::io::IsTerminal;
 use std::os::fd::RawFd;
 
+use aish_editor::Theme;
 use nix::libc;
 use nix::sys::termios::{cfmakeraw, tcgetattr, tcsetattr, SetArg, Termios};
 
@@ -60,6 +61,21 @@ impl Drop for RawGuard {
 }
 
 /// Size of the host terminal (including pixel size), 80x24 if unknown.
+/// Dim `s` for CLI output: plain when stdout is not a terminal or `NO_COLOR` is set.
+pub fn dim(s: &str) -> String {
+    let th = if std::io::stdout().is_terminal() {
+        Theme::from_env()
+    } else {
+        Theme::plain()
+    };
+    th.paint(&th.dim, s)
+}
+
+/// One dim line on stderr.
+pub fn note(msg: &str) {
+    eprintln!("{}", dim(msg));
+}
+
 pub fn cols() -> u16 {
     window_size().ws_col.max(1)
 }
