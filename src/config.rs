@@ -829,6 +829,9 @@ impl Config {
     }
 }
 
+/// Shown where a model is needed and none is configured.
+pub const NO_MODEL: &str = "no model configured · aish config";
+
 pub fn config_path() -> Option<PathBuf> {
     // `aish ssh` points the remote aish at a per-session dir.
     if let Some(d) = std::env::var_os("AISH_CONFIG_DIR").filter(|v| !v.is_empty()) {

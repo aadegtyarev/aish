@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use aish_editor::plugins::SharedHistory;
-use aish_editor::{CursorReportFilter, Editor, Event, Keymap, MemHistory, Theme};
+use aish_editor::{
+    CursorReportFilter, Editor, Event, Keymap, MemHistory, Theme, PASTE_OFF, PASTE_ON,
+};
 
 use super::overlay::{self, AskKey, AskReq, Detector, Gate};
 use super::scan::Scan;
@@ -519,16 +521,7 @@ impl Controller {
             return self.running_input(buf);
         }
         let mut ev = Vec::new();
-        // the kitty form of the ask key is the plain control key for the editor
-        let normal;
-        let data: &[u8] = match self.ask.and_then(|k| k.find(buf).map(|r| (k, r))) {
-            Some((k, (s, e))) if e - s > 1 => {
-                normal = [&buf[..s], &[k.byte()], &buf[e..]].concat();
-                &normal
-            }
-            _ => buf,
-        };
-        self.ed.input(data, &mut ev);
+        self.ed.input(buf, &mut ev);
         self.ed.poll();
         self.handle_events(ev);
         Input::Handled(self.ed.has_pending_input())
@@ -769,9 +762,9 @@ impl Controller {
         self.running_cmd = Some(line.to_owned());
         let mut b = Vec::with_capacity(line.len() + 16);
         if self.scan.bracketed {
-            b.extend_from_slice(b"\x1b[200~");
+            b.extend_from_slice(PASTE_ON);
             b.extend(line.bytes().filter(|&c| c != 0x1b));
-            b.extend_from_slice(b"\x1b[201~");
+            b.extend_from_slice(PASTE_OFF);
         } else {
             for &c in line.as_bytes() {
                 if (c < 0x20 && c != b'\n') || c == 0x7f {

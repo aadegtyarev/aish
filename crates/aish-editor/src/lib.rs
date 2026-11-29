@@ -27,7 +27,7 @@ pub use editor::{Editor, EditorBuilder, Event};
 pub use highlight::{Class, Span};
 pub use history::{fuzzy, MemHistory};
 pub use keymap::{Binding, Command, Keymap};
-pub use keys::{CursorReportFilter, Key};
+pub use keys::{decode, CursorReportFilter, Key, PASTE_OFF, PASTE_ON};
 pub use plugin::{Ctx, Decoration, Handle, Handled, Plugin, Row, RowStyle, SubmitAction};
 pub use theme::Theme;
 

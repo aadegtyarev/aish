@@ -33,7 +33,9 @@ pub enum Key {
     CursorPos(u16, u16),
 }
 
-const PASTE_END: &[u8] = b"\x1b[201~";
+/// Bracketed paste markers (`ESC [ 200 ~` .. `ESC [ 201 ~`).
+pub const PASTE_ON: &[u8] = b"\x1b[200~";
+pub const PASTE_OFF: &[u8] = b"\x1b[201~";
 const MAX_PENDING: usize = 4096;
 
 #[derive(Default)]
@@ -88,19 +90,19 @@ impl Decoder {
     /// Decode at the start of `data` (non-empty).
     pub(crate) fn parse_one(&mut self, data: &[u8]) -> One {
         if self.in_paste {
-            return match find(data, PASTE_END) {
+            return match find(data, PASTE_OFF) {
                 Some(p) => {
                     self.paste.extend_from_slice(&data[..p]);
                     self.in_paste = false;
                     let s = String::from_utf8_lossy(&self.paste).into_owned();
                     self.paste.clear();
-                    One::Key(Key::Paste(s), p + PASTE_END.len())
+                    One::Key(Key::Paste(s), p + PASTE_OFF.len())
                 }
                 None => {
                     // Keep a possible partial terminator for the next read.
-                    let keep = (1..PASTE_END.len().min(data.len() + 1))
+                    let keep = (1..PASTE_OFF.len().min(data.len() + 1))
                         .rev()
-                        .find(|&k| data.ends_with(&PASTE_END[..k]))
+                        .find(|&k| data.ends_with(&PASTE_OFF[..k]))
                         .unwrap_or(0);
                     self.paste.extend_from_slice(&data[..data.len() - keep]);
                     if keep == data.len() {
@@ -139,8 +141,7 @@ impl Decoder {
         }
     }
 
-    /// Test helper: decode a whole chunk, keeping partial tails.
-    #[cfg(test)]
+    /// Decode a whole chunk, keeping partial tails.
     pub(crate) fn feed(&mut self, bytes: &[u8], f: &mut impl FnMut(Key)) {
         let mut data = self.take_pending();
         data.extend_from_slice(bytes);
@@ -156,6 +157,40 @@ impl Decoder {
             }
         }
         self.set_pending(&data[i..]);
+    }
+}
+
+/// The keys in a complete chunk of input (a lone ESC is Escape).
+pub fn decode(bytes: &[u8]) -> Vec<Key> {
+    let mut d = Decoder::default();
+    let mut keys = Vec::new();
+    d.feed(bytes, &mut |k| keys.push(k));
+    keys.extend(d.flush());
+    keys
+}
+
+/// Kitty keyboard protocol, `CSI code[:..] ; mods[:event] u`: plain and Ctrl
+/// keys (Caps/Num Lock do not count; release events are ignored).
+fn csi_u(params: &[u8]) -> Option<Key> {
+    let s = std::str::from_utf8(params).ok()?;
+    let (code, mods) = s.split_once(';').unwrap_or((s, ""));
+    let c = char::from_u32(code.split(':').next()?.parse().ok()?)?;
+    let mut m = mods.split(':');
+    let mods: u32 = m
+        .next()
+        .filter(|x| !x.is_empty())
+        .map_or(Some(1), |x| x.parse().ok())?;
+    if !matches!(m.next().map_or(Some(1), |x| x.parse().ok())?, 1 | 2) {
+        return None;
+    }
+    match (mods.checked_sub(1)? & !(64 | 128), c) {
+        (0, '\x1b') => Some(Key::Esc),
+        (0, '\r') => Some(Key::Enter),
+        (0, '\t') => Some(Key::Tab),
+        (0, '\x7f') => Some(Key::Backspace),
+        (0, c) if !c.is_control() => Some(Key::Char(c)),
+        (4, 'a'..='z') => Some(Key::Ctrl(c as u8)),
+        _ => None,
     }
 }
 
@@ -265,6 +300,7 @@ fn csi(d: &[u8]) -> Esc {
         b'H' => Some(Key::Home),
         b'F' => Some(Key::End),
         b'Z' => Some(Key::BackTab),
+        b'u' => csi_u(params),
         b'R' if params.contains(&b';') && !params.starts_with(b"?") => {
             Some(Key::CursorPos(nums[0], nums[1]))
         }
@@ -367,6 +403,19 @@ mod tests {
                 Key::BackTab
             ]
         );
+    }
+
+    #[test]
+    fn kitty_csi_u() {
+        let k = |s: &[u8]| decode(s);
+        assert_eq!(k(b"\x1b[113;5u"), [Key::Ctrl(b'q')]);
+        assert_eq!(k(b"\x1b[113;69:1u"), [Key::Ctrl(b'q')], "caps lock");
+        assert_eq!(k(b"\x1b[99;5u\x1b[27u"), [Key::Ctrl(b'c'), Key::Esc]);
+        assert_eq!(k(b"\x1b[97u"), [Key::Char('a')]);
+        assert!(k(b"\x1b[113;5:3u").is_empty(), "release");
+        assert!(k(b"\x1b[113;6u").is_empty(), "ctrl+shift");
+        assert!(k(b"\x1b[>0u\x1b[?0u").is_empty(), "protocol replies");
+        assert_eq!(k(b"\x1b"), [Key::Esc]);
     }
 
     #[test]

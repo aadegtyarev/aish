@@ -193,7 +193,7 @@ impl Model {
             return Reply::Notice;
         }
         let Some(target) = llm.target("chat") else {
-            let n = "│ no model configured · aish config";
+            let n = format!("│ {}", crate::config::NO_MODEL);
             out.extend_from_slice(n.as_bytes());
             return Reply::Notice;
         };

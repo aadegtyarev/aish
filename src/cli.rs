@@ -47,7 +47,7 @@ pub fn dispatch(args: &[std::ffi::OsString]) -> Option<i32> {
         "status" if args.len() == 1 => {
             let llm = Llm::new();
             if llm.config().is_none() {
-                println!("no model configured · aish config");
+                println!("{}", crate::config::NO_MODEL);
                 return Some(1);
             }
             for l in cmd::status_lines(&llm) {

@@ -14,7 +14,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use aish_editor::{Editor, Event, Theme};
+use aish_editor::{decode, Editor, Event, Key, Theme};
 
 use crate::blocks::BlockTracker;
 use crate::llm::ask::{self, Screen};
@@ -72,11 +72,11 @@ fn is_enter(b: &[u8]) -> bool {
 }
 
 fn is_esc(b: &[u8]) -> bool {
-    b == b"\x1b" || b == b"\x1b[27u"
+    decode(b) == [Key::Esc]
 }
 
 fn is_ctrl_c(b: &[u8]) -> bool {
-    b.contains(&3) || b.windows(7).any(|w| w == b"\x1b[99;5u")
+    decode(b).contains(&Key::Ctrl(b'c'))
 }
 
 /// The dim context line: the command and how much output the model sees.
@@ -148,7 +148,8 @@ impl Overlay {
     /// Clear the screen and draw the header and the input line.
     fn frame(&mut self) {
         let h = self.header_row();
-        self.w(format!("\x1b[0m\x1b[2J\x1b[H{h}\r\n? ").as_bytes());
+        let p = self.s.llm.prefix();
+        self.w(format!("\x1b[0m\x1b[2J\x1b[H{h}\r\n{p} ").as_bytes());
         self.ed.reset_screen(2);
         let _ = self.ed.draw(&mut self.s.stdout, cols());
         let _ = self.s.stdout.flush();
@@ -186,8 +187,9 @@ impl Overlay {
             St::Answered { insert } => {
                 let has = insert.is_some();
                 let h = self.header_row();
-                let mut o =
-                    format!("\x1b[0m\x1b[2J\x1b[H{h}\r\n? {}", sanitize(&self.last_q)).into_bytes();
+                let p = self.s.llm.prefix();
+                let mut o = format!("\x1b[0m\x1b[2J\x1b[H{h}\r\n{p} {}", sanitize(&self.last_q))
+                    .into_bytes();
                 if let Some(t) = self.s.llm.last_answer() {
                     let mut r = Renderer::new(&self.s.theme, cols());
                     r.push(&t, &mut o);
@@ -207,7 +209,7 @@ impl Overlay {
         let _ = self.s.stdout.flush();
         self.last_q = q.clone();
         let Some(target) = self.s.llm.target("chat") else {
-            let msg = "no model configured · aish config";
+            let msg = crate::config::NO_MODEL;
             let mut o = Vec::new();
             Renderer::new(&self.s.theme, cols()).note(msg, &mut o);
             self.w(&o);
@@ -270,7 +272,8 @@ impl Overlay {
                     return Some(Vec::new());
                 }
                 // typing again asks a follow-up under the answer
-                self.w(b"\r\x1b[2K? ");
+                let p = self.s.llm.prefix();
+                self.w(format!("\r\x1b[2K{p} ").as_bytes());
                 self.ed.reset_screen(2);
                 self.ed.clear();
                 self.st = St::Edit;

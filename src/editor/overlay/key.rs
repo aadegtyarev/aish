@@ -1,5 +1,7 @@
 //! The ask key: finding it in the keyboard stream.
 
+use aish_editor::{PASTE_OFF, PASTE_ON};
+
 use crate::config::Setting;
 use crate::llm::render::unsafe_cmd;
 
@@ -163,9 +165,6 @@ pub struct Detector {
     paste: bool,
 }
 
-const PASTE_ON: &[u8] = b"\x1b[200~";
-const PASTE_OFF: &[u8] = b"\x1b[201~";
-
 impl Detector {
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
@@ -266,9 +265,9 @@ pub fn insert_bytes(cmd: &str, bracketed: bool) -> Option<Vec<u8>> {
         return Some(c.as_bytes().to_vec());
     }
     bracketed.then(|| {
-        let mut v = b"\x1b[200~".to_vec();
+        let mut v = PASTE_ON.to_vec();
         v.extend_from_slice(c.as_bytes());
-        v.extend_from_slice(b"\x1b[201~");
+        v.extend_from_slice(PASTE_OFF);
         v
     })
 }
