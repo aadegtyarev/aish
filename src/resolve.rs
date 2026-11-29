@@ -77,10 +77,6 @@ const KEYWORDS: &[&str] = &[
 struct Inner {
     path_cmds: HashSet<Box<str>>,
     extra: HashSet<Box<str>>,
-    /// PATH value the set was built from (env, or the sidecar's).
-    path_env: OsString,
-    /// PATH came from the sidecar: env changes are irrelevant then.
-    pinned: bool,
     ready: bool,
 }
 
@@ -89,7 +85,7 @@ struct Inner {
 pub struct Resolver(Arc<RwLock<Inner>>);
 
 /// Executable names in the directories of `path` (env PATH if `None`).
-pub fn scan_path(path: Option<OsString>) -> (OsString, HashSet<Box<str>>) {
+pub fn scan_path(path: Option<OsString>) -> HashSet<Box<str>> {
     let path = path.unwrap_or_else(|| std::env::var_os("PATH").unwrap_or_default());
     let mut set = HashSet::new();
     for dir in std::env::split_paths(&path) {
@@ -104,14 +100,12 @@ pub fn scan_path(path: Option<OsString>) -> (OsString, HashSet<Box<str>>) {
             }
         }
     }
-    (path, set)
+    set
 }
 
 impl Resolver {
-    pub fn set_path(&self, path: OsString, cmds: HashSet<Box<str>>, pinned: bool) {
+    pub fn set_path(&self, cmds: HashSet<Box<str>>) {
         if let Ok(mut g) = self.0.write() {
-            g.pinned = pinned;
-            g.path_env = path;
             g.path_cmds = cmds;
             g.ready = true;
         }
@@ -120,17 +114,6 @@ impl Resolver {
     pub fn set_extra(&self, names: impl IntoIterator<Item = String>) {
         if let Ok(mut g) = self.0.write() {
             g.extra = names.into_iter().map(String::into_boxed_str).collect();
-        }
-    }
-
-    /// Rescan when our own PATH changed since the last scan.
-    pub fn refresh_if_stale(&self) {
-        let stale = self.0.read().is_ok_and(|g| {
-            g.ready && !g.pinned && std::env::var_os("PATH").unwrap_or_default() != g.path_env
-        });
-        if stale {
-            let (p, c) = scan_path(None);
-            self.set_path(p, c, false);
         }
     }
 

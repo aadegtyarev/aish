@@ -29,8 +29,7 @@ impl Module for HighlightModule {
         self.tracker = Some(env.tracker.clone());
         let scan = r.clone();
         std::thread::spawn(move || {
-            let (p, c) = scan_path(None);
-            scan.set_path(p, c, false);
+            scan.set_path(scan_path(None));
         });
         // our own command (`ai`, `aish`) is known although no such program exists
         let llm = env.llm.clone();
@@ -52,11 +51,8 @@ impl Module for HighlightModule {
             self.seen_path = v;
             let r = r.clone();
             std::thread::spawn(move || {
-                let (p, c) = scan_path(Some(path.into()));
-                r.set_path(p, c, true);
+                r.set_path(scan_path(Some(path.into())));
             });
-        } else {
-            r.refresh_if_stale();
         }
     }
 }
