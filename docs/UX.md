@@ -578,8 +578,8 @@ to the config as `$VAR`, never as a value. `chsh` is not called.
 ## aish ssh
 
 `aish ssh [ssh options] host` is `ssh` with aish on the server. The server needs only bash 4.4+ and
-a Linux on x86_64 or aarch64; nothing is installed there and no key is copied. In a local aish
-session the local aish takes no keys (Ctrl-Q, ...) while it runs: the remote aish does.
+Linux on x86_64 or aarch64; no API key is ever copied there. While it runs, the local aish takes no
+keys (Ctrl-Q, ...): the remote aish does.
 
 ```
 aish ssh -p 2222 me@nas            # a login with aish on nas
@@ -587,60 +587,75 @@ aish ssh --local nas               # the laptop's models even if nas has its own
 aish ssh --install nas             # install aish on nas, then run its `aish init` there
 ```
 
-Whose models. If the server has a working aish of its own (`~/.local/bin/aish`, else `aish` on its
-PATH; `--version` runs and `~/.config/aish/config.yaml` exists there; the copy in `~/.cache/aish`
-does not count), `aish ssh` just runs it over the connection: its models, memory and config, no copy,
-no proxy, no session directory (it works without a local config too). Otherwise the laptop's are
-used, as described below. `--local` (or the host in `ssh: {local: [...]}`) forces the laptop's for
-that session. On connect one dim line says which:
-`aish ssh · nas: its own aish · --local for the laptop's models` or `aish ssh · nas: the laptop's models`.
+### Whose models
 
-How the laptop's models are used. One ssh connection (it ends by itself 2 minutes after its last use, so a killed aish leaves nothing behind) (a ControlMaster, your own `ssh` and arguments, authentication as
-usual) carries everything. aish copies itself to `~/.cache/aish/aish-<version>` on the server (the
-release of the same version for the server's architecture, checked against SHA256SUMS, when it is
-not the laptop's; the copy is skipped when the sha256 there matches, other versions are removed).
-The models are reached through a unix socket here, forwarded to the server's loopback: a small proxy
-that accepts only the session's random token, only the configured providers, and adds the real key
-itself. The server gets a 0700 directory `~/.cache/aish/s-<laptop id>/` (the id is random, made once and kept in this machine's state dir: one directory per laptop, kept between sessions) with a copy of the config (every
-provider url points at the proxy, `web.brave_key` and every other secret are
-removed; the url stays what it was, the gateway is the provider's `via:`, so aish still knows a cloud provider from a local one), `memory.md` and `skills/*.md`, sent as one tar stream (unpacked aside and moved in with renames), and runs `aish` as a login shell with `AISH_CONFIG_DIR` set to it. Your `-A`, `-X`, `-e`, ... go to that session too.
+If the server has a working aish of its own (`~/.local/bin/aish`, else `aish` on its PATH; it runs
+and `~/.config/aish/config.yaml` exists there), `aish ssh` runs it: its models, memory and config;
+nothing is copied or proxied. Otherwise the laptop's are used (below). `--local`, or the host in
+`ssh: {local: [...]}`, forces the laptop's. One dim line on connect says which:
 
-On connect what changed in the directory since the last push (a tmux pane kept working, a dropped connection) is
-taken first, then the laptop's current files are pushed; on exit it is taken again. A file the server changed is applied
-here if it has not changed here meanwhile (only `memory.md` and flat `skills/<name>.md`, size-capped, are taken; one dim line lists what was applied); otherwise your copy stays and the server's is saved as
-`<file>.<host>` (one dim line says so). A file that is too big or not text is skipped with one dim line; the connection goes on. The directory is not removed: `memory.md` and
-`skills/` stay on the server between sessions, readable by whoever can read that account (`ssh: {memory: off}` keeps memory off it), and whoever can write there can have files applied here at the next connect (they are listed in the one dim line).
+```
+aish ssh · nas: its own aish · --local for the laptop's models
+aish ssh · nas: the laptop's models
+```
 
-aish in tmux: `~/.cache/aish/bin/aish` is a symlink to the current `aish-<version>`. The session sets `AISH_BIN` (that directory) and
-`AISH_CONFIG_DIR`, runs `"$AISH_BIN/aish"`, and aish's shell defines and exports an `aish` function that runs it. Exported functions travel in the
-environment, so a tmux started in the session gives `aish` in every pane even when `/etc/profile` resets `PATH` in login shells (no server file is touched).
-Typing `aish` in a pane gives aish with the laptop's models while some `aish ssh` is connected, and the panes survive a dropped connection (tmux keeps them).
+### The laptop's models: how it works
 
-Which laptop session answers is decided at every request, on the server. Each session writes `gw/<pid>` (its port and token, 0600) in the directory, and
-the server's aish takes the newest one whose port has a LISTEN socket in `/proc/net/tcp` that belongs to the same user (or root: dropbear;
-on 127.0.0.1 or 0.0.0.0). After a dropped connection the forwarded port is free and another user of the server could listen on it; such a port is never used, and
-nothing is sent to it, not even in the middle of a conversation. With no live gateway `?` says
-`the laptop is not connected: reconnect with aish ssh` (no fallback to the next model: they all go through the laptop). On exit the session removes its gw file; the gw
-file of a dropped session is removed on the next connect. Linux only (needs `/proc/net/tcp`; without it nothing is sent).
+- **One connection.** A ControlMaster with your own `ssh` and arguments (authentication as usual)
+  carries everything; it ends by itself 2 minutes after its last use, so a killed aish leaves
+  nothing behind. Your `-A`, `-X`, `-e`, ... apply to the session too.
+- **The binary.** aish copies itself to `~/.cache/aish/aish-<version>` on the server; for another
+  architecture it takes the release of the same version, checked against SHA256SUMS. The copy is
+  skipped when the sha256 there matches; other versions are removed.
+- **The proxy.** The models are reached through a unix socket here, forwarded to the server's
+  loopback: a small proxy that accepts only the session's random token and the configured
+  providers, and adds the real key itself.
+- **The directory.** The server gets `~/.cache/aish/s-<laptop id>/` (0700; the id is random, made
+  once, kept in this machine's state dir): the config with every secret removed and each provider's
+  `via:` pointing at the proxy (`url` stays, so aish still tells a cloud provider from a local one),
+  `memory.md` and `skills/*.md`. aish runs there as a login shell with `AISH_CONFIG_DIR` set to it.
+  The directory is kept between sessions.
+- **Sync.** On connect, what changed there since the last push (a tmux pane, a dropped connection)
+  is taken first, then this machine's files are pushed; on exit they are taken again. A changed
+  `memory.md` or flat `skills/<name>.md` is applied here unless it changed here too; then yours stays
+  and the server's is saved as `<file>.<host>`. One dim line lists what was applied or set aside; a
+  file that is too big or not text is skipped with one dim line.
+- **tmux.** `~/.cache/aish/bin/aish` links to the current binary; aish's shell defines and exports an
+  `aish` function that runs it. Exported functions survive `/etc/profile` resetting `PATH`, so a tmux
+  started in the session has `aish` in every pane, with the laptop's models while some `aish ssh` is
+  connected. No server file is touched.
+- **Which session answers.** Each session writes `gw/<pid>` (port and token, 0600). At every
+  request the server's aish takes the newest one whose port has a LISTEN socket of the same user (or
+  root, for dropbear) in `/proc/net/tcp`. A freed port that someone else took is never used, even in
+  the middle of a conversation. With no live session `?` says `the laptop is not connected:
+  reconnect with aish ssh`, without trying the next model. Linux only: without `/proc/net/tcp`
+  nothing is sent.
 
-Plain ssh instead, with the same arguments (options after the host, as in `ssh host -p 2222`, count as a remote command): a remote command, any of `-N -T -W -f -O -G -V -Q -n -s`,
-or no terminal on stdin/stdout. If something fails on the way (an unsupported architecture, no bash
-4.4+, the copy failed, no exec permission) one dim line says why and you get plain `ssh` over the
-same connection (no second password prompt).
+The cost: `memory.md` and `skills/` stay on the server, readable by whoever can read that account
+(`ssh: {memory: off}` keeps memory off it), and whoever can write there gets files applied here at
+the next connect (listed in the dim line).
 
-Settings (`ssh:` in the config):
+### Plain ssh instead
+
+You get plain `ssh` with the same arguments for a remote command (options after the host, as in
+`ssh host -p 2222`, count as one), any of `-N -T -W -f -O -G -V -Q -n -s`, or no terminal. If
+something fails on the way (an unsupported architecture, no bash 4.4+, the copy, no exec permission)
+one dim line says why and plain `ssh` runs over the same connection, without a second password.
+
+### Settings (`ssh:` in the config)
 
 - `memory: off` — memory.md is not sent to the server (and nothing comes back).
-- `alias: on` — aish's shells define `alias ssh='<path of this aish> ssh'` before reading `~/.bashrc`, so your own
-  alias wins. `aish init` asks once, `aish init ssh` asks only this.
-- `local: [nas, web1]` — these hosts (as typed, or without `user@`) always get the laptop's models,
-  as with `--local`, even if the server has its own aish.
+- `alias: on` — aish's shells define `alias ssh='<path of this aish> ssh'` before reading
+  `~/.bashrc`, so your own alias wins. `aish init` asks once, `aish init ssh` asks only this.
+- `local: [nas, web1]` — these hosts (as typed, or without `user@`) always get the laptop's models.
 
-`aish ssh --install host` puts the same binary at `~/.local/bin/aish` and runs `aish init` there,
-over the terminal, so its questions are answered on the server (its models by autodetect, its own
-memory; nothing is copied from here). A rerun updates the binary; the next `aish ssh` then uses that server's aish by default (it has a config
-after `init`). The `.bashrc` block `aish init`
-writes does nothing inside an `aish ssh` session (`AISH` is set there).
+### Installing on the server
+
+`aish ssh --install host` puts the same binary at `~/.local/bin/aish` and runs `aish init` there, so
+its questions are answered on the server (its models by autodetect, its own memory; nothing is
+copied from here). A rerun updates the binary. If `init` found models and wrote a config, the next
+`aish ssh` uses that server's aish; the `.bashrc` block it writes does nothing inside an `aish ssh`
+session (`AISH` is set there).
 
 Not yet: `aish get`/`aish put`, opening a URL on the laptop, armv7 servers (docs/IDEAS.md).
 

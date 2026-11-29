@@ -180,10 +180,12 @@ plain file names). Aliases/functions/PATH of the sidecar feed the highlighter.
 
 ## ssh
 
-`aish ssh [ssh options] host` opens an interactive ssh session with aish running on the server,
-while the models, memory and skills are this machine's; API keys stay here.
-If the server has its own aish, that one is used (`--local`: the laptop's models anyway). `aish ssh --install host` installs one on the server. Anything that is not
-an interactive login (a remote command, `-N`, `-W`, ...) is plain ssh. See docs/UX.md, "aish ssh".
+`aish ssh [ssh options] host` opens an interactive ssh session with aish on the server. If the server
+has its own aish (with a config), that one runs, with its models and memory. Otherwise, or with
+`--local`, aish is copied there and uses this machine's models, memory and skills; API keys stay here,
+and `aish` works in tmux panes on the server too. `aish ssh --install host` installs aish on the
+server. Anything that is not an interactive login (a remote command, `-N`, `-W`, ...) is plain ssh.
+See docs/UX.md, "aish ssh".
 
 ## License
 
