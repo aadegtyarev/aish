@@ -11,6 +11,7 @@ use super::render::Renderer;
 use super::skills;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
+use crate::config::RunMode;
 use crate::task::Task;
 
 pub(crate) const SYSTEM: &str =
@@ -189,7 +190,16 @@ fn run_turn(
             Some(_) => " for something to remember, save it with memory;",
             None => "",
         };
-        format!("\n({skill}For a question, get the facts with your tools, then answer;{mem} otherwise just reply.)")
+        // measured on gpt-oss-20b: without it a request to do something gets the
+        // command as text; with it questions still get answers, not runs
+        let (task, q) =
+            if llm.tool_on("run") && llm.run_mode() != RunMode::Off {
+                ("If the user asks you to do something, do it with run: the changing commands too, \
+sudo included (the user approves each), never just show them; ", "for")
+            } else {
+                ("", "For")
+            };
+        format!("\n({skill}{task}{q} a question, get the facts with your tools, then answer;{mem} otherwise just reply.)")
     } else {
         String::new()
     };

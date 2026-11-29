@@ -13,6 +13,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 - The approval prompt of a changing command no longer offers `a always`: `s` grants the session
   (judge mode until aish exits); a lasting `run: judge` is `aish run judge --save`.
+- "Do X" and "how/what is X" are told apart: asked to do something, the model now runs the changing
+  command (sudo too, after your approval) instead of printing it; a question still gets an answer.
+  Measured on gpt-oss-20b: tasks done 30/36 (was 10/18), questions that ran a command 0/36.
+- After you decline a command (Esc), the model asks once whether to put it in your input line to edit
+  or run yourself, and inserts it on yes (gpt-oss-20b: asks 10/12, was 0/12).
 
 ## [0.4.11] - 2026-11-29
 

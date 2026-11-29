@@ -1402,8 +1402,10 @@ impl Drive<'_> {
                     }
                     Approval::Declined => self.turn.msgs.push(Message::tool_result(
                         &c.id,
-                        "The user declined to run this command. Do not retry it: continue without it, \
-                         or propose something different.",
+                        // measured on gpt-oss-20b: it then asks before inserting 10/12 (was 0/12)
+                        "The user said no to running this command. Do not run it again. Ask them once, \
+                         with ask, whether to put it in their input line to edit or run themselves; \
+                         if yes, insert it; if no, continue without it.",
                     )),
                     Approval::Denied(why) => self.turn.msgs.push(Message::tool_result(
                         &c.id,

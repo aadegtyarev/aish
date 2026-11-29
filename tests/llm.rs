@@ -1605,7 +1605,9 @@ fn esc_declines_and_the_model_continues() {
     p.expect("E> ").unwrap();
     let reqs = m.requests();
     assert_eq!(reqs.len(), 2);
-    assert!(reqs[1].body.contains("declined"), "{}", reqs[1].body);
+    let b = &reqs[1].body;
+    assert!(b.contains("said no to running this command"), "{b}");
+    assert!(b.contains("whether to put it in their input line"), "{b}");
     assert!(!marker.exists(), "a declined command must not run");
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
@@ -3015,6 +3017,26 @@ fn skills_match_skips_a_dead_endpoint_for_a_while() {
         .filter(|r| r.path.ends_with("/embeddings"))
         .count();
     assert_eq!(n, 1);
+}
+
+#[test]
+fn the_nudge_asks_to_do_tasks_only_while_run_can_change_things() {
+    let clause = "If the user asks you to do something, do it with run";
+    for (cfg, on) in [
+        ("", true),
+        ("run: off\n", false),
+        ("tools: {run: off}\n", false),
+    ] {
+        let (_h, m, mut p) = skills_setup(cfg, &[]);
+        ask(&mut p, "? hello");
+        let b = &chat_bodies(&m)[0];
+        assert_eq!(b.contains(clause), on, "{cfg}: {b}");
+        assert_eq!(
+            b.contains("; for a question, get the facts"),
+            on,
+            "{cfg}: {b}"
+        );
+    }
 }
 
 #[test]

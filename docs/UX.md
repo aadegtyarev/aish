@@ -195,7 +195,8 @@ $ cargo build 2>&1 | tail -30               ← in the input line; Enter runs it
     unfinished quote you cancel), the model is told it did not run; what you run
     next is never taken for its result. **s** — the model runs commands without asking
     until aish exits and switches to `judge` (see below). There is no "always" key: a lasting
-    `run: judge` is a deliberate `aish run judge --save`. **Esc** — declined: the model is told, it continues.
+    `run: judge` is a deliberate `aish run judge --save`. **Esc** — declined: the model is told and asks once whether to put the command in your input line
+    (to edit or run yourself); on yes it inserts it, otherwise it continues without it.
   - The prompt shows the whole command as it will be typed (newlines as `⏎`, edge or
     repeated blanks as `·`/`·×N`). In every mode, before anything is shown or
     judged, a command of more than 12 rows or 1000 characters is refused ("command
