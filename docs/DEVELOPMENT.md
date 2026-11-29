@@ -32,6 +32,21 @@ lives in the workspace `Cargo.toml`.
 
 ## Design
 
+```
+ host terminal (raw mode)
+   │ keys                                        ▲ output
+   ▼                                             │
+ input thread ──▶ Controller ──▶ pty ──▶ bash -i --rcfile <generated>
+                  (line editor,             │    hooks: OSC 133 marks, private OSC 1337
+                   ? lines, prompts)        │    (command text, jobs, PATH, env)
+                      ▲                     ▼
+                      │          output thread: pty ──▶ strip private OSC ──▶ terminal
+                      │                                   └──▶ BlockTracker (vte): blocks,
+                      │                                        marks, jobs, PATH, env
+ workers (aish-llm, blocking ureq): model answers, suggestions, judge, web
+   └── results come back through a wake pipe; nothing on the key path waits for the network
+```
+
 - `aish` spawns `bash --rcfile <generated> -i` on a pty sized like the host terminal and puts the
   host terminal in raw mode (restored on exit and on panic). Exit code is bash's.
 - Two blocking threads on raw fds, no async runtime: stdin to the pty master (4 KB stack buffer)
@@ -63,7 +78,10 @@ Robustness rules:
 - If bash echoes anything after the prompt mark (type-ahead), that prompt stays plain bash.
 - Bytes for bash are never written while the controller lock is held, and a panic in the editor or
   a plugin drops the session to plain passthrough.
-- The shell reports its PATH (private OSC) whenever it changes; it feeds the highlighter.
+- The shell reports its PATH and the exported variables aish watches (proxy settings, keys the
+  config refers to) whenever they change, over the private OSC tagged with the session nonce, so
+  program output cannot forge them. PATH feeds the highlighter; the variables override aish's own
+  environment for keys and the proxy.
 - A submitted line is typed into bash as one bracketed paste when bash has it on.
 - History comes from `$HISTFILE`. Completion candidates come from a long-lived `bash --norc -i`
   sidecar (pipes, no pty) that sources bash-completion and `~/.bashrc`; answers arrive
@@ -72,6 +90,22 @@ Robustness rules:
   continuation (`max_tokens` 48, stop `\n`). Stale answers are dropped, results are cached per
   line prefix, and 3 failures in a row pause requests for 60 s.
 - The right-edge hint is `plugins::RightHint` with host-settable `HintText`.
+
+### Where things are
+
+| Path | What |
+|---|---|
+| `src/lib.rs`, `pty.rs`, `term.rs` | start-up, the pty and the two pumps, terminal mode |
+| `src/rc.bash` | the generated rc: prompt hooks, marks, job and env reports |
+| `src/blocks.rs`, `osc.rs`, `jobs.rs` | output parsing: blocks, marks, private OSC, the job table |
+| `src/editor/` | the Controller (`ctl.rs`), prompt detection (`scan.rs`), bash job-line filter, the Ctrl-Q overlay |
+| `src/module.rs`, `src/modules/` | history, highlight, completion and model wiring into the editor |
+| `src/llm/` | everything model-side: `ask.rs` (a `?` turn), `agent/` (tools, prompt, approvals, paused turns), `allow*`/`hard.rs`/`judge.rs` (what may run), `skills.rs`, `web/`, `cmd.rs` (`aish …` lines) |
+| `src/ssh/` | `aish ssh`: master connection, gateway, sync, `put` |
+| `src/config.rs`, `config_edit.rs` | the config and targeted edits of it |
+| `src/init.rs`, `update.rs`, `cli.rs` | `aish init`, `aish update`, the command line |
+| `crates/aish-editor` | the line editor with its plugin API |
+| `crates/aish-llm` | HTTP to models (chat, responses, embeddings), the `aish ssh` gateway route, the proxy policy |
 
 Features are modules (history, highlight, completion, model); see [PLUGINS.md](PLUGINS.md). The
 user-facing behaviour is in [UX.md](UX.md), the settings in

@@ -7,6 +7,16 @@ appears when you ask for it and goes away afterwards. UI text is English; the mo
 `language:` (English by default), whatever language you ask in. Every setting is described in
 [config.example.yaml](config.example.yaml).
 
+```
+ you ──▶ aish ──────────────────────────────▶ bash        ordinary commands: aish only watches
+          │                                    │           (status line, history, suggestions)
+          │ ? question                         │
+          ▼                                    ▼
+        model ──▶ answer under your line     output, exit code: the context for the next ?
+          │
+          └──▶ a command: read-only ones run by themselves, the rest wait for your Enter
+```
+
 ## Principles
 
 1. **Invisible by default.** If you don't talk to the model, aish is indistinguishable from bash:
@@ -155,6 +165,14 @@ $ cargo build 2>&1 | tail -30               ← in the input line; Enter runs it
  │ The error is in main.rs:12, fixing…
 ```
 
+```
+? question ──▶ model ──┬──▶ read-only command ──── aish runs it ────────┐
+                       ├──▶ other command ──── waits for you (run mode) ┤
+                       │                                                ▼
+                       │                      the output goes back to the model, the loop goes on
+                       └──▶ a plain answer: the turn ends
+```
+
 **Read-only commands** (a built-in list: `ls`, `cat`, `grep`, `find`, `du`, `df`, `ps`,
 `git status/diff/log`, …, plus your `allow:`) run by aish itself, outside your terminal, and leave a
 dim `│ $ cmd · N lines`. Not read-only: anything with `;`, `&`, `$(…)`, `$VAR`, a glob, a redirect
@@ -163,24 +181,25 @@ into a file, or a pipe into a program that is not on the list.
 **Everything else** depends on the run mode; `aish run` shows it, `aish run ask|judge|off` sets it
 for the session, `--save` writes it to the config.
 
-- `ask` (default) shows a prompt under the answer:
-  ```
-  │ ▶ apt list --upgradable
-  │   Enter run · s session · Esc no
-  ```
-  The command is shown exactly as it will be typed; one over 12 rows is refused and the model
-  splits it. Keys pressed while you were typing don't count. **Enter** types the command into your
-  bash as if you had: its output is an ordinary block, sudo can ask for a password, Ctrl-C stops it.
-  The model gets the exit code and the end of the output. **s** runs it and lets the judge decide
-  for the rest of this session. **Esc** declines; the model may offer to put the command in your
-  input line instead.
-- `judge`: a separate model (`run.judge`, by default the chat model) sees only the command, the
-  directory and your last question, and answers allow, ask or deny: `│ ⚖ allowed · reason` runs it,
-  `│ ⚖ denied · reason` refuses it, anything else shows the prompt with the reason. Risky commands
-  (sudo, `rm -r/-f`, dd, mkfs, `curl | sh`, `chmod -R`, `git push --force`, interpreters, …) are
-  never run on the judge's allow: they ask. A deny still refuses.
-- `off`: the command goes into your input line and the turn pauses. Run it (edit it if you like),
-  and the model continues when the block ends. Ctrl-C, or a different command, stops the agent.
+| Mode | A command that changes things | A risky one (sudo, `rm -rf`, …) |
+|---|---|---|
+| `ask` (default) | the prompt below: **Enter** runs it, **s** runs it and lets the judge decide for the rest of the session, **Esc** declines | the same prompt |
+| `judge` | a separate model decides: `│ ⚖ allowed · reason` runs it, `│ ⚖ denied · reason` refuses it, anything else shows the prompt with the reason | the prompt, even when the judge allows (a deny still refuses) |
+| `off` | goes into your input line and the turn pauses; you run it, the model continues when the block ends | the same |
+
+```
+│ ▶ apt list --upgradable
+│   Enter run · s session · Esc no
+```
+
+The command is shown exactly as it will be typed; one over 12 rows is refused and the model splits
+it. Keys pressed while you were typing don't count. **Enter** types the command into your bash as
+if you had: its output is an ordinary block, sudo can ask for a password, Ctrl-C stops it, and the
+model gets the exit code and the end of the output. After **Esc** the model may offer to put the
+command in your input line instead. The judge (`run.judge`, by default the chat model) sees only
+the command, the directory and your last question. Risky commands: sudo, `rm -r/-f`, dd, mkfs,
+`curl | sh`, `chmod -R`, `git push --force`, interpreters and the like. In `off` mode, Ctrl-C or a
+different command stops the agent.
 
 **Tools.** `aish tools [run|files|web on|off]` switches them; an off tool is not offered to the
 model. `tools: {run: off}` removes the run tool entirely, read-only commands included, which is
@@ -327,21 +346,36 @@ aish ssh --local nas               # the laptop's models even if nas has its own
 aish ssh --install nas             # install aish on nas and run its `aish init`
 ```
 
-**Whose models.** If the server has a working aish of its own (with a config), it runs with its own
-models, memory and config. Otherwise the laptop's models are used. `--local`, or the host in
-`ssh: {local: [...]}`, forces the laptop's. One dim line says which:
+**Whose models.**
+
+| The server | `aish ssh nas` | `aish ssh --local nas` |
+|---|---|---|
+| has its own aish with a config | its models, memory and config | the laptop's |
+| has no aish (or no config) | the laptop's | the laptop's |
+
+A host listed in `ssh: {local: [...]}` always gets the laptop's. One dim line says which:
 
 ```
 aish ssh · nas: its own aish · --local for the laptop's models
 aish ssh · nas: the laptop's models
 ```
 
-**With the laptop's models**, there is one connection and one password. aish copies itself to
-`~/.cache/aish` on the server, and API keys never leave the laptop: the server reaches the models
-through a proxy on the laptop. `memory.md` and `skills/` are copied to the server. On connect the
-server's changes come back and the laptop's go out; on exit the server's changes come back; if a
-file changed on both sides, the laptop's stays and the server's is saved as `<file>.<host>`, with a
-dim line listing it. `aish` works in tmux panes on the server too. If the laptop is gone, `?` says
+**With the laptop's models:**
+
+```
+ laptop                                          server
+ ──────                                          ──────
+ aish ssh nas ═══════ one ssh connection ══════▶ aish  (copied to ~/.cache/aish)
+ proxy holding your API keys ◀── forwarded port ── ? requests  (no keys on the server)
+ memory.md, skills/ ◀──── on connect and exit ───▶ ~/.cache/aish/s-<id>/
+ <Downloads>/aish/nas/ ◀───────────────────────── aish put FILE
+```
+
+There is one connection and one password. API keys never leave the laptop: the server reaches the
+models through the proxy. On connect the server's changes to memory and skills come back and the
+laptop's go out; on exit the server's changes come back; if a file changed on both sides, the
+laptop's stays and the server's is saved as `<file>.<host>`, with a dim line listing it. `aish`
+works in tmux panes on the server too. If the laptop is gone, `?` says
 `the laptop is not connected: reconnect with aish ssh`.
 
 The cost: `memory.md`, `skills/` and your config without its keys stay on the server, readable by
@@ -365,6 +399,25 @@ memory.md off servers, `alias: on` makes `ssh` mean `aish ssh` in aish's shells.
 updates the binary.
 
 ## Screen
+
+What the dim signs mean:
+
+| Sign | Means |
+|---|---|
+| ` ✗ 2`, ` ✓ 14.2s` | the last command failed (exit 2) / took over 5 s |
+| ` ✓ [1] cmd · 2m13s`, ` ✗ [2] cmd · 41s · exit 1` | a background job ended |
+| `│ …` | the model's answer |
+| `│ ⠹ waiting · 4s` | the model is working; `│ ⏹` it was stopped |
+| `│ $ cmd · N lines` | a read-only command the model ran |
+| `│ ▶ cmd` + `Enter run · s session · Esc no` | a command waiting for you |
+| `│ ⚖ allowed / denied · reason` | the judge's verdict |
+| `↗ search: …`, `↗ host/path…` | the model searched the web / read a page |
+| `◇ chat on`, `◇ compacted 12.4k → 1.1k` | chat mode, the conversation was summarised |
+| `◆ deploy` | a skill was loaded |
+| `memory (-1 +2 lines)` | the model changed its notes |
+| `↪ ds · mellum unavailable` | a model failed, the next one answers |
+| `✎ Better: …` | the language coach's correction |
+| ` ↑ aish 0.5.0 — aish update` | a new release |
 
 - **Right-edge hint.** A dim marker at the right edge of the input row: `?` normally, `[N] ?` with
   N background jobs, `⋯` while a model suggestion is slow, `chat · Esc exit` in chat mode. It is

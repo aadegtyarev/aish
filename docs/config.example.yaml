@@ -3,8 +3,11 @@
 # or an example. Switches accept on, off, yes, no, true, false. Edits apply at once,
 # except `prefix`, `keys`, `modules` and `ssh.alias`: those need a new session.
 
-# Provider requests honour HTTPS_PROXY/HTTP_PROXY/ALL_PROXY and NO_PROXY from the environment
-# (loopback is always direct).
+# Provider requests honour HTTPS_PROXY/HTTP_PROXY/ALL_PROXY and NO_PROXY from the
+# environment (loopback is always direct).
+
+# ── Models ────────────────────────────────────────────────────────────────────────────────
+
 # Providers and their models. `type: chat` is /chat/completions (ollama, llama.cpp, most
 # APIs); `responses` is the OpenAI Responses API. Write a key as a $VAR reference.
 providers:
@@ -46,6 +49,8 @@ roles:
 #   inet:  {chat: [main, big], complete: coder}
 # profile: local
 
+# ── Interface ─────────────────────────────────────────────────────────────────────────────
+
 # Short alias for `aish` in a session (`ai help`). It wins over any program of that name.
 # `off` = no alias.
 # command: ai
@@ -60,6 +65,8 @@ roles:
 
 # The language the model replies in, whatever language you ask in.
 # language: English
+
+# ── The agent ─────────────────────────────────────────────────────────────────────────────
 
 # Extra read-only command prefixes the model may run without asking.
 # allow:
@@ -92,6 +99,8 @@ roles:
 #   jina_key: $JINA_API_KEY
 # web: off                                  # no web tools at all
 
+# ── Memory, skills, conversation ──────────────────────────────────────────────────────────
+
 # The model's notes (memory.md next to this file; `aish memory` edits it): the limit in
 # characters, or off.
 # memory: 2000
@@ -119,6 +128,8 @@ roles:
 #   at: 70%
 #   size: 10%
 #   prompt: "Summarise the conversation as terse bullet points."
+
+# ── Other ─────────────────────────────────────────────────────────────────────────────────
 
 # Language coach: off, fix (corrections of your questions), on (fix plus completion of the
 # question while you type). `aish coach on|fix|off --save`.
