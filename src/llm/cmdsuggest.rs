@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use aish_editor::{Ctx, Decoration, Plugin};
 
+use super::cmd::{on_off, sub_names, SUBS};
 use super::Llm;
 use crate::config::{Coach, RunMode};
 
@@ -52,42 +53,20 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
     let words: Vec<&str> = it.collect();
     match words.as_slice() {
         [part] => {
-            let (toggle, other) = if st.suggest_on {
-                (
-                    ("off", "suggestions: now on"),
-                    ("on", "turn suggestions on"),
-                )
+            // `o` suggests the toggle that does something, whichever it is
+            let toggle = if st.suggest_on {
+                ("off", "suggestions: now on")
             } else {
-                (
-                    ("on", "suggestions: now off"),
-                    ("off", "turn suggestions off"),
-                )
+                ("on", "suggestions: now off")
             };
-            let subs = [
-                ("status", "model status"),
-                ("chat", "switch the chat model"),
-                ("complete", "switch the suggestion model"),
-                ("model", "switch a role's model"),
-                ("models", "list models"),
-                ("profile", "profiles"),
-                ("run", "may the model run commands"),
-                ("coach", "language coach"),
-                ("tools", "tools on/off"),
-                ("find", "search commands and output"),
-                toggle,
-                other,
-                ("config", "open the config"),
-                ("memory", "edit the model's memory"),
-                ("skills", "list skills, edit one"),
-                ("init", "set up launch and models"),
-                ("help", "list commands"),
-            ];
+            let mut cands: Vec<(&str, &str)> = SUBS
+                .iter()
+                .map(|&(n, d)| if n == toggle.0 { toggle } else { (n, d) })
+                .collect();
             // a full command name is not completed into a longer one
-            if subs.iter().any(|(n, _)| n == part) {
+            if cands.iter().any(|(n, _)| n == part) {
                 return None;
             }
-            // `o` suggests the toggle that does something, whichever it is
-            let mut cands: Vec<(&str, &str)> = subs.to_vec();
             if part.starts_with('o') {
                 cands.sort_by_key(|(n, _)| *n != toggle.0);
             }
@@ -95,10 +74,10 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 .into_iter()
                 .find(|(n, _)| n.starts_with(part) && n != part);
             match found {
-                Some((n, d)) => Some((n[part.len()..].to_owned(), format!("· {d}"))),
+                Some((n, d)) => Some(ghost(n, part, d)),
                 // not a prefix of anything, but close to one: only a hint
                 None if part.chars().all(|c| c.is_ascii_alphabetic()) => {
-                    super::cmd::closest(part, subs.iter().map(|s| s.0))
+                    super::cmd::closest(part, sub_names())
                         .map(|n| (String::new(), format!("→ {n}")))
                 }
                 None => None,
@@ -113,31 +92,19 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 .into_iter()
                 .find(|r| r.starts_with(part) && r != part && (!part.is_empty() || *r == "chat"));
             match role {
-                Some(r) => Some((r[part.len()..].to_owned(), "· role".to_owned())),
+                Some(r) => Some(ghost(r, part, "role")),
                 None => complete_ref(st, "chat", part),
             }
         }
+        // a mode other than the current one
         ["run", part] => {
-            // a mode other than the current one
-            let m = RunMode::ALL
-                .into_iter()
-                .filter(|m| m.name().starts_with(part) && m.name() != *part)
-                .find(|m| *m != st.run)?;
-            Some((
-                m.name()[part.len()..].to_owned(),
-                format!("· now {}", st.run.name()),
-            ))
+            let m = next_word(RunMode::ALL.map(RunMode::name), part, st.run.name())?;
+            Some(ghost(m, part, format!("now {}", st.run.name())))
         }
         ["run", m, part] if RunMode::parse(m).is_some() => save_flag(part),
         ["coach", part] => {
-            let m = Coach::ALL
-                .into_iter()
-                .filter(|m| m.name().starts_with(part) && m.name() != *part)
-                .find(|m| *m != st.coach)?;
-            Some((
-                m.name()[part.len()..].to_owned(),
-                format!("· now {}", st.coach.name()),
-            ))
+            let m = next_word(Coach::ALL.map(Coach::name), part, st.coach.name())?;
+            Some(ghost(m, part, format!("now {}", st.coach.name())))
         }
         ["coach", m, part] if Coach::parse(m).is_some() => save_flag(part),
         ["tools", part] => {
@@ -145,27 +112,15 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 .tools
                 .iter()
                 .find(|(n, _)| n.starts_with(part) && n != part)?;
-            Some((
-                n[part.len()..].to_owned(),
-                format!("· now {}", if *on { "on" } else { "off" }),
-            ))
+            Some(ghost(n, part, format!("now {}", on_off(*on))))
         }
         ["tools", name, part] => {
             let on = st.tools.iter().find(|(n, _)| n == name)?.1;
             // the other state first
-            let order = if on { ["off", "on"] } else { ["on", "off"] };
-            let w = order
-                .into_iter()
-                .find(|w| w.starts_with(part) && w != part)?;
-            Some((
-                w[part.len()..].to_owned(),
-                format!("· now {}", if on { "on" } else { "off" }),
-            ))
+            let w = next_word([on_off(!on), on_off(on)], part, "")?;
+            Some(ghost(w, part, format!("now {}", on_off(on))))
         }
-        ["tools", name, state @ ("on" | "off"), part]
-            if st.tools.iter().any(|(n, _)| n == name) =>
-        {
-            let _ = state;
+        ["tools", name, "on" | "off", part] if st.tools.iter().any(|(n, _)| n == name) => {
             save_flag(part)
         }
         ["skills", part] => {
@@ -173,21 +128,35 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 .skills
                 .iter()
                 .find(|s| s.0.starts_with(part) && s.0 != *part)?;
-            Some((n[part.len()..].to_owned(), format!("· {d}")))
+            Some(ghost(n, part, d))
         }
         ["profile", part] => {
-            let pick = st
-                .profiles
-                .iter()
-                .filter(|p| p.starts_with(part) && *p != part)
-                .find(|p| st.profile.as_ref() != Some(p))?;
-            Some((
-                pick[part.len()..].to_owned(),
-                format!("· now {}", st.profile.as_deref().unwrap_or("none")),
+            let cur = st.profile.as_deref().unwrap_or("");
+            let pick = next_word(st.profiles.iter().map(String::as_str), part, cur)?;
+            Some(ghost(
+                pick,
+                part,
+                format!("now {}", if cur.is_empty() { "none" } else { cur }),
             ))
         }
         _ => None,
     }
+}
+
+/// The first candidate that continues `part`, other than `cur`.
+fn next_word<'a>(
+    cands: impl IntoIterator<Item = &'a str>,
+    part: &str,
+    cur: &str,
+) -> Option<&'a str> {
+    cands
+        .into_iter()
+        .find(|c| c.starts_with(part) && *c != part && *c != cur)
+}
+
+/// The rest of `word` after `part`, with its note.
+fn ghost(word: &str, part: &str, note: impl std::fmt::Display) -> (String, String) {
+    (word[part.len()..].to_owned(), format!("· {note}"))
 }
 
 /// `? @par` / `? @-par`: a skill to load or unload, in a leading token only.
@@ -352,11 +321,7 @@ impl CmdSuggest {
     }
 
     fn update(&mut self, line: &str) {
-        let ours = line
-            .split(' ')
-            .next()
-            .is_some_and(|f| f == "aish" || self.llm.command().as_deref() == Some(f));
-        self.cur = if ours && line.contains(' ') {
+        self.cur = if self.llm.is_own_line(line) {
             compute(&self.state_for(line), line)
         } else if line.starts_with(self.llm.prefix()) && line.contains('@') {
             compute_at(&self.state_for(line), line, self.llm.prefix())

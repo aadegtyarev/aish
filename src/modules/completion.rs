@@ -8,7 +8,7 @@ use aish_editor::Plugin;
 
 use crate::blocks::BlockTracker;
 use crate::complete::{complete_files, finish, Sidecar, TIMEOUT};
-use crate::llm::cmd::SUBS;
+use crate::llm::cmd::sub_names;
 use crate::llm::Llm;
 use crate::module::{Env, Module};
 
@@ -68,7 +68,7 @@ impl CompletionSource for WithLlm {
         }
         let cur = req.cur();
         let items: Vec<String> = match req.words.len() {
-            2 => SUBS.iter().map(|s| (*s).to_owned()).collect(),
+            2 => sub_names().map(str::to_owned).collect(),
             3 if matches!(req.words[1].as_str(), "chat" | "complete") => self
                 .llm
                 .config()

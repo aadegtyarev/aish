@@ -9,19 +9,39 @@ use std::time::{Duration, Instant};
 use super::{Llm, Target};
 use crate::config::{Coach, Config, RunMode, Setting};
 
-pub const SUBS: &[&str] = &[
-    "status", "chat", "complete", "model", "models", "profile", "on", "off", "config", "memory",
-    "init", "help", "run", "coach", "tools", "find", "skills",
+/// Subcommands with the short description shown in completion hints.
+pub const SUBS: &[(&str, &str)] = &[
+    ("status", "model status"),
+    ("chat", "switch the chat model"),
+    ("complete", "switch the suggestion model"),
+    ("model", "switch a role's model"),
+    ("models", "list models"),
+    ("profile", "profiles"),
+    ("on", "turn suggestions on"),
+    ("off", "turn suggestions off"),
+    ("config", "open the config"),
+    ("memory", "edit the model's memory"),
+    ("init", "set up launch and models"),
+    ("help", "list commands"),
+    ("run", "may the model run commands"),
+    ("coach", "language coach"),
+    ("tools", "tools on/off"),
+    ("find", "search commands and output"),
+    ("skills", "list skills, edit one"),
 ];
+
+pub fn sub_names() -> impl Iterator<Item = &'static str> {
+    SUBS.iter().map(|s| s.0)
+}
 
 /// `aish` or `aish <subcommand, or a one-letter typo of one> ...`; anything
 /// else (`aish -c ...`, `aish script.sh`) is a real command.
 pub fn is_aish_line(s: &str) -> bool {
     let mut w = s.split_whitespace();
-    let near = |x: &str| x.chars().count() >= 3 && SUBS.iter().any(|c| edit_distance(x, c) == 1);
+    let near = |x: &str| x.chars().count() >= 3 && sub_names().any(|c| edit_distance(x, c) == 1);
     w.next() == Some("aish")
         && w.next()
-            .is_none_or(|x| x == "-h" || SUBS.contains(&x) || near(x))
+            .is_none_or(|x| x == "-h" || sub_names().any(|c| c == x) || near(x))
 }
 
 /// The configured short form (`ai` by default): every line that starts with
@@ -370,7 +390,7 @@ pub fn save_run(llm: &Llm, mode: RunMode) -> bool {
 fn save_tool(llm: &Llm, name: &str, on: bool) -> bool {
     persist(
         llm,
-        |s| crate::config_edit::set_tool(s, name, if on { "on" } else { "off" }),
+        |s| crate::config_edit::set_tool(s, name, on_off(on)),
         |c| c.tools.on(name) == on,
     )
 }
@@ -402,14 +422,27 @@ fn run_lines(llm: &Llm, arg: Option<&str>, save: bool) -> Vec<Ln> {
         ))];
     };
     llm.set_run_mode(mode);
-    let tail = if !save {
+    let tail = saved_note(save, || save_run(llm, mode));
+    vec![Ln::dim(format!("run: {} · {tail}", mode.name()))]
+}
+
+pub(super) fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// How a session-only change ended, saving it to the config when asked.
+fn saved_note(save: bool, persist: impl FnOnce() -> bool) -> &'static str {
+    if !save {
         "this session"
-    } else if save_run(llm, mode) {
+    } else if persist() {
         "saved"
     } else {
         "session only: config unchanged"
-    };
-    vec![Ln::dim(format!("run: {} · {tail}", mode.name()))]
+    }
 }
 
 fn coach_lines(llm: &Llm, arg: Option<&str>, save: bool) -> Vec<Ln> {
@@ -427,17 +460,13 @@ fn coach_lines(llm: &Llm, arg: Option<&str>, save: bool) -> Vec<Ln> {
         ))];
     };
     llm.set_coach(mode);
-    let tail = if !save {
-        "this session"
-    } else if persist(
-        llm,
-        |s| crate::config_edit::set_top(s, "coach", mode.name()),
-        |c| c.coach_mode() == mode,
-    ) {
-        "saved"
-    } else {
-        "session only: config unchanged"
-    };
+    let tail = saved_note(save, || {
+        persist(
+            llm,
+            |s| crate::config_edit::set_top(s, "coach", mode.name()),
+            |c| c.coach_mode() == mode,
+        )
+    });
     vec![Ln::dim(format!("coach: {} · {tail}", mode.name()))]
 }
 
@@ -448,7 +477,7 @@ fn tools_lines(llm: &Llm, arg: Option<&(String, Option<String>)>, save: bool) ->
             .iter()
             .map(|n| {
                 let on = llm.tool_on(n) && (*n != "web" || cfg_web);
-                Ln::dim(format!("{n:<6}{}", if on { "on" } else { "off" }))
+                Ln::dim(format!("{n:<6}{}", on_off(on)))
             })
             .collect();
         v.push(Ln::dim("aish tools <name> on|off · --save"));
@@ -469,17 +498,8 @@ fn tools_lines(llm: &Llm, arg: Option<&(String, Option<String>)>, save: bool) ->
         }
     };
     llm.set_tool(name, on);
-    let tail = if !save {
-        "this session"
-    } else if save_tool(llm, name, on) {
-        "saved"
-    } else {
-        "session only: config unchanged"
-    };
-    vec![Ln::dim(format!(
-        "{name}: {} · {tail}",
-        if on { "on" } else { "off" }
-    ))]
+    let tail = saved_note(save, || save_tool(llm, name, on));
+    vec![Ln::dim(format!("{name}: {} · {tail}", on_off(on)))]
 }
 
 fn bad_ref(cfg: &Config, r: &str) -> String {
@@ -564,10 +584,7 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
     match cmd {
         Cmd::Suggest(on) => {
             llm.suggest_on.store(*on, Ordering::Relaxed);
-            vec![Ln::dim(format!(
-                "suggestions: {}",
-                if *on { "on" } else { "off" }
-            ))]
+            vec![Ln::dim(format!("suggestions: {}", on_off(*on)))]
         }
         Cmd::Help => help_lines(width, llm.prefix()),
         Cmd::Models => models_lines(llm, width),
@@ -578,7 +595,7 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
         Cmd::Tools(a, save) => tools_lines(llm, a.as_ref(), *save),
         Cmd::Unknown(w) => {
             let mut v = Vec::new();
-            if let Some(c) = closest(w, SUBS.iter().copied()) {
+            if let Some(c) = closest(w, sub_names()) {
                 v.push(Ln::dim(format!("unknown {w} · did you mean {c}?")));
             }
             v.push(Ln::dim(format!(
@@ -715,7 +732,7 @@ pub fn status_lines(llm: &Arc<Llm>) -> Vec<String> {
         }
     }
     let on = llm.suggest_on.load(Ordering::Relaxed);
-    v.push(format!("suggestions: {}", if on { "on" } else { "off" }));
+    v.push(format!("suggestions: {}", on_off(on)));
     let pins: Vec<String> = llm
         .pinned
         .lock()
@@ -821,11 +838,11 @@ mod tests {
     #[test]
     fn typos_and_closest() {
         assert!(is_short_line("ai write a poem", Some("ai")));
-        assert_eq!(closest("chst", SUBS.iter().copied()), Some("chat"));
-        assert_eq!(closest("modls", SUBS.iter().copied()), Some("models"));
-        assert_eq!(closest("sta", SUBS.iter().copied()), Some("status"));
-        assert_eq!(closest("тест", SUBS.iter().copied()), None);
-        assert_eq!(closest("x", SUBS.iter().copied()), None);
+        assert_eq!(closest("chst", sub_names()), Some("chat"));
+        assert_eq!(closest("modls", sub_names()), Some("models"));
+        assert_eq!(closest("sta", sub_names()), Some("status"));
+        assert_eq!(closest("тест", sub_names()), None);
+        assert_eq!(closest("x", sub_names()), None);
         assert_eq!(parse("ai chst тест"), Cmd::Unknown("chst".into()));
     }
 
