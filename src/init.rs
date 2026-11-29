@@ -4,6 +4,7 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 
+use crate::fsio::tilde;
 use crate::term::dim;
 use std::path::{Path, PathBuf};
 
@@ -95,15 +96,6 @@ pub struct FileChange {
     pub new: String,
     /// Lines the block adds.
     pub added: usize,
-}
-
-pub(crate) fn tilde(p: &Path) -> String {
-    let h = std::env::var("HOME").unwrap_or_default();
-    let s = p.display().to_string();
-    match s.strip_prefix(&h) {
-        Some(r) if !h.is_empty() && r.starts_with('/') => format!("~{r}"),
-        _ => s,
-    }
 }
 
 fn home() -> Option<PathBuf> {

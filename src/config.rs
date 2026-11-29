@@ -409,15 +409,8 @@ impl PromptEdit {
 
     /// The text, or the file it names (`~/x` or an absolute path).
     pub fn resolve(text: String) -> String {
-        let path = if let Some(rest) = text.strip_prefix("~/") {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(rest))
-        } else if text.starts_with('/') && !text.contains('\n') {
-            Some(PathBuf::from(&text))
-        } else {
-            None
-        };
+        let path = (text.starts_with("~/") || (text.starts_with('/') && !text.contains('\n')))
+            .then(|| PathBuf::from(crate::fsio::expand_tilde(&text)));
         path.and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or(text)
     }

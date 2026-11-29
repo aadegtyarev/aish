@@ -1,6 +1,6 @@
 //! Generated bash rc (shell integration) and logging setup.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use tracing_subscriber::filter::Targets;
@@ -11,6 +11,16 @@ const RC: &str = include_str!("rc.bash");
 /// `s` as one word for a POSIX shell.
 pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// `~/...` when under $HOME, else a quoted absolute path.
+pub fn shell_path(p: &Path) -> String {
+    let t = crate::fsio::tilde(p);
+    if t.starts_with('~') && !t.contains(['\'', ' ']) {
+        t
+    } else {
+        quote(&p.to_string_lossy())
+    }
 }
 
 pub fn state_dir() -> Option<PathBuf> {

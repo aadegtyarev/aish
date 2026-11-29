@@ -12,6 +12,7 @@ use crate::llm::skills;
 use crate::llm::web::{self, Web};
 use crate::llm::Llm;
 use crate::llm::Locked;
+use crate::shell::shell_path;
 use aish_llm::ToolCall;
 use serde_json::Value;
 use std::io::Read;
@@ -253,20 +254,6 @@ pub(super) fn show_block(b: &Block, start: Option<usize>, max: usize) -> String 
     )
 }
 
-pub(super) fn expand(path: &str, cwd: &str) -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let p = match path.strip_prefix("~/") {
-        Some(r) if !home.is_empty() => PathBuf::from(&home).join(r),
-        _ if path == "~" && !home.is_empty() => PathBuf::from(&home),
-        _ => PathBuf::from(path),
-    };
-    if p.is_absolute() {
-        p
-    } else {
-        PathBuf::from(cwd).join(p)
-    }
-}
-
 /// Why `read_file` refused: a short label for the user, the message for the model.
 #[derive(Debug)]
 pub struct ReadErr {
@@ -290,7 +277,7 @@ pub fn read_file(path: &str, cwd: &str, start: usize, max: usize) -> Result<Stri
     if !readable(path, cwd) {
         return Err(secret());
     }
-    let real = std::fs::canonicalize(expand(path, cwd)).map_err(cannot)?;
+    let real = std::fs::canonicalize(crate::fsio::expand(path, cwd)).map_err(cannot)?;
     if !std::fs::metadata(&real).map_err(cannot)?.is_file() {
         return Err(refuse(
             "not a file",
@@ -320,18 +307,6 @@ pub fn read_file(path: &str, cwd: &str, start: usize, max: usize) -> Result<Stri
     }
     out.push_str(&format!("[lines {start}-{last} of {}]", all.len()));
     Ok(out)
-}
-
-/// `~/...` when under $HOME, else a quoted absolute path.
-pub(super) fn shell_path(p: &std::path::Path) -> String {
-    let s = p.to_string_lossy().into_owned();
-    let home = std::env::var("HOME").unwrap_or_default();
-    match s.strip_prefix(&home) {
-        Some(r) if !home.is_empty() && r.starts_with('/') && !r.contains(['\'', ' ']) => {
-            format!("~{r}")
-        }
-        _ => crate::shell::quote(&s),
-    }
 }
 
 pub(super) fn done(result: impl Into<String>, shown: impl Into<String>) -> ToolOut {

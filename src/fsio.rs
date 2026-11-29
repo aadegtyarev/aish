@@ -6,6 +6,31 @@ use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
 
+/// `~` and `~/x` with `$HOME` (when set and non-empty); anything else as is.
+pub fn expand_tilde(p: &str) -> String {
+    let h = std::env::var("HOME").unwrap_or_default();
+    match p.strip_prefix('~') {
+        Some("") if !h.is_empty() => h,
+        Some(r) if r.starts_with('/') && !h.is_empty() => format!("{h}{r}"),
+        _ => p.to_owned(),
+    }
+}
+
+/// `path` as the kernel would see it from `cwd`: `~` expanded, relative paths joined.
+pub fn expand(path: &str, cwd: &str) -> PathBuf {
+    Path::new(cwd).join(expand_tilde(path))
+}
+
+/// `~/x` for a path under `$HOME`, else the path as is.
+pub fn tilde(p: &Path) -> String {
+    let h = std::env::var("HOME").unwrap_or_default();
+    let s = p.display().to_string();
+    match s.strip_prefix(&h) {
+        Some(r) if !h.is_empty() && r.starts_with('/') => format!("~{r}"),
+        _ => s,
+    }
+}
+
 /// An XDG base dir: `$var` if set and non-empty, else `$HOME/fallback`.
 pub fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
     match std::env::var_os(var).filter(|v| !v.is_empty()) {

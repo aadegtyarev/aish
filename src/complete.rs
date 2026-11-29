@@ -4,7 +4,7 @@
 //! in aish-editor).
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -22,18 +22,8 @@ fn reap(mut c: Child) {
     });
 }
 
+use crate::fsio::expand;
 use aish_editor::completion::{unescape, Candidates, Request, MAX_ITEMS};
-
-fn expand(path: &str, cwd: &str) -> PathBuf {
-    if let Some(rest) = path.strip_prefix('~') {
-        if rest.is_empty() || rest.starts_with('/') {
-            if let Some(h) = std::env::var_os("HOME") {
-                return PathBuf::from(h).join(rest.trim_start_matches('/'));
-            }
-        }
-    }
-    Path::new(cwd).join(path)
-}
 
 /// Filename candidates for the raw word `cur` straight from the filesystem.
 pub fn complete_files(cur: &str, cwd: &str) -> Candidates {

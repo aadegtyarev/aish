@@ -21,15 +21,6 @@ fn home() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 
-fn expand_tilde(p: &str) -> String {
-    let h = home();
-    match p.strip_prefix('~') {
-        Some("") if !h.is_empty() => h,
-        Some(r) if r.starts_with('/') && !h.is_empty() => format!("{h}{r}"),
-        _ => p.to_owned(),
-    }
-}
-
 /// Directories (under `~`) whose content must never go to a model by our own
 /// hand: matched as path components, walked by no search; the dot ones are
 /// also excluded by name.
@@ -48,7 +39,7 @@ const SECRET_DIRS: &[&str] = &[
 
 /// Files whose content must never go to a model by our own hand.
 fn is_secret_path(p: &str) -> bool {
-    let e = expand_tilde(p);
+    let e = crate::fsio::expand_tilde(p);
     let parts: Vec<String> = e
         .split('/')
         .filter(|x| !x.is_empty())
@@ -83,7 +74,7 @@ fn glob(pat: &str, name: &str) -> bool {
 /// before `..`; a path that does not exist yet resolves its deepest existing
 /// ancestor.
 fn resolve(w: &str, cwd: &str) -> PathBuf {
-    let joined = Path::new(cwd).join(expand_tilde(w));
+    let joined = crate::fsio::expand(w, cwd);
     let (mut cur, mut rest) = (joined.as_path(), Vec::new());
     loop {
         if let Ok(real) = std::fs::canonicalize(cur) {
@@ -121,7 +112,7 @@ fn proc_mounts(p: &Path) -> bool {
 /// `w` passes through another process's files on the way: `/proc/<pid>/root/x`
 /// and `/dev/fd/../../<pid>/cwd/x` resolve to paths outside /proc.
 fn via_proc_pid(w: &str, cwd: &str) -> bool {
-    let joined = Path::new(cwd).join(expand_tilde(w));
+    let joined = crate::fsio::expand(w, cwd);
     if std::fs::canonicalize(&joined).is_ok_and(|r| proc_mounts(&r)) {
         return false;
     }
@@ -861,7 +852,7 @@ fn paths_ok(words: &[String], cwd: &str) -> bool {
 /// name or after resolving symlinks, nothing of another process's.
 pub fn readable(path: &str, cwd: &str) -> bool {
     let real = resolve(path, cwd);
-    let joined = Path::new(cwd).join(expand_tilde(path));
+    let joined = crate::fsio::expand(path, cwd);
     ![path, &joined.to_string_lossy(), &real.to_string_lossy()]
         .into_iter()
         .any(is_secret_path)
@@ -891,7 +882,7 @@ pub fn plan(cmd: &str, extra: &[String], cwd: &str) -> Option<Plan> {
                     if w.text != "~" && !w.text.starts_with("~/") {
                         return None;
                     }
-                    expand_tilde(&w.text)
+                    crate::fsio::expand_tilde(&w.text)
                 } else {
                     w.text
                 };

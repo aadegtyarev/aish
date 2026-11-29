@@ -1,7 +1,7 @@
 //! The `aish` command inside a session (status, chat/complete, on/off,
 //! config) and the same status as a real CLI subcommand.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -680,12 +680,7 @@ fn skills_lines(llm: &Llm, w: usize) -> Vec<Ln> {
 }
 
 fn editor_command(path: Option<&PathBuf>) -> String {
-    let path = path.map(|p| p.display().to_string()).unwrap_or_default();
-    let home = std::env::var("HOME").unwrap_or_default();
-    let shown = match path.strip_prefix(&home) {
-        Some(r) if !home.is_empty() && r.starts_with('/') => format!("~{r}"),
-        _ => format!("'{path}'"),
-    };
+    let shown = crate::shell::shell_path(path.map_or(Path::new(""), |p| p.as_path()));
     format!("${{EDITOR:-vi}} {shown}")
 }
 

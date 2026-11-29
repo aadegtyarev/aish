@@ -112,7 +112,7 @@ impl Gateway {
         for n in 0..1000 {
             let path = self.put_dir.join(numbered(&name, n));
             match tmp.persist_noclobber(&path) {
-                Ok(_) => return status(s, 200, &crate::init::tilde(&path)),
+                Ok(_) => return status(s, 200, &crate::fsio::tilde(&path)),
                 Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => tmp = e.file,
                 Err(e) => return Err(e.error),
             }
