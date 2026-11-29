@@ -1955,7 +1955,11 @@ mod tests {
         }
         // same answer as `run cat`: another process's files are refused
         for p in ["/proc/1/status", "/proc/self/stack"] {
-            assert_eq!(read_file(p, cwd, 1, 10).unwrap_err().why, "secret file", "{p}");
+            assert_eq!(
+                read_file(p, cwd, 1, 10).unwrap_err().why,
+                "secret file",
+                "{p}"
+            );
         }
         assert!(read_file("sneaky", cwd, 1, 10)
             .unwrap_err()

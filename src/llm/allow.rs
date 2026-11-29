@@ -759,6 +759,7 @@ fn search_roots(p: &Parsed) -> Vec<String> {
 
 fn find_stage(w: &[String]) -> Option<Stage> {
     const FLAGS: &[&str] = &[
+        "!",
         "-H",
         "-L",
         "-P",
@@ -816,12 +817,6 @@ fn find_stage(w: &[String]) -> Option<Stage> {
     while i < args.len() {
         let a = args[i].as_str();
         i += 1;
-        if a == "!" || a == "(" || a == ")" {
-            if a == "!" {
-                continue;
-            }
-            return None;
-        }
         if FLAGS.contains(&a) {
             continue;
         }
@@ -1122,7 +1117,11 @@ mod tests {
         assert!(is_secret_path("~/.config/gh/hosts.yml") && is_secret_path("/a/hosts.yml"));
         assert!(!is_secret_path("/a/hosts.yaml"));
         // read_file and run agree on another process's files
-        for p in ["/proc/1/status", "/proc/self/stack", "/dev/fd/../../1/environ"] {
+        for p in [
+            "/proc/1/status",
+            "/proc/self/stack",
+            "/dev/fd/../../1/environ",
+        ] {
             assert!(!readable(p, "/"), "{p}");
             assert!(plan(&format!("cat {p}"), &[], "/").is_none(), "{p}");
         }
