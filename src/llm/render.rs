@@ -224,7 +224,7 @@ impl Renderer {
     pub fn note(&self, text: &str, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\r\n");
         self.bar(out);
-        self.sgr(out, &self.dim.clone());
+        self.sgr(out, &self.dim);
         out.extend_from_slice(sanitize(text).as_bytes());
         self.reset(out);
     }
@@ -232,7 +232,7 @@ impl Renderer {
     /// A dim conversation row: `◇ text`.
     pub fn mark(&self, text: &str, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\r\n");
-        self.sgr(out, &self.dim.clone());
+        self.sgr(out, &self.dim);
         out.extend_from_slice(format!("◇ {}", sanitize(text)).as_bytes());
         self.reset(out);
     }
@@ -242,7 +242,7 @@ impl Renderer {
         out.extend_from_slice(b"\r\n");
         self.bar(out);
         out.extend_from_slice(sanitize(head).as_bytes());
-        self.sgr(out, &self.dim.clone());
+        self.sgr(out, &self.dim);
         out.extend_from_slice(sanitize(tail).as_bytes());
         self.reset(out);
     }
@@ -260,7 +260,7 @@ impl Renderer {
     }
 
     fn bar(&self, out: &mut Vec<u8>) {
-        self.sgr(out, &self.dim.clone());
+        self.sgr(out, &self.dim);
         out.extend_from_slice("│ ".as_bytes());
         self.reset(out);
     }
@@ -307,7 +307,7 @@ impl Renderer {
         for r in self.prose_rows(&format!("✎ Better: {}", text.replace(['`', '*'], ""))) {
             out.extend_from_slice(b"\r\n");
             self.bar(out);
-            self.sgr(out, &self.dim.clone());
+            self.sgr(out, &self.dim);
             out.extend_from_slice(&r);
             self.reset(out);
         }
@@ -365,10 +365,10 @@ impl Renderer {
         for (i, r) in rows.iter().enumerate() {
             out.extend_from_slice(b"\r\n");
             self.bar(out);
-            self.sgr(out, &self.dim.clone());
+            self.sgr(out, &self.dim);
             out.extend_from_slice(if i == 0 { "▶ " } else { "  " }.as_bytes());
             self.reset(out);
-            self.sgr(out, &self.accent.clone());
+            self.sgr(out, &self.accent);
             out.extend_from_slice(r.as_bytes());
             self.reset(out);
         }
@@ -384,30 +384,27 @@ impl Renderer {
             .copied()
             .unwrap_or("");
         out.extend_from_slice(b"\r\n");
+        self.hint_row(hint, out);
+    }
+
+    /// The bar and a dim line fitted to the width (no line break before it).
+    fn hint_row(&self, text: &str, out: &mut Vec<u8>) {
         self.bar(out);
-        self.sgr(out, &self.dim.clone());
+        self.sgr(out, &self.dim);
         out.extend_from_slice(b"  ");
-        out.extend_from_slice(fit_line(&sanitize(hint), room).as_bytes());
+        out.extend_from_slice(fit_line(&sanitize(text), self.cols.saturating_sub(2)).as_bytes());
         self.reset(out);
     }
 
     fn run_note(&self, text: &str, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\r\n");
-        self.bar(out);
-        self.sgr(out, &self.dim.clone());
-        out.extend_from_slice(b"  ");
-        out.extend_from_slice(fit_line(&sanitize(text), self.cols.saturating_sub(2)).as_bytes());
-        self.reset(out);
+        self.hint_row(text, out);
     }
 
     /// Replace the hint row of `run_prompt` by a dim line (the cursor stays on it).
     pub fn run_prompt_hint(&self, text: &str, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\r\x1b[2K");
-        self.bar(out);
-        self.sgr(out, &self.dim.clone());
-        out.extend_from_slice(b"  ");
-        out.extend_from_slice(fit_line(&sanitize(text), self.cols.saturating_sub(2)).as_bytes());
-        self.reset(out);
+        self.hint_row(text, out);
     }
 
     /// Take the hint row of `run_prompt` back (the cursor ends on the row
@@ -417,7 +414,7 @@ impl Renderer {
         match note {
             Some(n) => {
                 self.bar(out);
-                self.sgr(out, &self.dim.clone());
+                self.sgr(out, &self.dim);
                 out.extend_from_slice(b"  ");
                 out.extend_from_slice(sanitize(n).as_bytes());
                 self.reset(out);
@@ -436,21 +433,10 @@ impl Renderer {
     fn code_rows(&self, lines: &[String], buf: &mut Vec<u8>) {
         let w = self.cols.saturating_sub(2).max(1);
         for l in lines {
-            let l = l.replace('\t', "    ");
-            let mut chunks: Vec<String> = vec![String::new()];
-            let mut cw = 0;
-            for c in l.chars().filter(|&c| !is_bad(c)) {
-                if cw + width(c) > w {
-                    chunks.push(String::new());
-                    cw = 0;
-                }
-                chunks.last_mut().unwrap().push(c);
-                cw += width(c);
-            }
-            for ch in chunks {
+            for ch in wrap_run(&sanitize(&l.replace('\t', "    ")), w) {
                 buf.extend_from_slice(b"\r\n");
                 self.bar(buf);
-                self.sgr(buf, &self.accent.clone());
+                self.sgr(buf, &self.accent);
                 buf.extend_from_slice(b"  ");
                 buf.extend_from_slice(ch.as_bytes());
                 self.reset(buf);
@@ -504,8 +490,6 @@ impl Renderer {
                 j += 1;
             }
             let ww: usize = styled[i..word_end].iter().map(|x| width(x.0)).sum();
-            let sp: usize = j - word_end;
-            let cur_first_w = if first { lead.len() } else { hang };
             if !cur.is_empty() && cur_w + ww > avail {
                 // trim trailing spaces of the row
                 while cur.last().is_some_and(|x| x.0 == ' ') {
@@ -514,10 +498,8 @@ impl Renderer {
                 flush(&mut cur, &mut first, &mut rows);
                 cur_w = hang;
             }
-            if cur.is_empty() && !first {
-                cur_w = hang;
-            } else if cur.is_empty() {
-                cur_w = cur_first_w;
+            if cur.is_empty() {
+                cur_w = if first { lead.len() } else { hang };
             }
             for &(c, s) in &styled[i..word_end] {
                 if cur_w + width(c) > avail && !cur.is_empty() {
@@ -531,7 +513,6 @@ impl Renderer {
                 cur.push((c, s));
                 cur_w += width(c);
             }
-            let _ = sp;
             i = j;
         }
         while cur.last().is_some_and(|x| x.0 == ' ') {
