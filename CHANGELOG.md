@@ -9,12 +9,13 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-11-29
+
 ### Changed
 
 - One proxy policy for every outgoing request (model calls, embeddings, web tools, the `aish ssh`
   gateway upstream, `aish update`): `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` and `NO_PROXY`
   (hosts, `.domain`, `*`, CIDR). Loopback always goes direct. Before, only `aish update` used it.
-
 - Config switches (`ssh.alias`, `ssh.memory`, `skills.auto`, `tools.*`, `update_check`, a model's
   `tools`) take on/off, yes/no or true/false. `run:` and `coach:` take their mode names: write
   `off`, not `false`. A bad value is an error that names its line and column.
@@ -22,6 +23,15 @@ version and date, and the release notes on GitHub are taken from it.
   one read check for `read_file` and `run` (`read_file /proc/<pid>/status` is now refused like
   `cat`), the terminal output parsed with `vte`, `llm/agent.rs` split into five files, the module
   layer and dead editor API removed.
+- Docs rewritten for people: README is a quick path (example, install, first steps, links), developer
+  material moved to docs/DEVELOPMENT.md, docs/UX.md halved and checked against the code.
+
+### Fixed
+
+- `aish init` typed inside a session ran nothing: the line came back again and again.
+- `./install.sh` from an unpacked release tarball installed the bundled binary only in theory: it went
+  to apt or downloaded the latest release instead.
+- `install.sh --yes` still asked `aish init`'s questions.
 
 ## [0.4.13] - 2026-11-29
 
@@ -412,7 +422,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.13...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.14...HEAD
+[0.4.14]: https://github.com/aadegtyarev/aish/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/aadegtyarev/aish/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/aadegtyarev/aish/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/aadegtyarev/aish/compare/v0.4.10...v0.4.11
