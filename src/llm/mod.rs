@@ -117,7 +117,6 @@ pub struct Llm {
     cached: Mutex<Cached>,
     /// Session-only role overrides (`aish chat cloud/main`).
     over: Mutex<HashMap<String, String>>,
-    pub suggest_on: AtomicBool,
     /// Chat mode (sticky prefix): every new line starts with `? `.
     pub chat: AtomicBool,
     pub convo: Mutex<Vec<Message>>,
@@ -163,7 +162,6 @@ impl Llm {
             path: config::config_path(),
             cached: Mutex::new(Cached::default()),
             over: Mutex::new(HashMap::new()),
-            suggest_on: AtomicBool::new(true),
             chat: AtomicBool::new(false),
             convo: Mutex::new(Vec::new()),
             turn: Mutex::new(()),

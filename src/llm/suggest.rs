@@ -174,7 +174,7 @@ impl ModelSuggest {
             && (is_sentence(t, &self.llm) || !is_model_line(t, self.llm.prefix()))
             && !is_aish_line(t)
             && !self.llm.is_own_line(t)
-            && self.llm.suggest_on.load(Ordering::Relaxed)
+            && self.llm.suggest_on()
     }
 
     fn request(&mut self, ctx: &mut Ctx, immediate: bool) {

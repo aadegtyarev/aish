@@ -1,7 +1,6 @@
 //! Instant, local ghost text for aish's own command (`ai` / `aish`):
 //! subcommands and model references. No model call; wins over history.
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use aish_editor::{Ctx, Decoration, Plugin};
@@ -252,7 +251,7 @@ impl CmdSuggest {
         names.extend(self.llm.command());
         State {
             names,
-            suggest_on: self.llm.suggest_on.load(Ordering::Relaxed),
+            suggest_on: self.llm.suggest_on(),
             models: self
                 .llm
                 .config()

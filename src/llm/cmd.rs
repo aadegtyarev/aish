@@ -2,7 +2,6 @@
 //! config) and the same status as a real CLI subcommand.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -580,7 +579,7 @@ fn set_model(llm: &Llm, role: &str, r: &str) -> Vec<Ln> {
 pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
     match cmd {
         Cmd::Suggest(on) => {
-            llm.suggest_on.store(*on, Ordering::Relaxed);
+            llm.set_suggest(*on);
             vec![Ln::dim(format!("suggestions: {}", on_off(*on)))]
         }
         Cmd::Help => help_lines(width, llm.prefix()),
@@ -730,7 +729,7 @@ pub fn status_lines(llm: &Arc<Llm>) -> Vec<String> {
             None => v.push(format!("{r:<9}not set")),
         }
     }
-    let on = llm.suggest_on.load(Ordering::Relaxed);
+    let on = llm.suggest_on();
     v.push(format!("suggestions: {}", on_off(on)));
     let pins: Vec<String> = llm.skills.locked().pinned.iter().cloned().collect();
     if !pins.is_empty() {

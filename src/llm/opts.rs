@@ -11,6 +11,7 @@ pub struct Opts {
     run: Option<RunMode>,
     coach: Option<Coach>,
     tools: HashMap<String, bool>,
+    suggest: Option<bool>,
 }
 
 impl Llm {
@@ -32,6 +33,15 @@ impl Llm {
 
     pub fn set_coach(&self, m: Coach) {
         self.opts.locked().coach = Some(m);
+    }
+
+    /// Suggestions are on unless the user turned them off (`aish suggest`).
+    pub fn suggest_on(&self) -> bool {
+        self.opts.locked().suggest.unwrap_or(true)
+    }
+
+    pub fn set_suggest(&self, on: bool) {
+        self.opts.locked().suggest = Some(on);
     }
 
     /// Is the tool offered to the model? (`run`, `files`, `web`, `skills`.)
