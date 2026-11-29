@@ -387,8 +387,7 @@ impl Llm {
                         && r.provider.url.contains("api.openai.com")
                 }
             },
-            tools: !matches!(r.model.tools, Setting::Off)
-                && !self.no_tools.locked().contains(&label(r)),
+            tools: r.model.tools != Some(false) && !self.no_tools.locked().contains(&label(r)),
         }
     }
 

@@ -43,6 +43,21 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Setting<T> {
     }
 }
 
+/// An on/off setting: `on`/`yes`/`true` or `off`/`no`/`false`; null = unset.
+fn switch<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    use serde::de::Error;
+    match serde_norway::Value::deserialize(d)? {
+        serde_norway::Value::Null => Ok(None),
+        serde_norway::Value::Bool(b) => Ok(Some(b)),
+        serde_norway::Value::String(s) => match s.to_ascii_lowercase().as_str() {
+            "on" | "yes" | "true" => Ok(Some(true)),
+            "off" | "no" | "false" => Ok(Some(false)),
+            _ => Err(D::Error::custom(format!("must be on or off (got '{s}')"))),
+        },
+        _ => Err(D::Error::custom("must be on or off")),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderType {
@@ -58,8 +73,8 @@ pub struct Model {
     #[serde(default)]
     pub context_window: Setting<u64>,
     /// `tools: off` — never offer function tools to this model.
-    #[serde(default)]
-    pub tools: Setting<String>,
+    #[serde(default, deserialize_with = "switch")]
+    pub tools: Option<bool>,
     /// `web: native` — the provider searches the web by itself; `off` — never.
     /// Unset: on for api.openai.com with `type: responses`.
     #[serde(default)]
@@ -215,17 +230,17 @@ pub struct Config {
     #[serde(default)]
     pub web: Setting<WebCfg>,
     /// `update_check: off` — no daily check for a newer release.
-    #[serde(default)]
-    pub update_check: Setting<String>,
+    #[serde(default, deserialize_with = "switch")]
+    pub update_check: Option<bool>,
     /// The character that starts a question to the model (`?` by default).
-    #[serde(default, deserialize_with = "scalar_string")]
-    pub prefix: Option<String>,
+    #[serde(default, deserialize_with = "prefix")]
+    pub prefix: Option<char>,
     /// The language the model always replies in (default English).
     #[serde(default, deserialize_with = "scalar_string")]
     pub language: Option<String>,
     /// `coach: off|fix|on` — language coach (default off).
-    #[serde(default, deserialize_with = "scalar_string")]
-    pub coach: Option<String>,
+    #[serde(default)]
+    pub coach: Option<Coach>,
     /// Conversation compaction (`compact:`).
     #[serde(default)]
     pub compact: Option<CompactCfg>,
@@ -250,36 +265,14 @@ pub struct Config {
     pub system: Option<PromptEdit>,
 }
 
-impl Config {
-    /// The memory limit in characters; `None` when `memory: off`.
-    pub fn memory_limit(&self) -> Option<usize> {
-        match self.memory {
-            Setting::Off => None,
-            Setting::Value(n) => Some(n),
-            Setting::Unset => Some(2000),
-        }
-    }
-}
-
-impl Config {
-    /// The skills settings; `None` when `skills: off`.
-    pub fn skills(&self) -> Option<SkillsCfg> {
-        match &self.skills {
-            Setting::Off => None,
-            Setting::Value(c) => Some(c.clone()),
-            Setting::Unset => Some(SkillsCfg::default()),
-        }
-    }
-}
-
 /// `ssh:` section: `alias: on` defines `alias ssh='aish ssh'`; `memory: off`
 /// keeps the laptop's memory.md off the server.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SshCfg {
-    #[serde(default)]
-    pub alias: Setting<String>,
-    #[serde(default)]
-    pub memory: Setting<String>,
+    #[serde(default, deserialize_with = "switch")]
+    pub alias: Option<bool>,
+    #[serde(default, deserialize_with = "switch")]
+    pub memory: Option<bool>,
     /// Hosts that always get this machine's models, even if the server has its own aish.
     #[serde(default)]
     pub local: Vec<String>,
@@ -287,11 +280,11 @@ pub struct SshCfg {
 
 impl SshCfg {
     pub fn alias_on(&self) -> bool {
-        matches!(&self.alias, Setting::Value(v) if v == "on")
+        self.alias == Some(true)
     }
 
     pub fn memory_on(&self) -> bool {
-        !matches!(self.memory, Setting::Off)
+        self.memory != Some(false)
     }
 }
 
@@ -299,7 +292,8 @@ impl SshCfg {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct SkillsCfg {
-    pub auto: Setting<String>,
+    #[serde(deserialize_with = "switch")]
+    pub auto: Option<bool>,
     /// Catalog line limit, characters.
     pub desc: usize,
     /// Body limit, characters.
@@ -316,7 +310,7 @@ pub struct SkillsCfg {
 impl Default for SkillsCfg {
     fn default() -> Self {
         SkillsCfg {
-            auto: Setting::Off,
+            auto: None,
             desc: 120,
             body: 2000,
             pick: 0,
@@ -328,20 +322,23 @@ impl Default for SkillsCfg {
 
 impl SkillsCfg {
     pub fn auto_on(&self) -> bool {
-        matches!(&self.auto, Setting::Value(v) if v == "on")
+        self.auto == Some(true)
     }
 }
 
 /// How the model's `run` tool treats commands that are not read-only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// An unknown value in the config means `ask`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RunMode {
-    /// Ask before each command (default).
-    #[default]
-    Ask,
     /// A model decides (`run.judge`); what it does not allow asks the user.
     Judge,
     /// Never run: prefill the command into the input line.
     Off,
+    /// Ask before each command (default).
+    #[default]
+    #[serde(other)]
+    Ask,
 }
 
 impl RunMode {
@@ -361,13 +358,16 @@ impl RunMode {
 }
 
 /// `coach:` — the language coach: `fix` corrects the user's questions, `on`
-/// also completes words (ghost text while typing a question).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// also completes words (ghost text while typing a question). An unknown
+/// value in the config means `off`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Coach {
-    #[default]
-    Off,
     Fix,
     On,
+    #[default]
+    #[serde(other)]
+    Off,
 }
 
 impl Coach {
@@ -431,7 +431,7 @@ impl<'de> Deserialize<'de> for PromptEdit {
 /// `{mode, judge, judge_prompt}`.
 #[derive(Debug, Clone, Default)]
 pub struct RunCfg {
-    pub mode: Setting<String>,
+    pub mode: Option<RunMode>,
     /// Model references of the judge (tried in order); empty: the chat role.
     pub judge: Vec<String>,
     pub judge_prompt: Option<PromptEdit>,
@@ -441,7 +441,7 @@ impl<'de> Deserialize<'de> for RunCfg {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::Error;
         let v = serde_norway::Value::deserialize(d)?;
-        let mode = |v: &serde_norway::Value| -> Result<Setting<String>, D::Error> {
+        let mode = |v: &serde_norway::Value| -> Result<Option<RunMode>, D::Error> {
             serde_norway::from_value(v.clone()).map_err(D::Error::custom)
         };
         let m = match &v {
@@ -471,7 +471,7 @@ impl<'de> Deserialize<'de> for RunCfg {
             Some(p) => Some(PromptEdit::parse(p, "run.judge_prompt")?),
         };
         Ok(RunCfg {
-            mode: m.get("mode").map_or(Ok(Setting::Unset), mode)?,
+            mode: m.get("mode").map_or(Ok(None), mode)?,
             judge,
             judge_prompt,
         })
@@ -496,33 +496,36 @@ fn parse_prefix(s: &str) -> Result<char, String> {
     }
 }
 
+fn prefix<'de, D: Deserializer<'de>>(d: D) -> Result<Option<char>, D::Error> {
+    scalar_string(d)?
+        .map(|s| parse_prefix(&s).map_err(serde::de::Error::custom))
+        .transpose()
+}
+
 /// Switchable tools (`tools:` in the config).
 pub const SWITCHABLE_TOOLS: &[&str] = &["run", "files", "web"];
 
 /// `tools:` section: `on` / `off` per tool; absent = on.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ToolsCfg {
-    #[serde(default)]
-    pub run: Setting<String>,
-    #[serde(default)]
-    pub files: Setting<String>,
-    #[serde(default)]
-    pub web: Setting<String>,
+    #[serde(default, deserialize_with = "switch")]
+    pub run: Option<bool>,
+    #[serde(default, deserialize_with = "switch")]
+    pub files: Option<bool>,
+    #[serde(default, deserialize_with = "switch")]
+    pub web: Option<bool>,
 }
 
 impl ToolsCfg {
-    fn get(&self, name: &str) -> Option<&Setting<String>> {
-        Some(match name {
-            "run" => &self.run,
-            "files" => &self.files,
-            "web" => &self.web,
-            _ => return None,
-        })
-    }
-
     /// Is the tool on (unset = on)?
     pub fn on(&self, name: &str) -> bool {
-        !matches!(self.get(name), Some(Setting::Off))
+        let v = match name {
+            "run" => self.run,
+            "files" => self.files,
+            "web" => self.web,
+            _ => None,
+        };
+        v != Some(false)
     }
 }
 
@@ -590,6 +593,24 @@ pub struct Resolved<'a> {
 }
 
 impl Config {
+    /// The memory limit in characters; `None` when `memory: off`.
+    pub fn memory_limit(&self) -> Option<usize> {
+        match self.memory {
+            Setting::Off => None,
+            Setting::Value(n) => Some(n),
+            Setting::Unset => Some(2000),
+        }
+    }
+
+    /// The skills settings; `None` when `skills: off`.
+    pub fn skills(&self) -> Option<SkillsCfg> {
+        match &self.skills {
+            Setting::Off => None,
+            Setting::Value(c) => Some(c.clone()),
+            Setting::Unset => Some(SkillsCfg::default()),
+        }
+    }
+
     pub fn parse(src: &str) -> Result<Config> {
         let cfg: Config = serde_norway::from_str(src).context("invalid config YAML")?;
         cfg.validate()?;
@@ -613,16 +634,6 @@ impl Config {
             if let Some(m) = &k.matcher {
                 self.resolve_ref(m, &Setting::Unset)
                     .map_err(|e| anyhow!("skills.match: {e}"))?;
-            }
-            if matches!(&k.auto, Setting::Value(v) if v != "on") {
-                bail!("skills.auto: must be on or off");
-            }
-        }
-        for name in SWITCHABLE_TOOLS {
-            if let Some(Setting::Value(v)) = self.tools.get(name) {
-                if v != "on" {
-                    bail!("tools.{name}: must be on or off");
-                }
             }
         }
         if let Setting::Value(w) = &self.web {
@@ -656,9 +667,6 @@ impl Config {
                     }
                 }
             }
-        }
-        if let Some(p) = &self.prefix {
-            parse_prefix(p).map_err(|e| anyhow!(e))?;
         }
         if let Some(c) = &self.compact {
             let at = c.at.map_or(COMPACT_AT, |p| p.0);
@@ -698,10 +706,7 @@ impl Config {
 
     /// The question prefix (`?` unless configured).
     pub fn prefix(&self) -> char {
-        self.prefix
-            .as_deref()
-            .and_then(|p| parse_prefix(p).ok())
-            .unwrap_or('?')
+        self.prefix.unwrap_or('?')
     }
 
     /// Share of the window at which the conversation is compacted (0..1).
@@ -710,7 +715,6 @@ impl Config {
             .as_ref()
             .and_then(|c| c.at)
             .map_or(COMPACT_AT, |p| p.0)
-            .min(90.0)
             / 100.0
     }
 
@@ -725,19 +729,12 @@ impl Config {
 
     /// The configured `run:` mode (`ask` when unset).
     pub fn run_mode(&self) -> RunMode {
-        match &self.run.mode {
-            Setting::Off => RunMode::Off,
-            Setting::Value(v) => RunMode::parse(v).unwrap_or_default(),
-            Setting::Unset => RunMode::Ask,
-        }
+        self.run.mode.unwrap_or_default()
     }
 
     /// The configured `coach:` mode (`off` when unset or unknown).
     pub fn coach_mode(&self) -> Coach {
-        self.coach
-            .as_deref()
-            .and_then(Coach::parse)
-            .unwrap_or_default()
+        self.coach.unwrap_or_default()
     }
 
     pub fn profile_roles(&self, name: &str) -> Option<&HashMap<String, Role>> {
@@ -996,9 +993,21 @@ roles:
         assert!(k.auto_on() && (k.desc, k.body, k.pick) == (50, 2000, 3));
         assert!(Config::parse("skills: {desc: lots}").is_err());
         assert!(Config::parse("skills: {keep: 0}").is_err());
-        assert!(Config::parse("skills: {auto: yes}").is_err());
-        assert!(Config::parse("skills: {auto: On}").is_err());
-        assert!(Config::parse("skills: {auto: off}").is_ok());
+        assert!(Config::parse("skills: {auto: maybe}").is_err());
+        assert!(Config::parse("skills: {auto: 5}").is_err());
+        for on in ["on", "On", "yes", "true"] {
+            let c =
+                Config::parse(&format!("skills: {{auto: {on}}}\nssh: {{alias: {on}}}")).unwrap();
+            assert!(c.skills().unwrap().auto_on() && c.ssh.alias_on(), "{on}");
+        }
+        assert!(!Config::parse("skills: {auto: off}")
+            .unwrap()
+            .skills()
+            .unwrap()
+            .auto_on());
+        assert!(!Config::parse("ssh: {alias: false}").unwrap().ssh.alias_on());
+        assert!(!Config::parse("ssh: {memory: no}").unwrap().ssh.memory_on());
+        assert!(Config::parse("update_check: off").unwrap().update_check == Some(false));
         assert_eq!(
             Config::parse("skills: {keep: 1}")
                 .unwrap()
@@ -1043,7 +1052,7 @@ roles:
             );
         }
         for bad in ["'.'", "'??'", "''", "'!'", "5"] {
-            let e = p(&format!("prefix: {bad}")).unwrap_err().to_string();
+            let e = format!("{:#}", p(&format!("prefix: {bad}")).unwrap_err());
             assert!(e.contains("? , @ # ;"), "{bad}: {e}");
         }
         let c = p("compact: {at: 80%, size: 5%}").unwrap();

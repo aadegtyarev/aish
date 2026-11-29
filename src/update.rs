@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::config::Setting;
 use crate::llm::Llm;
 
 const API: &str = "https://api.github.com/repos/aadegtyarev/aish/releases/latest";
@@ -491,10 +490,7 @@ pub fn spawn_check(llm: Arc<Llm>) {
         return;
     }
     std::thread::spawn(move || {
-        if llm
-            .config()
-            .is_some_and(|c| matches!(c.update_check, Setting::Off))
-        {
+        if llm.config().is_some_and(|c| c.update_check == Some(false)) {
             return;
         }
         let Some(path) = cache_path() else { return };

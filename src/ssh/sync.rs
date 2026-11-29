@@ -362,7 +362,7 @@ extra: *a
             .all(|p| p.key.as_deref() == Some("gateway")));
         assert_eq!(c.roles["chat"].ids, ["cloud/m"]);
         assert!(out.contains("ctrl-q"), "other settings stay:\n{out}");
-        assert!(matches!(c.update_check, crate::config::Setting::Off));
+        assert_eq!(c.update_check, Some(false));
     }
 
     #[test]
