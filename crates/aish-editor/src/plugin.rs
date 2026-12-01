@@ -85,6 +85,11 @@ impl Decoration {
         self.lines.push(r);
     }
 
+    /// Did a plugin of a higher priority take the area (rows, another input line)?
+    pub fn is_used(&self) -> bool {
+        !self.lines.is_empty() || self.input.is_some()
+    }
+
     /// Show `text` (cursor at byte `cursor`) on the input line instead of the
     /// buffer, e.g. a search query.
     pub fn show_input(&mut self, text: &str, cursor: usize) {

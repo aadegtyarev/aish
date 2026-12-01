@@ -240,6 +240,7 @@ fn tab_after_a_redirect_keeps_the_operator() {
     p.send("cat <~/redir").unwrap();
     p.send("\t").unwrap();
     p.expect("ected.txt").unwrap();
+    settle(); // (the grey suggestion says it before Tab does)
     p.send("\r").unwrap();
     p.expect("kept-the-operator").unwrap();
     p.expect("E> ").unwrap();

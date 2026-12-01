@@ -91,7 +91,15 @@ completion.
 
 Pasted text is inserted as is. Colors: an unknown first word is red, strings yellow, `$vars` cyan,
 comments dim. The model suggests after a short pause, never for an empty line or when history
-already has the exact continuation. A running program (vim, ssh) gets your keys untouched.
+already has the exact continuation.
+
+Paths need no Tab: while one is typed, what is there is listed dim under the line (the first 10, then
+`… 4 more · Tab`), and the first match is the grey suggestion unless history has one. That is after
+`cd` (directories only), in the arguments of commands that take files (`cat`, `vim`, `cp`, `ls`, …), after
+`>` and `<`, and for any word with a `/`. A `cd` from history is suggested only if it leads somewhere
+from here. With nothing typed yet only `cd` gets a grey guess.
+
+A running program (vim, ssh) gets your keys untouched.
 
 After a command, aish shows a dim ` ✗ 2` if it failed and ` ✓ 14.2s` if it took over 5 seconds,
 combined as ` ✗ 2 · 14.2s`; otherwise nothing. A

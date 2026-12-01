@@ -166,6 +166,7 @@ impl ModelSuggest {
             && ctx.cursor() == t.len()
             && (is_sentence(t, &self.llm) || !is_model_line(t, self.llm.prefix()))
             && !is_aish_line(t)
+            && !crate::modules::paths::is_cd(t)
             && !self.llm.is_own_line(t)
             && self.llm.suggest_on()
     }

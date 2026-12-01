@@ -11,6 +11,7 @@ use crate::complete::{complete_files, finish, Sidecar, TIMEOUT};
 use crate::llm::help;
 use crate::llm::Llm;
 use crate::module::Env;
+use crate::modules::paths::PathSuggest;
 
 type Slot = Arc<Mutex<Option<Arc<Sidecar>>>>;
 
@@ -114,11 +115,14 @@ pub fn plugins(env: &Env) -> Vec<Box<dyn Plugin>> {
             resolver.set_extra(r.items.into_iter().skip(1));
         }
     });
-    vec![Box::new(CompletionPager::new(WithLlm {
-        inner: Bash {
-            sidecar: slot,
-            tracker: env.tracker.clone(),
-        },
-        llm: env.llm.clone(),
-    }))]
+    vec![
+        Box::new(PathSuggest::new(env)),
+        Box::new(CompletionPager::new(WithLlm {
+            inner: Bash {
+                sidecar: slot,
+                tracker: env.tracker.clone(),
+            },
+            llm: env.llm.clone(),
+        })),
+    ]
 }

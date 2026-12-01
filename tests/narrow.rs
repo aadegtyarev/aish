@@ -298,6 +298,31 @@ fn tab_pager_across_the_wrap() {
     }
 }
 
+/// A path being typed: what is there under the line, the first match in grey; gone with the line.
+fn paths_are_listed_without_tab() {
+    let home = TempDir::new().unwrap();
+    with_dir(&home);
+    for (n, cols) in [(12, 36u16), (34, 36), (12, 80)] {
+        let ps1 = prompt(n);
+        let mut t = start(&home, &ps1, "", cols);
+        t.send("ls ");
+        t.wait_for("alpha_file_long_name_here");
+        t.assert_clean();
+        assert!(t.scr.everything().contains("beta"), "{}", t.scr.dump());
+        t.send("be");
+        t.pump_for(Duration::from_millis(300));
+        view(&t, &ps1, "ls be", "ta", 5);
+        t.send("\x15");
+        t.pump_for(Duration::from_millis(300));
+        view(&t, &ps1, "", "", 0);
+        t.send("ls \t"); // the Tab menu replaces the list
+        t.pump_for(Duration::from_millis(500));
+        let all = t.scr.everything();
+        assert_eq!(all.matches("beta").count(), 1, "{}", t.scr.dump());
+        t.send("\x15exit\r");
+    }
+}
+
 fn ctrl_r_search_across_the_wrap() {
     let home = TempDir::new().unwrap();
     let hist = "echo history-line-that-is-long-enough\nls dd\n";
@@ -1562,6 +1587,7 @@ both!(
     late_update_notice,
     long_prompt_typing_ghost_and_editing_stay_intact,
     tab_pager_across_the_wrap,
+    paths_are_listed_without_tab,
     ctrl_r_search_across_the_wrap,
     ghost_longer_than_the_line_wraps_cleanly_and_leaves_no_residue,
     update_notice_is_cut_to_the_width,

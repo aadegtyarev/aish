@@ -20,10 +20,21 @@ impl SharedHistory {
     }
     /// The most recent history line that extends `prefix` (and is longer).
     pub fn suggest(&self, prefix: &str) -> Option<String> {
-        self.with(|h| {
-            let i = h.suggest_before(prefix, h.len())?;
-            Some(h.get(i).to_owned())
-        })
+        self.suggest_where(prefix, |_| true)
+    }
+    /// The same, the most recent line that is `ok`.
+    pub fn suggest_where(&self, prefix: &str, ok: impl Fn(&str) -> bool) -> Option<String> {
+        let mut before = self.with(|h| h.len());
+        loop {
+            let (i, line) = self.with(|h| {
+                let i = h.suggest_before(prefix, before.min(h.len()))?;
+                Some((i, h.get(i).to_owned()))
+            })?;
+            if ok(&line) {
+                return Some(line);
+            }
+            before = i;
+        }
     }
     pub(crate) fn with<R>(&self, f: impl FnOnce(&MemHistory) -> R) -> R {
         f(&self.0.read().unwrap_or_else(|e| e.into_inner()))

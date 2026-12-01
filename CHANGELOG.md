@@ -9,6 +9,15 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Paths without Tab: the first 10 names under the line and a grey suggestion, after `cd`, in commands
+  that take files, after `>` and `<`, and for any word with a `/`.
+
+### Changed
+
+- A `cd` from history is suggested only if the directory exists from here.
+
 ## [0.4.22] - 2026-12-01
 
 ### Changed
