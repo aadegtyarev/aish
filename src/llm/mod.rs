@@ -6,6 +6,7 @@ pub mod agent;
 pub mod allow;
 pub mod ask;
 pub mod cmd;
+pub mod cmdhelp;
 pub mod cmdsuggest;
 pub mod coach;
 pub mod compact;

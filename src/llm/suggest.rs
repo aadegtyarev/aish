@@ -17,6 +17,7 @@ use aish_llm::{Message, Request};
 
 use super::ask::tail_lines;
 use super::cmd::is_aish_line;
+use super::cmdhelp::Helps;
 use super::hard::destroys;
 use super::prefix::{is_model_line, parse, Form};
 use super::Locked;
@@ -406,6 +407,7 @@ fn worker(
     warm_off: &AtomicBool,
 ) {
     let mut fails = 0u32;
+    let mut helps = Helps::default();
     let mut quiet_until: Option<Instant> = None;
     while let Ok(mut msg) = rx.recv() {
         while !matches!(&msg, Msg::Job(j) if j.immediate) {
@@ -434,6 +436,11 @@ fn worker(
         }
         status.begin();
         let sentence = job.prose || is_sentence(&job.line, llm);
+        let list = llm.config().map(|c| c.suggest.help_list());
+        let help = match list.filter(|l| !l.is_empty() && !sentence) {
+            Some(l) => helps.find(&job.line, &l),
+            None => Vec::new(),
+        };
         let system = if sentence {
             sentence_system(&super::reply_language(llm.config().as_deref()))
         } else {
@@ -442,7 +449,7 @@ fn worker(
         // a model that is down: the next one, silently
         let mut res = Err(aish_llm::Error::Cancelled);
         for t in &ts {
-            res = ask(t, tracker, ls, &job, &system, sentence);
+            res = ask(t, tracker, ls, &job, &system, sentence, &help);
             match &res {
                 Err(e) if super::failover(e) && !job.cancel.load(Ordering::Relaxed) => {
                     // a mere timeout of a short request does not mark the model down
@@ -481,13 +488,18 @@ fn worker(
 }
 
 fn command_system(llm: &Llm) -> String {
-    PromptEdit::apply(llm.config().and_then(|c| c.suggest.clone()), SYSTEM)
+    PromptEdit::apply(llm.config().and_then(|c| c.suggest.prompt.clone()), SYSTEM)
 }
 
 /// What is sent before the typed line: what changes least comes first, so that
 /// a server's prompt cache is good for most of it. The recent commands start at
 /// every [`RECENT`]th one for the same reason.
-fn context(tracker: &Mutex<BlockTracker>, ls: &LsCache, similar: &[String]) -> String {
+fn context(
+    tracker: &Mutex<BlockTracker>,
+    ls: &LsCache,
+    similar: &[String],
+    help: &[String],
+) -> String {
     let (cwd, recent, output) = {
         let tr = tracker.locked();
         let n = RECENT + (tr.blocks().total() % RECENT as u64) as usize;
@@ -514,6 +526,9 @@ fn context(tracker: &Mutex<BlockTracker>, ls: &LsCache, similar: &[String]) -> S
         let lines = similar.join("\n");
         s.push_str(&format!("earlier commands like this:\n{lines}\n"));
     }
+    if !help.is_empty() {
+        s.push_str(&format!("from the command's help:\n{}\n", help.join("\n")));
+    }
     s.push_str("Line so far:\n");
     s
 }
@@ -532,7 +547,7 @@ fn warm(llm: &Llm, tracker: &Mutex<BlockTracker>, ls: &LsCache, off: &AtomicBool
     let Some(t) = t.filter(|t| t.local && llm.suggest_on()) else {
         return;
     };
-    let ctx = t.outbound(&context(tracker, ls, &[]));
+    let ctx = t.outbound(&context(tracker, ls, &[], &[]));
     let req = Request {
         max_tokens: 1,
         temperature: Some(0.0),
@@ -548,6 +563,7 @@ fn ask(
     job: &Job,
     system: &str,
     sentence: bool,
+    help: &[String],
 ) -> Result<Option<String>, aish_llm::Error> {
     // a question line: the sentence after `? `, alone
     let typed = if job.prose {
@@ -560,7 +576,7 @@ fn ask(
     let mut ctx = if sentence {
         String::new()
     } else {
-        context(tracker, ls, &job.similar)
+        context(tracker, ls, &job.similar, help)
     };
     ctx.push_str(typed);
     let ctx = t.outbound(&ctx);

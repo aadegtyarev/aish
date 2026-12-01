@@ -126,7 +126,13 @@ roles:
 
 # The same for command suggestions. The model must reply with the whole command line, starting
 # exactly with the typed text (anything else is not shown).
-# suggest: {append: "Prefer long options."}
+# suggest:
+#   append: "Prefer long options."
+#   # Commands whose help the suggestions may read: each is run as `<name> --help`, with ` *`
+#   # also as `<name> <subcommand> --help`; only for programs whose first word is a subcommand
+#   # (`ssh *` would run --help on the host). Others: the man page. `off`: nothing is run.
+#   help: ["git *", "docker *", "docker compose *", "cargo *", systemctl, journalctl, apt,
+#          "npm *", "pip *", "kubectl *", ssh, rsync, curl, tar]
 
 # Conversation compaction. When the conversation passes `at` of the chat model's context
 # window, the next `?` first summarises it to about `size` of the window (at most 2048

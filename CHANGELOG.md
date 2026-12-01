@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Suggestions see the lines of the command's help (or man page) that fit the word being typed;
+  `suggest: {help: [...]}` lists the commands that may be run with `--help`, `off` for none.
+
 ## [0.4.27] - 2026-12-02
 
 ### Changed

@@ -285,9 +285,48 @@ pub struct Config {
     /// `system: {append|replace}` — changes the base system prompt.
     #[serde(default)]
     pub system: Option<PromptEdit>,
-    /// `suggest: {append|replace}` — changes the prompt of command suggestions.
     #[serde(default)]
-    pub suggest: Option<PromptEdit>,
+    pub suggest: SuggestCfg,
+}
+
+/// `suggest:` section (command suggestions): `append` or `replace` changes the
+/// prompt, `help` lists the commands that may be run with `--help` (`off`: no
+/// command is run).
+#[derive(Debug, Clone, Default)]
+pub struct SuggestCfg {
+    pub prompt: Option<PromptEdit>,
+    pub help: Setting<Vec<String>>,
+}
+
+impl<'de> Deserialize<'de> for SuggestCfg {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_norway::Value::deserialize(d)?;
+        let help = match v.get("help") {
+            Some(h) => serde_norway::from_value(h.clone()).map_err(D::Error::custom)?,
+            None => Setting::Unset,
+        };
+        let edit = v.get("append").or(v.get("replace")).is_some();
+        let prompt = (edit || !v.is_mapping()).then(|| PromptEdit::parse(&v, "suggest"));
+        Ok(SuggestCfg {
+            prompt: prompt.transpose()?,
+            help,
+        })
+    }
+}
+
+impl SuggestCfg {
+    /// The commands whose help may be asked; empty = none, not even a man page.
+    pub fn help_list(&self) -> Vec<String> {
+        match &self.help {
+            Setting::Value(l) => l.clone(),
+            Setting::Off => Vec::new(),
+            Setting::Unset => {
+                let l = crate::llm::cmdhelp::DEFAULT.iter();
+                l.map(|s| (*s).to_owned()).collect()
+            }
+        }
+    }
 }
 
 /// `ssh:` section: `alias: on` defines `alias ssh='aish ssh'`; `memory: off`
@@ -953,6 +992,19 @@ roles:
         assert_eq!(c.resolve("a").unwrap().effort.as_deref(), Some("medium"));
         assert_eq!(c.resolve("b").unwrap().effort, None);
         assert_eq!(c.providers[0].models["m"].context_window, Setting::Off);
+    }
+
+    #[test]
+    fn suggest_section() {
+        let s = |y: &str| Config::parse(y).map(|c| c.suggest);
+        let d = s("{}").unwrap();
+        assert!(d.prompt.is_none() && d.help_list().contains(&"git *".to_owned()));
+        let a = s("suggest: {append: x, help: [podman, 'git *']}").unwrap();
+        assert_eq!(a.prompt, Some(PromptEdit::Append("x".into())));
+        assert_eq!(a.help_list(), ["podman", "git *"]);
+        assert!(s("suggest: {help: off}").unwrap().help_list().is_empty());
+        assert!(s("suggest: {append: a, replace: b}").is_err() && s("suggest: x").is_err());
+        assert!(s("suggest: {help: 3}").is_err());
     }
 
     #[test]
