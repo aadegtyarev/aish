@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-01
+
 ### Added
 
 - `aish ssh --keep host` leaves the binary on that host on exit (it adds the host to `ssh: {keep: [...]}`);
@@ -482,7 +484,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.19...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.20...HEAD
+[0.4.20]: https://github.com/aadegtyarev/aish/compare/v0.4.19...v0.4.20
 [0.4.19]: https://github.com/aadegtyarev/aish/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/aadegtyarev/aish/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/aadegtyarev/aish/compare/v0.4.16...v0.4.17
