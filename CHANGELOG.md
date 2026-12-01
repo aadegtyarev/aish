@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-01
+
 ### Added
 
 - `suggest: {append|replace}` in the config changes the prompt of command suggestions.
@@ -494,7 +496,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.20...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.21...HEAD
+[0.4.21]: https://github.com/aadegtyarev/aish/compare/v0.4.20...v0.4.21
 [0.4.20]: https://github.com/aadegtyarev/aish/compare/v0.4.19...v0.4.20
 [0.4.19]: https://github.com/aadegtyarev/aish/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/aadegtyarev/aish/compare/v0.4.17...v0.4.18
