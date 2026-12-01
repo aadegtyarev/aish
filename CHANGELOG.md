@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.19] - 2026-12-01
+
 ### Fixed
 
 - `ai ssh`, `ai put` and `ai update` (or your `command:` name) only printed their help; now they run,
@@ -475,7 +477,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.18...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.19...HEAD
+[0.4.19]: https://github.com/aadegtyarev/aish/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/aadegtyarev/aish/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/aadegtyarev/aish/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/aadegtyarev/aish/compare/v0.4.15...v0.4.16
