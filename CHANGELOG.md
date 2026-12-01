@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.25] - 2026-12-01
+
 ### Added
 
 - `mask: off` or `on` on a provider or a model: whether secrets are cut out of what is sent to it.
@@ -538,7 +540,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.24...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.25...HEAD
+[0.4.25]: https://github.com/aadegtyarev/aish/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/aadegtyarev/aish/compare/v0.4.23...v0.4.24
 [0.4.23]: https://github.com/aadegtyarev/aish/compare/v0.4.22...v0.4.23
 [0.4.22]: https://github.com/aadegtyarev/aish/compare/v0.4.21...v0.4.22
