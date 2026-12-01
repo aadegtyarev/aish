@@ -379,14 +379,26 @@ laptop's stays and the server's is saved as `<file>.<host>`, with a dim line lis
 works in tmux panes on the server too. If the laptop is gone, `?` says
 `the laptop is not connected: reconnect with aish ssh`.
 
-The cost: `memory.md`, `skills/` and your config without its keys stay on the server, readable by
-whoever can read that account (`ssh: {memory: off}` keeps memory off it), and whoever can write
-there gets files applied on the laptop at the next connect (listed in the dim line).
+The cost: during a session `memory.md`, `skills/` and your config without its keys are on the
+server, readable by whoever can read that account (`ssh: {memory: off}` keeps memory off it), and
+whoever can write there gets files applied on the laptop at the next connect (listed in the dim line).
 
-**Files.** On the server, `aish put FILE...` works only in a session with the laptop's models. It
+**Cleanup.** On exit, once the server's changes are back, aish removes its binary and the laptop's
+files from `~/.cache/aish`. They stay while another session of the laptop is connected or an aish
+started from there still runs (a tmux pane, another laptop's session); when the connection broke; or
+when something there could not be taken. The next clean exit removes them. Other laptops' files are
+never touched. The next login copies the binary (about 7 MB) again.
+
+**Files to the laptop.** On the server, `aish put FILE...` works only in a session with the laptop's models. It
 sends files (up to 512 MiB each) to `<Downloads>/aish/<host>/` on the laptop (the XDG download
 directory) and prints where. A taken name gets ` (1)`, ` (2)`: nothing is overwritten. Only regular
 files are sent, not directories.
+
+**Files to the server.** On the laptop (another terminal), `aish put FILE... host:[dir]` copies files
+and directories with `scp`, over the connection of an open `aish ssh` to that host if there is one
+(no second login; `nas:` finds a session to `me@nas`), else with a login of its own. Without `dir`
+they go to the home directory. As with scp, files of the same name are overwritten, and a local name
+with `:` is written `./a:b`. The laptop starts it: a server cannot read the laptop's files.
 
 **Plain ssh.** A remote command, `-N`, `-W` and similar options, or no terminal give plain `ssh`.
 If something fails on the way (unsupported architecture, no bash 4.4+), one dim line says why and

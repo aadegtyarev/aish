@@ -9,6 +9,17 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `aish put FILE... host:[dir]` on the laptop sends files and directories to a server with scp, over
+  the connection of an open `aish ssh` if there is one.
+
+### Changed
+
+- `aish ssh` removes its binary, config, memory and skills from the server on exit, unless another
+  session or a running aish there still needs them.
+- `aish ssh` and `aish put` proposed by the model are always confirmed by you, like `ssh` and `scp`.
+
 ## [0.4.17] - 2026-12-01
 
 ### Added

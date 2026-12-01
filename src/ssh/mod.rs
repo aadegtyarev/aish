@@ -6,6 +6,7 @@
 
 mod gateway;
 pub mod put;
+mod send;
 mod sync;
 
 use std::ffi::OsString;
@@ -95,6 +96,17 @@ fn exit_code(st: std::io::Result<std::process::ExitStatus>) -> i32 {
     st.ok().and_then(|s| s.code()).unwrap_or(255)
 }
 
+/// Where the sockets of the running `aish ssh` are: `aish-ssh-<pid>`.
+fn sock_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| "/tmp".into(), PathBuf::from)
+}
+
+fn sock_path(pid: u32) -> PathBuf {
+    sock_dir().join(format!("aish-ssh-{pid}"))
+}
+
 /// The ssh ControlMaster of this run; closed (and its sockets removed) on drop.
 pub struct Master {
     sock: PathBuf,
@@ -108,10 +120,7 @@ impl Master {
     /// Log in with the user's own ssh and arguments (the password prompt, if
     /// any, is the normal one); `Err` is ssh's exit code.
     fn start(args: &[String], host: &str) -> Result<Master, i32> {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .filter(|d| !d.is_empty())
-            .map_or_else(|| "/tmp".into(), PathBuf::from);
-        let base = dir.join(format!("aish-ssh-{}", std::process::id()));
+        let base = sock_path(std::process::id());
         let m = Master {
             sock: base.clone(),
             gw_sock: base.with_extension("gw"),
@@ -429,8 +438,16 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let code = m.tty(&format!(
         "export AISH_LOGIN=1 AISH_CONFIG_DIR={dir} AISH_BIN=$HOME/.cache/aish/bin; exec \"$AISH_BIN/aish\""
     ));
-    let (pulled, left) = (sync::pull(m, &dir, cfg_dir, memory), sync::leave(m, &dir));
-    if let Some(e) = pulled.err().or(left.err()) {
+    let pulled = sync::pull(m, &dir, cfg_dir, memory);
+    let left = sync::leave(m, &dir);
+    let done = pulled.and_then(|all| {
+        left?;
+        if all {
+            sync::clean(m, &dir)?;
+        }
+        Ok(())
+    });
+    if let Err(e) = done {
         crate::term::note(&format!("aish ssh: {e} · synced next time"));
     }
     Ok(code)

@@ -228,6 +228,7 @@ fn hard_cmd(prog: &str, args: &[W]) -> bool {
         }
         "find" => any_expands || texts().any(|t| FIND_UNSAFE.contains(&t)),
         // `-c alias.x=!cmd`, `-c core.pager=cmd` run what they are given
+        "aish" => any_expands || texts().any(|t| matches!(t, "ssh" | "put")),
         "git" => {
             any_expands
                 || texts().any(|t| t == "-c" || t.starts_with("--config-env"))
@@ -522,6 +523,8 @@ mod tests {
             "ssh ad-pc df -h",
             "env ssh h ls",
             "scp a h:b",
+            "aish put a h:",
+            "aish ssh h ls",
             "rsync -a x h:y",
             "sshpass -p x ssh h",
             "doas reboot",

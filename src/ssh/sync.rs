@@ -123,7 +123,7 @@ fn manifest<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> String {
         .collect()
 }
 
-/// Fill the laptop's dir `dir` (0700, kept between sessions) on the server:
+/// Fill the laptop's dir `dir` (0700) on the server:
 /// the config, this session's `gw/<pid>` (`port token`) and the files. `.sent`
 /// lists what was sent (hash, name) so that the way back can tell who changed
 /// what. Everything is unpacked aside first and moved in with renames (`tar -m`:
@@ -182,6 +182,19 @@ pub fn leave(m: &Master, dir: &str) -> Result<(), String> {
         .map(|_| ())
 }
 
+/// After everything was taken: remove the laptop's dir and the binary, unless
+/// another session of this laptop is connected or any aish from the cache still
+/// runs (a tmux pane, another laptop's session). Other laptops' dirs stay.
+pub fn clean(m: &Master, dir: &str) -> Result<(), String> {
+    let script = format!(
+        "cd ~/.cache/aish 2>/dev/null || exit 0; \
+         for g in {dir}/gw/*; do [ ! -e \"$g\" ] || exit 0; done; \
+         ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF -e \"-> $(pwd -P)/aish-\" && exit 0; \
+         rm -rf {dir} aish-* bin; cd .. && rmdir aish 2>/dev/null; true"
+    );
+    m.run(&script, b"").map(|_| ())
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Merge {
     Keep,
@@ -210,10 +223,11 @@ fn wanted(name: &str) -> bool {
     matches!(name, ".sent" | "memory.md") || skill
 }
 
-/// The wanted regular files of a tar stream, as (name, text). A file that is
-/// too big (or the stream would be) or not text is skipped, with one dim line.
-fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
-    let (mut files, mut total) = (Vec::new(), 0);
+/// The wanted regular files of a tar stream, as (name, text), and whether that
+/// is all there was. A file that is too big (or the stream would be) or not text
+/// is skipped, with one dim line.
+fn read_tar(raw: &[u8], memory: bool) -> Result<(Vec<(String, String)>, bool), String> {
+    let (mut files, mut total, mut all) = (Vec::new(), 0, true);
     for e in tar::Archive::new(raw)
         .entries()
         .map_err(|e| e.to_string())?
@@ -223,31 +237,35 @@ fn read_tar(raw: &[u8], memory: bool) -> Result<Vec<(String, String)>, String> {
         let name = path.to_string_lossy().trim_start_matches("./").to_owned();
         if !e.header().entry_type().is_file() || !wanted(&name) || (!memory && name == "memory.md")
         {
+            all &= e.header().entry_type().is_dir();
             continue;
         }
         if e.size() > MAX_FILE || total + e.size() > MAX_TOTAL {
             crate::term::note(&format!("{name} from the server is too big, skipped"));
+            all = false;
             continue;
         }
         total += e.size();
         let mut text = String::new();
         if e.read_to_string(&mut text).is_err() {
             crate::term::note(&format!("{name} from the server is not text, skipped"));
+            all = false;
             continue;
         }
         files.push((name, text));
     }
-    Ok(files)
+    Ok((files, all))
 }
 
 /// Bring what changed on the server since the last push of `memory.md` and
 /// `skills/` back (merge rules in [`merge`]); one dim line lists what was applied
 /// here. Then `.sent` becomes what the server holds, so that what was taken now
 /// is not taken again. A dir that is not there yet is simply done.
-pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), String> {
+/// False: something was not taken and is only on the server.
+pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<bool, String> {
     let script =
         format!("cd {dir} 2>/dev/null && tar -cf - .sent memory.md skills 2>/dev/null; true");
-    let files = read_tar(&m.run_bytes(&script, b"")?, memory)?;
+    let (files, mut all) = read_tar(&m.run_bytes(&script, b"")?, memory)?;
     let sent = files
         .iter()
         .find(|(n, _)| n == ".sent")
@@ -291,6 +309,7 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
         if let Err(e) = saved {
             crate::term::note(&format!("{name} from {}: {e}, skipped", m.short()));
             applied.retain(|a| *a != name.as_str());
+            all = false;
         }
     }
     if !applied.is_empty() {
@@ -307,7 +326,7 @@ pub fn pull(m: &Master, dir: &str, local: &Path, memory: bool) -> Result<(), Str
             .map(|(n, t)| (n.as_str(), t.as_str())),
     );
     let script = format!("[ -d {dir} ] && cat > {dir}/.sent; true");
-    m.run(&script, seen.as_bytes()).map(|_| ())
+    m.run(&script, seen.as_bytes()).map(|_| all)
 }
 
 #[cfg(test)]
@@ -438,12 +457,14 @@ extra: *a
         ]);
         let names: Vec<_> = read_tar(&raw, true)
             .unwrap()
+            .0
             .into_iter()
             .map(|f| f.0)
             .collect();
         assert_eq!(names, [".sent", "memory.md", "skills/a b.md"]);
         let names: Vec<_> = read_tar(&raw, false)
             .unwrap()
+            .0
             .into_iter()
             .map(|f| f.0)
             .collect();
@@ -455,7 +476,7 @@ extra: *a
         let f = tar::EntryType::Regular;
         let big = "x".repeat(MAX_FILE as usize + 1);
         let raw = tarball(&[("memory.md", f, &big), ("skills/ok.md", f, "ok")]);
-        let got = read_tar(&raw, true).unwrap();
+        let got = read_tar(&raw, true).unwrap().0;
         assert_eq!(got, [("skills/ok.md".to_owned(), "ok".to_owned())]);
         let part = "x".repeat(MAX_FILE as usize);
         let names: Vec<_> = (0..9).map(|i| format!("skills/{i}.md")).collect();
@@ -463,12 +484,19 @@ extra: *a
             .iter()
             .map(|n| (n.as_str(), f, part.as_str()))
             .collect();
-        assert_eq!(read_tar(&tarball(&e), true).unwrap().len(), 8, "total cap");
+        assert_eq!(
+            read_tar(&tarball(&e), true).unwrap().0.len(),
+            8,
+            "total cap"
+        );
         let mut b = tar::Builder::new(Vec::new());
         let mut h = tar::Header::new_gnu();
         h.set_size(2);
         b.append_data(&mut h, "memory.md", &[0xff, 0xfe][..])
             .unwrap();
-        assert!(read_tar(&b.into_inner().unwrap(), true).unwrap().is_empty());
+        assert!(read_tar(&b.into_inner().unwrap(), true)
+            .unwrap()
+            .0
+            .is_empty());
     }
 }

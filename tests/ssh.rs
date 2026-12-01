@@ -126,6 +126,11 @@ fn session_copies_and_syncs() {
     p.expect("R> ").unwrap();
     p.send_line(ls_session_dir()).unwrap();
     p.expect("NOKEY").unwrap(); // no key, no brave key anywhere in the session dir
+    assert_eq!(
+        std::fs::read(e.cache().join(format!("aish-{VER}"))).unwrap(),
+        std::fs::read(env!("CARGO_BIN_EXE_aish")).unwrap()
+    );
+    assert!(!old.exists(), "other versions are removed");
     p.send_line("echo remote >> $AISH_CONFIG_DIR/memory.md; echo ok\"\"1")
         .unwrap();
     p.expect("ok1").unwrap();
@@ -135,22 +140,16 @@ fn session_copies_and_syncs() {
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
 
-    let bin = e.cache().join(format!("aish-{VER}"));
-    assert_eq!(
-        std::fs::read(&bin).unwrap(),
-        std::fs::read(env!("CARGO_BIN_EXE_aish")).unwrap()
-    );
-    assert!(!old.exists(), "other versions are removed");
     assert_eq!(
         std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
         "laptop memory\nremote\n"
     );
-    assert!(dir(&e).join("config.yaml").exists(), "the dir stays");
+    assert!(!e.cache().exists(), "nothing is left on the server");
     let log = e.log();
     assert!(log.contains("-O exit"), "the master is closed:\n{log}");
     assert_eq!(log.matches("chmod 700").count(), 1);
 
-    // second run: the binary is already there (same sha), a change on both sides is a conflict
+    // second run: a change on both sides is a conflict
     let mut p = e.session(&["box"]);
     p.expect("R> ").unwrap();
     std::fs::write(e.cfg().join("memory.md"), "laptop edited\n").unwrap();
@@ -159,7 +158,6 @@ fn session_copies_and_syncs() {
     p.expect("ok2").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
-    assert_eq!(e.log().matches("chmod 700").count(), 1, "no second copy");
     assert_eq!(
         std::fs::read_to_string(e.cfg().join("memory.md")).unwrap(),
         "laptop edited\n"
@@ -191,6 +189,16 @@ fn with_session(e: &Env, body: impl FnOnce(&mut Session)) {
     p.expect(Eof).unwrap();
 }
 
+/// In a session: what keeps the server's files, as another live session would.
+fn stay(p: &mut Session) {
+    let live = std::process::id();
+    p.send_line(format!(
+        "echo '5555 TOK' > $AISH_CONFIG_DIR/gw/{live}; echo kept\"\"1"
+    ))
+    .unwrap();
+    p.expect("kept1").unwrap();
+}
+
 /// The laptop's dir on the server.
 fn dir(e: &Env) -> PathBuf {
     let all: Vec<_> = std::fs::read_dir(e.cache())
@@ -205,7 +213,7 @@ fn dir(e: &Env) -> PathBuf {
 #[test]
 fn the_same_dir_is_reused_and_a_change_in_it_is_pulled_on_connect() {
     let e = Env::new("");
-    with_session(&e, |_| {});
+    with_session(&e, stay);
     let d = dir(&e);
     // a tmux pane kept working after the session ended
     std::fs::write(d.join("memory.md"), "laptop memory\nfrom a pane\n").unwrap();
@@ -224,6 +232,64 @@ fn the_same_dir_is_reused_and_a_change_in_it_is_pulled_on_connect() {
     );
     let id = std::fs::read_to_string(e.laptop.path().join("state/aish/ssh-id")).unwrap();
     assert_eq!(d.file_name().unwrap().to_string_lossy(), format!("s-{id}"));
+}
+
+#[test]
+fn an_aish_left_running_keeps_the_files_and_the_binary() {
+    let e = Env::new("");
+    let bin = e.cache().join("bin/aish");
+    let mut pane = None;
+    with_session(&e, |_| {
+        let mut aish = Command::new(&bin);
+        aish.env("HOME", e.remote.path());
+        let mut p = spawn(aish);
+        p.expect("R> ").unwrap();
+        pane = Some(p);
+    });
+    assert!(bin.exists() && dir(&e).join("config.yaml").exists());
+    let mut p = pane.unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+    with_session(&e, |_| {});
+    assert!(!e.cache().exists(), "the last one out cleans up");
+}
+
+#[test]
+fn what_cannot_be_taken_stays_on_the_server() {
+    let e = Env::new("");
+    with_session(&e, |p| {
+        p.send_line("echo x > $AISH_CONFIG_DIR/skills/notes.txt; echo ok\"\"1")
+            .unwrap();
+        p.expect("ok1").unwrap();
+    });
+    assert!(dir(&e).join("skills/notes.txt").exists());
+}
+
+#[test]
+fn put_to_a_host_uses_the_open_connection() {
+    let e = Env::new("");
+    let scp = "#!/bin/sh\necho \"scp $*\" >> \"$FAKE_LOG\"\n";
+    script(&e.bin.path().join("scp"), scp);
+    let put = |to: &str| {
+        let mut c = aish_cmd(e.laptop.path(), "");
+        let env = e.cmd(&[]);
+        c.envs(env.get_envs().filter_map(|(k, v)| Some((k, v?))));
+        assert!(c.args(["put", "f", to]).status().unwrap().success());
+        e.log().lines().last().unwrap().to_owned()
+    };
+    assert_eq!(put("box:"), "scp -r -- f box:", "no session: scp logs in");
+    let mut p = e.session(&["-p", "22", "me@box"]);
+    p.expect("R> ").unwrap();
+    let pid = p.get_process().pid();
+    let sock = e.laptop.path().join(format!("aish-ssh-{pid}"));
+    std::fs::write(&sock, "").unwrap(); // the fake ssh makes none
+    let line = put("box:/srv");
+    let path = format!("ControlPath={} ", sock.display());
+    assert!(line.contains(&path), "{line}");
+    assert!(line.ends_with("-- f me@box:/srv"), "{line}");
+    assert_eq!(put("bob@box:"), "scp -r -- f bob@box:", "another account");
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
 }
 
 #[test]
@@ -268,7 +334,7 @@ fn the_gw_file_holds_the_forwarded_port_and_a_token() {
 #[test]
 fn bad_files_from_the_server_are_skipped_not_fatal() {
     let e = Env::new("");
-    with_session(&e, |_| {});
+    with_session(&e, stay);
     let d = dir(&e);
     std::fs::write(d.join("memory.md"), "laptop memory\nfrom a pane\n").unwrap();
     std::fs::write(d.join("skills/bad.md"), [0xff, 0xfe, 0x00]).unwrap();
@@ -299,6 +365,7 @@ fn bad_files_from_the_server_are_skipped_not_fatal() {
 fn aish_is_a_function_that_survives_a_login_shells_path_reset() {
     let e = Env::new("");
     with_session(&e, |p| {
+        stay(p);
         // /etc/profile resets PATH in a login shell; the exported function is still there
         p.send_line("echo FN=$(bash -lc 'type -t aish')").unwrap();
         p.expect("FN=function").unwrap();
@@ -405,7 +472,7 @@ fn an_aish_without_a_config_on_the_server_means_laptop_mode() {
         said.contains("aish ssh · box: the laptop's models"),
         "{said:?}"
     );
-    assert!(e.cache().join(format!("aish-{VER}")).exists());
+    assert!(e.log().contains("chmod 700"), "the binary is copied");
 }
 
 #[test]

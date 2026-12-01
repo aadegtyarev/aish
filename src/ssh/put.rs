@@ -61,6 +61,9 @@ pub fn run(files: &[OsString]) -> i32 {
         eprintln!("{}", crate::llm::help::text("put"));
         return 2;
     }
+    if let Some(code) = super::send::run(files) {
+        return code;
+    }
     let gw = config::config_path().and_then(|p| aish_llm::live_gateway(&p.parent()?.join("gw")));
     let Some((port, token)) = gw else {
         eprintln!("{NOT_CONNECTED}");

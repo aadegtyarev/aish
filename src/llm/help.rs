@@ -227,7 +227,7 @@ const TOPICS: &[Topic] = &[
         args: "[options] host",
         desc: "ssh with aish on the server",
         scope: In::Program,
-        text: "Logs in with your own ssh and starts aish there; nothing has to be installed on the server (Linux, bash 4.4+). If the server has its own aish with a config, its models are used; otherwise this machine's, and the API keys stay here. With this machine's models, memory.md and skills are synced and aish put on the server sends files back. With a remote command or no terminal it is plain ssh.",
+        text: "Logs in with your own ssh and starts aish there; nothing has to be installed on the server (Linux, bash 4.4+). If the server has its own aish with a config, its models are used; otherwise this machine's, and the API keys stay here. With this machine's models, memory.md and skills are synced, aish put sends files both ways, and on exit aish removes itself from the server. With a remote command or no terminal it is plain ssh.",
         opts: &[
             ("--local", "this machine's models even if the server has its own aish"),
             ("--install", "install or update aish on the server (~/.local/bin) and run its aish init"),
@@ -244,12 +244,19 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "put",
-        args: "FILE...",
-        desc: "send files from the server to the laptop",
+        args: "FILE... [host:[dir]]",
+        desc: "send files to the laptop or to a server",
         scope: In::Program,
-        text: "Run it on the server, in an aish ssh session with the laptop's models. The files go to <Downloads>/aish/<host>/ on the laptop; nothing is overwritten, a taken name gets (1).",
-        opts: &[("FILE", "regular files, up to 512 MiB each; no directories")],
-        examples: &[("aish put app.log *.csv", "send several files")],
+        text: "Without host: run it on the server, in an aish ssh session with the laptop's models; the files go to <Downloads>/aish/<host>/ on the laptop, nothing is overwritten (a taken name gets (1)). With host: run it on the laptop; scp copies to the server, over the connection of an open aish ssh to that host if there is one, and overwrites files of the same name.",
+        opts: &[
+            ("FILE", "to the laptop: regular files, up to 512 MiB each; to a server: also directories"),
+            ("host:[dir]", "the server, as in scp; without dir: the home directory there"),
+        ],
+        examples: &[
+            ("aish put app.log *.csv", "from the server to the laptop"),
+            ("aish put app.conf nas:", "from the laptop to nas"),
+            ("aish put site me@nas:/srv/www", "a directory, into /srv/www"),
+        ],
     },
     Topic {
         name: "help",

@@ -20,7 +20,7 @@
 Each needs a design pass before work starts.
 
 - `aish get` (a server reads a laptop file) and "open this URL on the laptop": both let a server act
-  on the laptop, which `aish put` (the laptop only receives into one directory) does not. A safe
+  on the laptop, which `aish put` (the laptop only receives into one directory, or sends what its user names) does not. A safe
   shape: `get` only from an outbox directory the user fills; URLs only http(s), shown and
   rate-limited.
 
