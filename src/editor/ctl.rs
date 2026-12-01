@@ -477,7 +477,7 @@ impl Controller {
             self.typeahead.clear();
             // while the agent waits for this line: clearing it ends the turn
             self.prefill_watch = self.llm.pending.waiting();
-        } else if self.llm.chat.load(Relaxed) && !self.llm.pending.asking() {
+        } else if self.llm.chat.load(Relaxed) || self.llm.pending.asking() {
             self.ed.set_text(&format!("{} ", self.llm.prefix()));
         }
         let _ = self.stdout.write_all(b"\x1b[?2004h");

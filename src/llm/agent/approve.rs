@@ -126,7 +126,7 @@ pub(super) fn confirm_with(
 }
 
 /// A question of the model and its numbered choices; the answer is typed
-/// into the input line afterwards.
+/// into the input line afterwards, after a pre-filled `? `.
 pub(super) fn ask_prompt(task: &Task, question: &str, choices: &[String]) {
     let mut r = Renderer::new(&task.theme, task.cols);
     let mut out = Vec::new();

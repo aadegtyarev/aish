@@ -92,8 +92,8 @@ completion.
 Pasted text is inserted as is. Colors: an unknown first word is red, strings yellow, `$vars` cyan,
 comments dim. The model suggests after a short pause, never for an empty line or when history
 already has the exact continuation. A command name with one possible ending is completed without
-the model; the model's commands that do not exist here, or that would destroy data (`rm -rf`,
-`git checkout -- .`) when what you typed does not, are not shown.
+the model; the model's commands that do not exist here are not shown, and one that would destroy
+data when what you typed does not is cut before that part (`git checkout -- .` is `git checkout`).
 
 Paths need no Tab: while one is typed, what is there is listed dim under the line (the first 10, then
 `… 4 more · Tab`), and the first match is the grey suggestion unless history has one. That is after
@@ -225,7 +225,7 @@ stronger than `aish run off`.
 | `web_search`, `web_read` | see [Web](#web) |
 | `memory`, `skill` | see [Memory and skills](#memory-skills-system-prompt) |
 | `insert(command)` | hand you a command to run or edit: `Enter insert · Esc no`; nothing runs |
-| `ask(question, choices?)` | ask you something; your next line is the answer (a number picks a choice), Esc skips |
+| `ask(question, choices?)` | ask you something; the next line starts with `? `, type the answer there (a number picks a choice). Esc skips; delete the `? ` to run a command instead (the question is dropped) |
 
 A model without function support is detected from the provider's error and used in single-step
 mode for the session; `tools: off` on the model forces that.

@@ -69,6 +69,7 @@ pub struct Model {
     status: Status,
     tracker: Arc<Mutex<BlockTracker>>,
     ls: Arc<LsCache>,
+    warmer: std::sync::OnceLock<crate::llm::suggest::Warmer>,
 }
 
 /// What the model did with an intercepted line.
@@ -106,6 +107,7 @@ impl Model {
             llm: env.llm.clone(),
             tracker: env.tracker.clone(),
             ls: Arc::default(),
+            warmer: std::sync::OnceLock::new(),
         }
     }
 
@@ -117,26 +119,31 @@ impl Model {
     pub fn plugins(&self, env: &Env) -> Vec<Box<dyn Plugin>> {
         let llm = env.llm.clone();
         let p = env.llm.prefix();
+        let suggest = ModelSuggest::new(
+            env.llm.clone(),
+            env.history.clone(),
+            env.tracker.clone(),
+            self.ls.clone(),
+            self.status.clone(),
+            env.resolver.clone(),
+        );
+        let _ = self.warmer.set(suggest.warmer());
         vec![
             Box::new(Answering { llm, skip: false }),
             Box::new(RightHint::new(self.status.hint())),
             Box::new(Accent(p)),
             Box::new(AskToggle(p)),
             Box::new(crate::llm::cmdsuggest::CmdSuggest::new(env.llm.clone())),
-            Box::new(ModelSuggest::new(
-                env.llm.clone(),
-                env.history.clone(),
-                env.tracker.clone(),
-                self.ls.clone(),
-                self.status.clone(),
-                env.resolver.clone(),
-            )),
+            Box::new(suggest),
         ]
     }
 
     /// A command finished (command, output, exit code, ...).
     pub fn on_block(&self, block: &crate::blocks::Block) {
         self.ls.invalidate();
+        if let Some(w) = self.warmer.get() {
+            w.warm();
+        }
         agent::on_block(&self.llm, &self.tracker, block);
     }
 
@@ -157,9 +164,9 @@ impl Model {
     /// makes the task and a worker thread answers.
     pub fn intercept(&self, line: &str, out: &mut Vec<u8>, mk: &dyn Fn() -> Task) -> Reply {
         let llm = self.llm.clone();
-        if llm.pending.asking() && !claims(line, &llm) {
-            agent::answer(&llm, line);
-            let note = if line.trim().is_empty() {
+        if let Some(a) = answer_of(line, &llm) {
+            agent::answer(&llm, a);
+            let note = if a.is_empty() {
                 "skipped"
             } else {
                 "answer sent"
@@ -285,9 +292,21 @@ fn write_rows(t: &Task, lines: &[cmd::Ln]) {
     t.write(&b);
 }
 
-/// Takes the lines aish handles (`?` questions, `ai …`) and, while the model
-/// waits for an answer to its question, the next line; Esc on an empty line
-/// skips that question.
+/// The answer `line` gives to the model's waiting question: the text after the
+/// pre-filled `? ` (an empty one skips the question).
+fn answer_of<'a>(line: &'a str, llm: &Llm) -> Option<&'a str> {
+    let text = match line.strip_prefix(llm.prefix()) {
+        None if line.is_empty() => line, // Esc
+        None => return None,
+        Some(t) => t,
+    };
+    let ours = text.is_empty() || text.starts_with(' ');
+    (ours && llm.pending.asking()).then(|| text.trim())
+}
+
+/// Takes the lines aish handles (`?` questions, `ai …`). While the model waits
+/// for an answer to its question, a `?` line is the answer, Esc on the
+/// pre-filled `? ` skips it and a command drops it.
 struct Answering {
     llm: Arc<Llm>,
     skip: bool,
@@ -304,7 +323,9 @@ impl Plugin for Answering {
         "answering"
     }
     fn on_key(&mut self, ctx: &mut Ctx, key: &Key) -> Handled {
-        if *key == Key::Esc && ctx.text().is_empty() && self.llm.pending.asking() {
+        let empty = ctx.text().is_empty() || ctx.text() == self.chat_line();
+        if *key == Key::Esc && empty && self.llm.pending.asking() {
+            ctx.set_text("");
             self.skip = true;
             return Handled::Submit;
         }
@@ -317,12 +338,14 @@ impl Plugin for Answering {
         Handled::Pass
     }
     fn on_submit(&mut self, _ctx: &mut Ctx, line: &str) -> SubmitAction {
-        let answer = self.llm.pending.asking() && !line.trim().is_empty();
+        let answer = !line.is_empty() && answer_of(line, &self.llm).is_some();
         if std::mem::take(&mut self.skip) || answer || claims(line, &self.llm) {
-            SubmitAction::Intercept
-        } else {
-            SubmitAction::Submit
+            return SubmitAction::Intercept;
         }
+        if self.llm.pending.asking() && !line.trim().is_empty() {
+            self.llm.pending.abandon();
+        }
+        SubmitAction::Submit
     }
     fn decorate(&mut self, _ctx: &mut Ctx, _width: u16, out: &mut Decoration) {
         if self.llm.pending.asking() {

@@ -9,6 +9,21 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- After a question of the model any line was taken as the answer, commands too. Now the line starts with
+  `? ` and only that is an answer; delete it and the line is a command.
+
+### Added
+
+- Command suggestions see the last command's output and your earlier commands with the same name.
+  A local model reads the start of the next request right after a command.
+
+### Changed
+
+- A suggestion that would destroy data is cut before that part (`git che` gives `git checkout`)
+  instead of not being shown.
+
 ## [0.4.25] - 2026-12-01
 
 ### Added

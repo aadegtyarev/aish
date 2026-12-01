@@ -338,6 +338,32 @@ fn the_suggestion_prompt_comes_from_the_config() {
 }
 
 #[test]
+fn suggestions_see_the_last_output_and_similar_commands() {
+    let home = TempDir::new().unwrap();
+    let m = suggest_mock();
+    let mut p = with_config(&home, &m);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("echo shop-web-1\r").unwrap();
+    p.expect("\x07shop-web-1\r\n").unwrap();
+    p.expect("E> ").unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    let bodies = || -> Vec<String> { m.requests().into_iter().map(|r| r.body).collect() };
+    // a local server has read the start of the next request
+    let warm = bodies().iter().any(|b| b.contains("shop-web-1"));
+    assert!(warm, "{:?}", bodies());
+    p.send("echo x").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let b = bodies().pop().unwrap();
+    for want in [
+        "output of the last command:\\nshop-web-1\\n",
+        "earlier commands like this:\\necho shop-web-1\\nLine so far:\\necho x",
+    ] {
+        assert!(b.contains(want), "{want}\n{b}");
+    }
+}
+
+#[test]
 fn stale_model_suggestion_is_discarded() {
     let home = TempDir::new().unwrap();
     let m = suggest_mock();
@@ -2740,6 +2766,28 @@ fn ask_esc_means_no_answer() {
     let args = serde_json::json!({ "question": "Which name?" });
     let last = ask_with(args, &["Which name?"], "\x1b");
     assert!(last.contains("the user did not answer"), "{last}");
+}
+
+#[test]
+fn a_command_typed_after_an_ask_runs_and_drops_the_question() {
+    let home = TempDir::new().unwrap();
+    let m = one_call("ask", serde_json::json!({ "question": "Which?" }));
+    let mut p = with_run(&home, &m, "");
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("? help\r").unwrap();
+    p.expect("answer · Esc skip").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("\x15echo to-bash\r").unwrap(); // the `? ` is deleted
+    p.expect("\x07to-bash\r\n").unwrap();
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("echo again\r").unwrap(); // and the next line starts empty
+    p.expect("\x07again\r\n").unwrap();
+    assert_eq!(m.requests().len(), 1);
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
 }
 
 #[test]

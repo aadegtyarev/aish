@@ -36,6 +36,20 @@ impl SharedHistory {
             before = i;
         }
     }
+    /// The `n` most recent lines that start with `prefix`, the oldest first.
+    pub fn recent(&self, prefix: &str, n: usize) -> Vec<String> {
+        self.with(|h| {
+            let mut before = h.len();
+            let mut v: Vec<String> = std::iter::from_fn(|| {
+                before = h.suggest_before(prefix, before)?;
+                Some(h.get(before).to_owned())
+            })
+            .take(n)
+            .collect();
+            v.reverse();
+            v
+        })
+    }
     pub(crate) fn with<R>(&self, f: impl FnOnce(&MemHistory) -> R) -> R {
         f(&self.0.read().unwrap_or_else(|e| e.into_inner()))
     }

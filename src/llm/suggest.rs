@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use aish_editor::completion::parse as parse_line;
 use aish_editor::plugins::{HintText, SharedHistory};
-use aish_editor::{Ctx, Handle, Handled, Key, MemHistory, Plugin};
+use aish_editor::{Ctx, Handle, Handled, Key, MemHistory, Plugin, SubmitAction};
 use aish_llm::{Message, Request};
 
+use super::ask::tail_lines;
 use super::cmd::is_aish_line;
 use super::hard::destroys;
 use super::prefix::{is_model_line, parse, Form};
@@ -30,6 +31,12 @@ pub const DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE: usize = 256;
 const BACKOFF: Duration = Duration::from_secs(60);
 const MAX_LEN: usize = 200;
+/// Recent commands sent (up to twice as many, see [`context`]), lines of the
+/// history with the same command, and the last command's output.
+const RECENT: usize = 5;
+const SIMILAR: usize = 5;
+const OUTPUT_LINES: usize = 15;
+const OUTPUT_CHARS: usize = 800;
 
 /// The whole line back, not its continuation: models lose spaces in those.
 const SYSTEM: &str = "You complete a bash command line. Reply with ONLY the whole completed \
@@ -93,9 +100,27 @@ impl LsCache {
     }
 }
 
+enum Msg {
+    Job(Job),
+    /// A command finished: let a local server read what the next requests
+    /// start with.
+    Warm,
+}
+
+/// Tells the suggestions that a command finished.
+pub struct Warmer(Mutex<mpsc::Sender<Msg>>);
+
+impl Warmer {
+    pub fn warm(&self) {
+        let _ = self.0.locked().send(Msg::Warm);
+    }
+}
+
 struct Job {
     gen: u64,
     line: String,
+    /// Lines of the history with the same command.
+    similar: Vec<String>,
     prose: bool,
     handle: Handle,
     immediate: bool,
@@ -157,16 +182,24 @@ fn name(line: &str, known: &Resolver) -> Name {
     }
 }
 
-/// May `full` be suggested for `line`: its command exists, and it does not
-/// destroy data unless the typed part does.
-fn fits(line: &str, full: &str, known: &Resolver) -> bool {
+/// What of `full` may be suggested for `line`: nothing if its command does not
+/// exist, and only the words before it would destroy data (unless `line` does).
+fn safe<'a>(line: &str, full: &'a str, known: &Resolver) -> Option<&'a str> {
     let exists = command_word(line).is_none_or(|(at, _)| {
         let word = full[at..].split([' ', ';', '|', '&']).next();
         word.is_none_or(|w| known.resolves(w))
     });
-    exists && (!destroys(full) || destroys(line))
+    if !exists {
+        return None;
+    }
+    let mut cut = full;
+    while !destroys(line) && destroys(cut) {
+        cut = cut.rsplit_once(' ')?.0.trim_end();
+    }
+    (cut.len() > line.len()).then_some(cut)
 }
 
+#[derive(Default)]
 struct Lru {
     map: HashMap<String, String>,
     order: VecDeque<String>,
@@ -188,8 +221,10 @@ impl Lru {
 pub struct ModelSuggest {
     llm: Arc<Llm>,
     history: SharedHistory,
-    tx: mpsc::Sender<Job>,
+    tx: mpsc::Sender<Msg>,
     cancel: Arc<AtomicBool>,
+    /// Stops a [`Msg::Warm`] request: the server is needed now.
+    warm_off: Arc<AtomicBool>,
     cache: Lru,
     /// Full suggested line currently shown for the typed text.
     cur: Option<String>,
@@ -208,21 +243,24 @@ impl ModelSuggest {
         resolver: Resolver,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
-        let l2 = llm.clone();
-        std::thread::spawn(move || worker(&l2, &tracker, &ls, &status, &rx));
+        let warm_off = Arc::new(AtomicBool::new(false));
+        let (l2, off) = (llm.clone(), warm_off.clone());
+        std::thread::spawn(move || worker(&l2, &tracker, &ls, &status, &rx, &off));
         ModelSuggest {
             llm,
             history,
             tx,
             cancel: Arc::new(AtomicBool::new(false)),
-            cache: Lru {
-                map: HashMap::new(),
-                order: VecDeque::new(),
-            },
+            warm_off,
+            cache: Lru::default(),
             cur: None,
             resolver,
             prose: false,
         }
+    }
+
+    pub fn warmer(&self) -> Warmer {
+        Warmer(Mutex::new(self.tx.clone()))
     }
 
     /// Completes any text as a sentence (the compose line).
@@ -292,14 +330,17 @@ impl ModelSuggest {
                 Name::Open => {}
             }
         }
-        let _ = self.tx.send(Job {
+        self.warm_off.store(true, Ordering::Relaxed);
+        let similar = same_command(&t).map(|p| self.history.recent(p, SIMILAR));
+        let _ = self.tx.send(Msg::Job(Job {
             gen: ctx.generation(),
+            similar: similar.unwrap_or_default(),
             line: t,
             prose: self.prose,
             handle: ctx.handle(),
             immediate,
             cancel: self.cancel.clone(),
-        });
+        }));
     }
 }
 
@@ -332,6 +373,11 @@ impl Plugin for ModelSuggest {
             .as_deref()
             .filter(|c| c.starts_with(t) && c.len() > t.len())
     }
+    /// The next command changes what the answers were made from.
+    fn on_submit(&mut self, _ctx: &mut Ctx, _line: &str) -> SubmitAction {
+        self.cache = Lru::default();
+        SubmitAction::Submit
+    }
     fn on_delivery(&mut self, ctx: &mut Ctx, payload: Box<dyn Any + Send>) {
         let Ok(s) = payload.downcast::<Suggestion>() else {
             return;
@@ -339,10 +385,12 @@ impl Plugin for ModelSuggest {
         if s.line != ctx.text() {
             return;
         }
-        let full = if self.prose || fits(&s.line, &s.full, &self.resolver) {
+        let full = if self.prose {
             s.full
         } else {
-            s.line.clone()
+            safe(&s.line, &s.full, &self.resolver)
+                .unwrap_or(&s.line)
+                .to_owned()
         };
         self.cache.put(s.line.clone(), full.clone());
         self.cur = (full.len() > s.line.len()).then_some(full);
@@ -354,18 +402,25 @@ fn worker(
     tracker: &Arc<Mutex<BlockTracker>>,
     ls: &Arc<LsCache>,
     status: &Status,
-    rx: &mpsc::Receiver<Job>,
+    rx: &mpsc::Receiver<Msg>,
+    warm_off: &AtomicBool,
 ) {
     let mut fails = 0u32;
     let mut quiet_until: Option<Instant> = None;
-    while let Ok(mut job) = rx.recv() {
-        while !job.immediate {
+    while let Ok(mut msg) = rx.recv() {
+        while !matches!(&msg, Msg::Job(j) if j.immediate) {
             match rx.recv_timeout(DEBOUNCE) {
-                Ok(j) => job = j,
+                Ok(Msg::Warm) => {}
+                Ok(m) => msg = m,
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        let Msg::Job(job) = msg else {
+            warm_off.store(false, Ordering::Relaxed);
+            warm(llm, tracker, ls, warm_off);
+            continue;
+        };
         if job.cancel.load(Ordering::Relaxed) {
             continue;
         }
@@ -378,12 +433,11 @@ fn worker(
             continue;
         }
         status.begin();
-        let cfg = llm.config();
         let sentence = job.prose || is_sentence(&job.line, llm);
         let system = if sentence {
-            sentence_system(&super::reply_language(cfg.as_deref()))
+            sentence_system(&super::reply_language(llm.config().as_deref()))
         } else {
-            PromptEdit::apply(cfg.and_then(|c| c.suggest.clone()), SYSTEM)
+            command_system(llm)
         };
         // a model that is down: the next one, silently
         let mut res = Err(aish_llm::Error::Cancelled);
@@ -426,6 +480,67 @@ fn worker(
     }
 }
 
+fn command_system(llm: &Llm) -> String {
+    PromptEdit::apply(llm.config().and_then(|c| c.suggest.clone()), SYSTEM)
+}
+
+/// What is sent before the typed line: what changes least comes first, so that
+/// a server's prompt cache is good for most of it. The recent commands start at
+/// every [`RECENT`]th one for the same reason.
+fn context(tracker: &Mutex<BlockTracker>, ls: &LsCache, similar: &[String]) -> String {
+    let (cwd, recent, output) = {
+        let tr = tracker.locked();
+        let n = RECENT + (tr.blocks().total() % RECENT as u64) as usize;
+        let first_line = |b: &crate::blocks::Block| {
+            let exit = super::context::exit_str(b.exit_code);
+            format!(
+                "$ {} (exit {exit})\n",
+                b.command.lines().next().unwrap_or("")
+            )
+        };
+        let recent: String = tr.blocks().last(n).map(first_line).collect();
+        let last = tr.blocks().last(1).next();
+        let output = last.map(|b| tail_lines(&b.output, OUTPUT_LINES, OUTPUT_CHARS).0);
+        (tr.cwd().to_owned(), recent, output.unwrap_or_default())
+    };
+    let mut s = format!(
+        "cwd: {cwd}\nfiles: {}\nrecent commands:\n{recent}",
+        ls.names(&cwd).join(" ")
+    );
+    if !output.trim().is_empty() {
+        s.push_str(&format!("output of the last command:\n{output}\n"));
+    }
+    if !similar.is_empty() {
+        let lines = similar.join("\n");
+        s.push_str(&format!("earlier commands like this:\n{lines}\n"));
+    }
+    s.push_str("Line so far:\n");
+    s
+}
+
+/// The command of a line whose arguments are being typed, with the space after
+/// it (`sudo` and the command under it); nothing before that.
+fn same_command(line: &str) -> Option<&str> {
+    let skip = if line.starts_with("sudo ") { 5 } else { 0 };
+    let end = skip + line[skip..].find(' ')? + 1;
+    Some(&line[..end])
+}
+
+/// One token from a local model, for its prompt cache.
+fn warm(llm: &Llm, tracker: &Mutex<BlockTracker>, ls: &LsCache, off: &AtomicBool) {
+    let t = llm.targets_up("complete").into_iter().next();
+    let Some(t) = t.filter(|t| t.local && llm.suggest_on()) else {
+        return;
+    };
+    let ctx = t.outbound(&context(tracker, ls, &[]));
+    let req = Request {
+        max_tokens: 1,
+        temperature: Some(0.0),
+        ..Request::chat(command_system(llm), vec![Message::user(ctx)])
+    };
+    let _ = aish_llm::complete(&t.ep, &req, off);
+}
+
 fn ask(
     t: &Target,
     tracker: &Arc<Mutex<BlockTracker>>,
@@ -434,23 +549,6 @@ fn ask(
     system: &str,
     sentence: bool,
 ) -> Result<Option<String>, aish_llm::Error> {
-    let (cwd, recent) = {
-        let tr = tracker.locked();
-        (
-            tr.cwd().to_owned(),
-            tr.blocks()
-                .last(5)
-                .map(|b| {
-                    format!(
-                        "$ {} (exit {})",
-                        b.command.lines().next().unwrap_or(""),
-                        super::context::exit_str(b.exit_code)
-                    )
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    let names = ls.names(&cwd);
     // a question line: the sentence after `? `, alone
     let typed = if job.prose {
         last_line(&job.line)
@@ -462,11 +560,7 @@ fn ask(
     let mut ctx = if sentence {
         String::new()
     } else {
-        format!(
-            "cwd: {cwd}\nrecent commands:\n{}\nfiles: {}\nLine so far:\n",
-            recent.join("\n"),
-            names.join(" ")
-        )
+        context(tracker, ls, &job.similar)
     };
     ctx.push_str(typed);
     let ctx = t.outbound(&ctx);
@@ -526,7 +620,7 @@ mod tests {
     fn command_names_come_from_the_known_ones() {
         let r = Resolver::default();
         assert_eq!(name("podm", &r), Name::Open, "not known yet");
-        assert!(fits("dock", "dockr ps", &r));
+        assert_eq!(safe("dock", "dockr ps", &r), Some("dockr ps"));
         let cmds = ["podman", "docker", "docker-compose", "cat", "catdoc", "jq"];
         r.set_path(cmds.iter().map(|c| (*c).into()).collect());
         let is = |l: &str| Name::Is(l.into());
@@ -546,16 +640,34 @@ mod tests {
         ] {
             assert_eq!(name(open, &r), Name::Open, "{open}");
         }
-        assert!(fits("ca", "cat a", &r) && !fits("ca", "cats a", &r));
-        assert!(fits("docker p", "docker ps", &r));
+        assert_eq!(safe("ca", "cat a", &r), Some("cat a"));
+        assert_eq!(safe("ca", "cats a", &r), None);
+        assert_eq!(safe("docker p", "docker ps", &r), Some("docker ps"));
+    }
+
+    #[test]
+    fn the_command_of_a_line() {
+        assert_eq!(same_command("docker exec -i"), Some("docker "));
+        assert_eq!(same_command("sudo systemctl re"), Some("sudo systemctl "));
+        assert_eq!(same_command("docker"), None);
+        assert_eq!(same_command("sudo sys"), None);
+        let h = MemHistory::parse("git a\nls\ngit b\ngit c\n");
+        assert_eq!(SharedHistory::new(h).recent("git ", 2), ["git b", "git c"]);
     }
 
     #[test]
     fn a_suggestion_does_not_destroy_data() {
         let r = Resolver::default();
-        assert!(!fits("git che", "git checkout -- .", &r));
-        assert!(fits("git che", "git checkout main", &r));
-        assert!(fits("rm -rf bu", "rm -rf build", &r), "the user's own");
+        let s = |line, full| safe(line, full, &r);
+        assert_eq!(s("git che", "git checkout -- ."), Some("git checkout"));
+        assert_eq!(s("git che", "git checkout main"), Some("git checkout main"));
+        assert_eq!(s("git checkout", "git checkout -- ."), None);
+        assert_eq!(s("ls &", "ls && rm -rf x"), Some("ls && rm"));
+        assert_eq!(
+            s("rm -rf bu", "rm -rf build"),
+            Some("rm -rf build"),
+            "the user's own"
+        );
     }
 
     #[test]
@@ -571,10 +683,7 @@ mod tests {
 
     #[test]
     fn lru_evicts_oldest() {
-        let mut l = Lru {
-            map: HashMap::new(),
-            order: VecDeque::new(),
-        };
+        let mut l = Lru::default();
         for i in 0..300 {
             l.put(format!("k{i}"), "v".into());
         }
