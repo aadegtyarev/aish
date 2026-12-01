@@ -125,7 +125,7 @@ const TOPICS: &[Topic] = &[
         scope: In::Session,
         text: "Without arguments: the current mode. For practising the reply language (language: in the config).",
         opts: &[
-            ("fix", "show a corrected version of a question with mistakes"),
+            ("fix", "with each question: a corrected version, or that it is correct"),
             ("on", "the same, and complete the question while you type"),
             ("off", "no coach (the default)"),
             SAVE,

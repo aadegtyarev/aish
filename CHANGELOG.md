@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- The language coach always shows its line: `✎ Better: …`, a green `✎ ✓ Correct`, or
+  `✎ Not checked: …` with the reason. It asks the `chat` model (was `complete`).
+
 ## [0.4.21] - 2026-12-01
 
 ### Added

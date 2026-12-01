@@ -287,16 +287,21 @@ provider, and a URL with a secret is refused. Page text reaches the model as dat
 ## Language coach
 
 Off by default (`coach:`, or `aish coach on|fix|off [--save]`). You practise the reply language
-(`language:`). With `fix`, when a question in that language has mistakes, one dim line comes with
-the answer:
+(`language:`). With `fix`, one line comes with the answer to every question you type:
 
 ```
 │ ✎ Better: How do I find the biggest files here?
 │ Use `du -ah . | sort -rh | head`...
 ```
 
-It is a small request to the `complete` model; the line appears before the answer or right after
-it, never inside it, and not at all if the model is slow. `on` also completes the question as grey
+| Line | Means |
+|---|---|
+| `✎ Better: …` (dim) | a corrected version |
+| `✎ ✓ Correct` (green) | nothing to correct (case and punctuation do not count) |
+| `✎ Not checked: …` (dim) | why: another language, a slow or unavailable model, an unusable reply |
+
+It is a small request to the `chat` model; the line appears before the answer or right after
+it, never inside it. A turn that is stopped or fails may have none. `on` also completes the question as grey
 text while you type.
 
 ## The `aish` command
@@ -436,7 +441,7 @@ What the dim signs mean:
 | `◆ deploy` | a skill was loaded |
 | `memory (-1 +2 lines)` | the model changed its notes |
 | `↪ ds · mellum unavailable` | a model failed, the next one answers |
-| `✎ Better: …` | the language coach's correction |
+| `✎ Better: …`, `✎ ✓ Correct`, `✎ Not checked: …` | the language coach |
 | ` ↑ aish 0.5.0 — aish update` | a new release |
 
 - **Right-edge hint.** A dim marker at the right edge of the input row: `?` normally, `[N] ?` with

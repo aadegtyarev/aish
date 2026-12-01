@@ -2796,7 +2796,7 @@ fn coach_on_completes_and_corrects_questions() {
 }
 
 #[test]
-fn coach_correction_comes_after_a_slow_answer_and_is_not_shown_when_pointless() {
+fn coach_line_comes_after_a_slow_answer_and_says_when_there_is_nothing_to_correct() {
     let home = TempDir::new().unwrap();
     let m = coach_mock();
     write_config(
@@ -2810,11 +2810,16 @@ fn coach_correction_comes_after_a_slow_answer_and_is_not_shown_when_pointless() 
     p.expect("Sure thing.").unwrap();
     p.expect("✎ Better: a slower one").unwrap();
     p.expect("E> ").unwrap();
-    for q in ["? sure ok", "? what does chmod 755 do", "? как дела"] {
+    for (q, line) in [
+        ("? sure ok", "✎ ✓ Correct"),
+        ("? what does chmod 755 do", "✎ ✓ Correct"),
+        ("? как дела", "✎ Not checked: not English"),
+    ] {
         settle();
         p.send_line(q).unwrap();
         let f = p.expect("E> ").unwrap();
-        assert!(!String::from_utf8_lossy(f.before()).contains("Better"));
+        let said = String::from_utf8_lossy(f.before()).into_owned();
+        assert!(said.contains(line) && !said.contains("Better"), "{said:?}");
     }
     let asked: Vec<_> = m
         .requests()

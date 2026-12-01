@@ -302,12 +302,14 @@ impl Renderer {
         self.route(buf, out);
     }
 
-    /// The language coach's correction: dim rows, wrapped like prose.
-    pub fn better(&self, text: &str, out: &mut Vec<u8>) {
-        for r in self.prose_rows(&format!("✎ Better: {}", text.replace(['`', '*'], ""))) {
+    /// The language coach's line, wrapped like prose: dim, or green when the
+    /// question is `good`.
+    pub fn coach(&self, text: &str, good: bool, out: &mut Vec<u8>) {
+        let style = if good { "32" } else { &self.dim };
+        for r in self.prose_rows(&format!("✎ {}", text.replace(['`', '*'], ""))) {
             out.extend_from_slice(b"\r\n");
             self.bar(out);
-            self.sgr(out, &self.dim);
+            self.sgr(out, style);
             out.extend_from_slice(&r);
             self.reset(out);
         }
@@ -651,10 +653,18 @@ mod tests {
     #[test]
     fn coach_line_is_dim_and_wrapped() {
         let mut out = Vec::new();
-        Renderer::new(&Theme::default(), 22).better("how do I `list` files", &mut out);
+        Renderer::new(&Theme::default(), 22).coach(
+            "Better: how do I `list` files",
+            false,
+            &mut out,
+        );
         let o = String::from_utf8(out).unwrap();
         assert!(o.contains("\x1b[2m✎ Better: how do I\x1b[0m"), "{o:?}");
         assert!(o.contains("\x1b[2mlist files\x1b[0m"), "{o:?}");
+        let mut out = Vec::new();
+        Renderer::new(&Theme::default(), 22).coach("✓ Correct", true, &mut out);
+        let o = String::from_utf8(out).unwrap();
+        assert!(o.contains("\x1b[32m✎ ✓ Correct\x1b[0m"), "{o:?}");
     }
 
     #[test]
