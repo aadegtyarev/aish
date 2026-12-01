@@ -96,6 +96,7 @@ Robustness rules:
 | Path | What |
 |---|---|
 | `src/lib.rs`, `pty.rs`, `term.rs` | start-up, the pty and the two pumps, terminal mode |
+| `src/proctitle.rs` | aish under the name of its foreground program (for tmux) |
 | `src/rc.bash` | the generated rc: prompt hooks, marks, job and env reports |
 | `src/blocks.rs`, `osc.rs`, `jobs.rs` | output parsing: blocks, marks, private OSC, the job table |
 | `src/editor/` | the Controller (`ctl.rs`), prompt detection (`scan.rs`), bash job-line filter, the Ctrl-Q overlay |

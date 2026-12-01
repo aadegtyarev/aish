@@ -231,6 +231,41 @@ fn tab_completes_path() {
 }
 
 #[test]
+fn tab_after_a_redirect_keeps_the_operator() {
+    let home = TempDir::new().unwrap();
+    let mut p = editor_session(&home, "");
+    p.expect("E> ").unwrap();
+    settle();
+    std::fs::write(home.path().join("redirected.txt"), "kept-the-operator").unwrap();
+    p.send("cat <~/redir").unwrap();
+    p.send("\t").unwrap();
+    p.expect("ected.txt").unwrap();
+    p.send("\r").unwrap();
+    p.expect("kept-the-operator").unwrap();
+    p.expect("E> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
+fn command_line_names_the_foreground_program() {
+    let home = TempDir::new().unwrap();
+    let mut p = editor_session(&home, "");
+    p.expect("E> ").unwrap();
+    settle();
+    let cmdline = format!("/proc/{}/cmdline", p.get_process().pid());
+    let own = std::fs::read(&cmdline).unwrap();
+    p.send("sleep 3\r").unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(std::fs::read(&cmdline).unwrap().starts_with(b"sleep\0"));
+    p.expect("E> ").unwrap();
+    settle();
+    assert_eq!(std::fs::read(&cmdline).unwrap(), own);
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
+#[test]
 fn type_ahead_during_command_runs_natively_once() {
     let home = TempDir::new().unwrap();
     let mut p = editor_session(&home, "");

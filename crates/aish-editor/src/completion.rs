@@ -24,12 +24,24 @@ pub struct Request {
     pub line: String,
     /// Byte offset in the buffer where the current word starts.
     pub word_start: usize,
+    /// The word is the target of a `<` or `>`: a file, whatever the command.
+    pub redirect: bool,
 }
 
 impl Request {
     /// The raw word being completed.
     pub fn cur(&self) -> &str {
         self.words.last().map_or("", String::as_str)
+    }
+
+    /// The same request for the command after the first word (`aish ssh x` as `ssh x`).
+    pub fn without_first(&self) -> Request {
+        let words = self.words[1..].to_vec();
+        Request {
+            line: words.join(" "),
+            words,
+            ..self.clone()
+        }
     }
 }
 
@@ -49,6 +61,7 @@ pub fn parse(text: &str, cursor: usize) -> Request {
     let mut quote: Option<char> = None;
     let mut cur_start: Option<usize> = None;
     let mut esc = false;
+    let mut redirect = false;
     for (i, c) in prefix.char_indices() {
         if esc {
             esc = false;
@@ -74,13 +87,21 @@ pub fn parse(text: &str, cursor: usize) -> Request {
             c if c.is_whitespace() => {
                 if let Some(s) = cur_start.take() {
                     words.push((s, i));
+                    redirect = false;
                 }
+            }
+            '<' | '>' => {
+                if let Some(s) = cur_start.take() {
+                    words.push((s, i));
+                }
+                redirect = true;
             }
             ';' | '|' | '&' | '(' | '`' => {
                 if let Some(s) = cur_start.take() {
                     words.push((s, i));
                 }
                 words.clear();
+                redirect = false;
                 seg_start = i + c.len_utf8();
             }
             _ => {
@@ -106,6 +127,7 @@ pub fn parse(text: &str, cursor: usize) -> Request {
         words: out,
         line: prefix[seg_start..].trim_start().to_owned(),
         word_start,
+        redirect,
     }
 }
 
@@ -127,13 +149,23 @@ pub fn unescape(raw: &str) -> String {
 }
 
 /// Text to put in the buffer for candidate `cand` replacing the raw word `cur`.
+/// What was typed stays as typed (`$HOME/`, `~`, quotes, escapes).
 pub fn quote(cand: &str, cur: &str, filenames: bool) -> String {
+    let typed = unescape(cur);
+    if let Some(rest) = cand.strip_prefix(&typed).filter(|_| !typed.is_empty()) {
+        let quoted = cur.starts_with(['\'', '"']);
+        return cur.to_owned() + &escape(rest, filenames && !quoted);
+    }
     if let Some(q) = cur.chars().next().filter(|c| matches!(c, '\'' | '"')) {
         let mut s = String::with_capacity(cand.len() + 1);
         s.push(q);
         s.push_str(cand);
         return s;
     }
+    escape(cand, filenames)
+}
+
+fn escape(cand: &str, filenames: bool) -> String {
     if !filenames {
         return cand.to_owned();
     }
@@ -257,11 +289,32 @@ mod tests {
     }
 
     #[test]
+    fn redirects() {
+        for (t, cur) in [("echo x >ga", "ga"), ("cat<ga", "ga"), ("a 2>> ", "")] {
+            let r = p(t);
+            assert_eq!((r.cur(), r.redirect), (cur, true), "{t}");
+        }
+        assert!(!p("cat < f x").redirect && !p("a > f; b").redirect);
+    }
+
+    #[test]
+    fn first_word_dropped() {
+        let r = p("aish ssh ho").without_first();
+        assert_eq!(
+            (r.words.join(" "), r.line.as_str()),
+            ("ssh ho".into(), "ssh ho")
+        );
+        assert_eq!(r.word_start, 9);
+    }
+
+    #[test]
     fn quoting() {
         assert_eq!(quote("my file", "my", true), "my\\ file");
         assert_eq!(quote("a$b", "a", true), "a\\$b");
         assert_eq!(quote("~/x y", "~", true), "~/x\\ y");
         assert_eq!(quote("my file", "\"my", true), "\"my file");
+        assert_eq!(quote("$HOME/a b", "$HOME/", true), "$HOME/a\\ b");
+        assert_eq!(quote("my dir/s x", "my\\ dir/s", true), "my\\ dir/s\\ x");
         assert_eq!(quote("--opt=1", "--", false), "--opt=1");
         assert_eq!(unescape("my\\ dir/s"), "my dir/s");
         assert_eq!(unescape("\"a b"), "a b");

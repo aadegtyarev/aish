@@ -348,6 +348,11 @@ impl BlockTracker {
         &self.state.blocks
     }
 
+    /// A command is running.
+    pub fn running(&self) -> bool {
+        self.state.run.is_some()
+    }
+
     /// `aish ssh` is running: the local aish must not intercept keys.
     pub fn passthrough(&self) -> bool {
         self.state.passthrough

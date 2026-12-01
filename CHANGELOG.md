@@ -9,6 +9,16 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-01
+
+### Fixed
+
+- `aish ssh` with an empty `XDG_RUNTIME_DIR` fell back to plain ssh ("Bad remote forwarding specification").
+- Tab: `>ga` lost its `>`, `$HOME/de` became `\$HOME/dev`; nothing was offered after an open quote, `\ `,
+  `~/x`, `<x`, `aish ssh` and `aish put`. A slow completion now has 2 s (was 0.3 s) before files are offered.
+- tmux (and anything that reads the terminal's foreground process) showed `aish` for every program
+  run in a session; now it shows the program itself.
+
 ## [0.4.15] - 2026-11-29
 
 ### Added
@@ -437,7 +447,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.15...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.16...HEAD
+[0.4.16]: https://github.com/aadegtyarev/aish/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/aadegtyarev/aish/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/aadegtyarev/aish/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/aadegtyarev/aish/compare/v0.4.12...v0.4.13

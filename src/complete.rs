@@ -3,6 +3,7 @@
 //! the pure helpers around it (quoting, filename fallback; word splitting is
 //! in aish-editor).
 
+use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -10,7 +11,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const TIMEOUT: Duration = Duration::from_millis(300);
+pub const TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RESTARTS: usize = 5;
 const RESTART_WINDOW: Duration = Duration::from_secs(60);
 
@@ -50,6 +51,14 @@ pub fn complete_files(cur: &str, cwd: &str) -> Candidates {
     }
 }
 
+/// A leading `$NAME/` as the variable's value.
+fn expand_var(p: &str) -> Cow<'_, str> {
+    p.strip_prefix('$')
+        .and_then(|r| r.split_once('/'))
+        .and_then(|(n, rest)| Some(format!("{}/{rest}", std::env::var(n).ok()?).into()))
+        .unwrap_or(p.into())
+}
+
 /// Sort, dedupe, cap; for file names mark directories with a trailing `/`.
 pub fn finish(reply: &mut Candidates, cwd: &str) {
     // bash-completion appends a space to candidates (with `-o nospace`).
@@ -69,7 +78,7 @@ pub fn finish(reply: &mut Candidates, cwd: &str) {
     reply.items.truncate(MAX_ITEMS);
     if reply.filenames {
         for it in &mut reply.items {
-            if !it.ends_with('/') && expand(it, cwd).is_dir() {
+            if !it.ends_with('/') && expand(&expand_var(it), cwd).is_dir() {
                 it.push('/');
             }
         }

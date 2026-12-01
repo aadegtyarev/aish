@@ -13,6 +13,7 @@ mod llm;
 mod module;
 mod modules;
 mod osc;
+mod proctitle;
 mod pty;
 mod resolve;
 mod shell;
@@ -217,8 +218,9 @@ pub fn run() -> Result<i32> {
     let ed_in = ed.clone().zip(wake_r);
     std::thread::spawn(move || pty::pump_input(stdin, m_in, is_tty, ed_in));
     let (done_tx, done_rx) = mpsc::channel();
+    let shell = child.id() as i32;
     std::thread::spawn(move || {
-        pty::pump_output(master, stdout, tracker, ed);
+        pty::pump_output(master, stdout, tracker, ed, shell);
         let _ = done_tx.send(());
     });
 

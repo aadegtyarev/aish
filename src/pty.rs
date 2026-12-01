@@ -16,7 +16,12 @@ use crate::blocks::BlockTracker;
 use crate::editor::ctl::{self, Input, Shared, ESC_WAIT, QUIET};
 use crate::editor::overlay;
 use crate::osc::Filter;
+use crate::proctitle::ProcTitle;
 use crate::task::Waker;
+
+/// How a just started command is waited for in the foreground.
+const STARTED_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+const STARTED_POLLS: u32 = 20;
 
 /// Spawn `cmd` on a fresh pty as session leader with the pty as controlling
 /// terminal. Returns the child and the master side.
@@ -190,6 +195,17 @@ pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(S
     }
 }
 
+/// A command that has just started may not be in the foreground yet, and a silent one
+/// (`sleep`) will not bring another chunk: look again for a moment, until there is output.
+fn follow_foreground(t: &mut ProcTitle, master: &File, running: bool) {
+    for _ in 0..STARTED_POLLS {
+        let found = nix::unistd::tcgetpgrp(master).map_or(true, |p| t.follow(p.as_raw()));
+        if found || !running || readable(master, STARTED_POLL) {
+            return;
+        }
+    }
+}
+
 /// Pty -> terminal. Each chunk is forwarded first (minus private OSCs), and
 /// only then fed to the block tracker, so parsing never delays display.
 pub fn pump_output(
@@ -197,7 +213,9 @@ pub fn pump_output(
     mut stdout: File,
     tracker: Arc<Mutex<BlockTracker>>,
     ed: Option<Shared>,
+    shell: i32,
 ) {
+    let mut title = ProcTitle::new(shell);
     let mut armed = false;
     let mut seen_blocks = 0u64;
     let mut buf = vec![0u8; 64 * 1024];
@@ -226,7 +244,7 @@ pub fn pump_output(
         };
         // While the overlay is open the chunk waits here (the app blocks on
         // its next write); nothing is lost.
-        let _busy = gate.as_ref().map(|g| g.enter());
+        let busy = gate.as_ref().map(|g| g.enter());
         out.clear();
         filter.filter(&buf[..n], &mut out);
         if let Some(c) = &ed {
@@ -256,8 +274,10 @@ pub fn pump_output(
         }
         let mut jobs_news = None;
         let mut empty_prompt = false;
+        let mut running = false;
         let finished = tracker.lock().ok().and_then(|mut t| {
             t.feed(&buf[..n]);
+            running = t.running();
             jobs_news = t.take_job_update();
             empty_prompt = t.take_empty_prompt();
             let total = t.blocks().total();
@@ -277,6 +297,10 @@ pub fn pump_output(
         }
         if let (true, Some(c)) = (empty_prompt, &ed) {
             ctl::with(c, (), |g| g.on_empty_prompt());
+        }
+        drop(busy);
+        if let Some(t) = &mut title {
+            follow_foreground(t, &master, running);
         }
     }
 }

@@ -32,9 +32,14 @@ impl CompletionSource for Bash {
                 .map(|t| t.cwd().to_owned())
                 .unwrap_or_default();
             let cwd = if cwd.is_empty() { ".".to_owned() } else { cwd };
+            let cur = req.cur();
+            // bash's completion functions do not see through quotes and `~` outside readline
+            let quoted = cur.contains(['\'', '"', '\\']) || cur.starts_with('~');
             let mut cands = sidecar
+                .filter(|_| !req.redirect)
                 .and_then(|s| s.complete(&req, &cwd, TIMEOUT))
-                .unwrap_or_else(|| complete_files(req.cur(), &cwd));
+                .filter(|c| !(quoted && c.items.is_empty()))
+                .unwrap_or_else(|| complete_files(cur, &cwd));
             finish(&mut cands, &cwd);
             reply.send(cands);
         });
@@ -58,6 +63,10 @@ impl CompletionSource for WithLlm {
         };
         if !ours || req.words.len() < 2 {
             return self.inner.complete(req, reply);
+        }
+        // `aish ssh host`, `aish put file`: as the plain command
+        if req.words.len() > 2 && matches!(req.words[1].as_str(), "ssh" | "put") {
+            return self.inner.complete(&req.without_first(), reply);
         }
         let cur = req.cur();
         let items: Vec<String> = match req.words.len() {

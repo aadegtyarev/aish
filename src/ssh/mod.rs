@@ -108,7 +108,9 @@ impl Master {
     /// Log in with the user's own ssh and arguments (the password prompt, if
     /// any, is the normal one); `Err` is ssh's exit code.
     fn start(args: &[String], host: &str) -> Result<Master, i32> {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(|| "/tmp".into(), PathBuf::from);
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|d| !d.is_empty())
+            .map_or_else(|| "/tmp".into(), PathBuf::from);
         let base = dir.join(format!("aish-ssh-{}", std::process::id()));
         let m = Master {
             sock: base.clone(),
