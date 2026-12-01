@@ -254,6 +254,47 @@ fn an_aish_left_running_keeps_the_files_and_the_binary() {
     assert!(!e.cache().exists(), "the last one out cleans up");
 }
 
+/// After a session with `args`: only the binary is left on the server.
+fn only_the_binary_is_left(e: &Env, args: &[&str]) {
+    laptop_mode_line(e, args);
+    assert!(e.cache().join("bin/aish").exists());
+    let dirs = std::fs::read_dir(e.cache()).unwrap().flatten();
+    let names: Vec<_> = dirs.map(|f| f.file_name()).collect();
+    assert_eq!(names.len(), 2, "the laptop's files are gone: {names:?}");
+}
+
+#[test]
+fn keep_adds_the_host_and_leaves_the_binary() {
+    let e = Env::new("ssh: {memory: on}\n");
+    only_the_binary_is_left(&e, &["--keep", "me@box"]);
+    let cfg = std::fs::read_to_string(e.cfg().join("config.yaml")).unwrap();
+    assert!(cfg.contains("ssh: {memory: on, keep: [box]}"), "{cfg}");
+    let copies = e.log().matches("chmod 700").count();
+    only_the_binary_is_left(&e, &["box"]);
+    assert_eq!(
+        e.log().matches("chmod 700").count(),
+        copies,
+        "not copied again"
+    );
+    laptop_mode_line(&e, &["other"]);
+    assert!(!e.cache().exists(), "other hosts are cleaned");
+}
+
+#[test]
+fn clean_off_leaves_the_binary_everywhere() {
+    only_the_binary_is_left(&Env::new("ssh: {clean: off}\n"), &["box"]);
+}
+
+#[test]
+fn keep_says_when_the_config_cannot_be_edited() {
+    let e = Env::new("ssh:\n  keep:\n    - nas\n");
+    let said = laptop_mode_line(&e, &["--keep", "box"]);
+    assert!(
+        said.contains("cannot add box to ssh: keep · add it by hand"),
+        "{said:?}"
+    );
+}
+
 #[test]
 fn what_cannot_be_taken_stays_on_the_server() {
     let e = Env::new("");

@@ -184,13 +184,15 @@ pub fn leave(m: &Master, dir: &str) -> Result<(), String> {
 
 /// After everything was taken: remove the laptop's dir and the binary, unless
 /// another session of this laptop is connected or any aish from the cache still
-/// runs (a tmux pane, another laptop's session). Other laptops' dirs stay.
-pub fn clean(m: &Master, dir: &str) -> Result<(), String> {
+/// runs (a tmux pane, another laptop's session). Other laptops' dirs stay; with
+/// `keep` so does the binary.
+pub fn clean(m: &Master, dir: &str, keep: bool) -> Result<(), String> {
+    let binary = if keep { "" } else { "rm -rf aish-* bin; " };
     let script = format!(
         "cd ~/.cache/aish 2>/dev/null || exit 0; \
          for g in {dir}/gw/*; do [ ! -e \"$g\" ] || exit 0; done; \
          ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF -e \"-> $(pwd -P)/aish-\" && exit 0; \
-         rm -rf {dir} aish-* bin; cd .. && rmdir aish 2>/dev/null; true"
+         rm -rf {dir}; {binary}cd .. && rmdir aish 2>/dev/null; true"
     );
     m.run(&script, b"").map(|_| ())
 }

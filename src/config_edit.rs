@@ -4,6 +4,10 @@
 //! file does not have the expected shape (the caller then applies the change
 //! for the session only).
 
+use std::path::Path;
+
+use crate::config::Config;
+
 fn indent(l: &str) -> usize {
     l.len() - l.trim_start_matches(' ').len()
 }
@@ -306,6 +310,27 @@ pub fn set_role(src: &str, profile: Option<&str>, role: &str, refs: &[String]) -
         }
     }
     Some(join(&lines))
+}
+
+/// Make `items` the list `name` inside the top-level mapping `top`.
+pub fn set_nested_list(src: &str, top: &str, name: &str, items: &[String]) -> Option<String> {
+    let items: Vec<String> = items.iter().map(|s| scalar(s)).collect();
+    set_nested(src, top, name, &format!("[{}]", items.join(", ")))
+}
+
+/// Apply `edit` to the config file `path`; written only if the result parses
+/// and `check` holds. False: nothing was changed.
+pub fn save(
+    path: &Path,
+    edit: impl FnOnce(&str) -> Option<String>,
+    check: impl FnOnce(&Config) -> bool,
+) -> bool {
+    let Ok(src) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Some(new) = edit(&src) else { return false };
+    Config::parse(&new).is_ok_and(|c| check(&c))
+        && crate::fsio::write_atomic(path, &new, None).is_ok()
 }
 
 /// Set the active profile (`profile:`), adding the key when missing.

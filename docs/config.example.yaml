@@ -135,11 +135,14 @@ roles:
 # question while you type). `aish coach on|fix|off --save`.
 # coach: off
 
-# `aish ssh`: hosts that always get the laptop's models, memory.md kept off servers, and
-# `ssh` meaning `aish ssh` in aish's shells.
+# `aish ssh`: hosts that always get the laptop's models, memory.md kept off servers, aish's binary
+# left on servers on exit (on every one, or on `keep` hosts), and `ssh` meaning `aish ssh` in
+# aish's shells.
 # ssh:
 #   local: [nas, web1]
 #   memory: off
+#   clean: off
+#   keep: [nas]
 #   alias: off
 
 # Editor modules to load: history, highlight, completion, model. Default: all.

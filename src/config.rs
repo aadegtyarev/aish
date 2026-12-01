@@ -282,7 +282,7 @@ pub struct Config {
 }
 
 /// `ssh:` section: `alias: on` defines `alias ssh='aish ssh'`; `memory: off`
-/// keeps the laptop's memory.md off the server.
+/// keeps the laptop's memory.md off the server; `clean: off` leaves the binary there on exit.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SshCfg {
     #[serde(default, deserialize_with = "switch")]
@@ -292,9 +292,18 @@ pub struct SshCfg {
     /// Hosts that always get this machine's models, even if the server has its own aish.
     #[serde(default)]
     pub local: Vec<String>,
+    #[serde(default, deserialize_with = "switch")]
+    pub clean: Option<bool>,
+    /// Hosts where the binary stays even with `clean` on.
+    #[serde(default)]
+    pub keep: Vec<String>,
 }
 
 impl SshCfg {
+    pub fn clean_on(&self) -> bool {
+        self.clean != Some(false)
+    }
+
     pub fn alias_on(&self) -> bool {
         self.alias == Some(true)
     }

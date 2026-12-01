@@ -17,6 +17,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use crate::config::{self, Config};
+use crate::config_edit;
 use crate::fsio::{sha256_hex, write_atomic};
 use crate::llm::help;
 use crate::shell::quote;
@@ -40,6 +41,7 @@ const MUX: [&str; 2] = ["-o", "ClearAllForwardings=yes"];
 struct Parsed {
     install: bool,
     local: bool,
+    keep: bool,
     ssh: Vec<String>,
     dest: Option<String>,
 }
@@ -53,6 +55,7 @@ fn parse(args: &[String]) -> Parsed {
         match a.as_str() {
             "--install" => p.install = true,
             "--local" => p.local = true,
+            "--keep" => p.keep = true,
             _ => {
                 p.ssh.push(a.clone());
                 let flags = match a.strip_prefix('-') {
@@ -334,8 +337,8 @@ fn passthrough_mark() {
     let _ = std::io::stdout().flush();
 }
 
-/// `host` (as typed, or without `user@`) is in `ssh: {local: [...]}`.
-fn in_local_list(list: &[String], host: &str) -> bool {
+/// `host` (as typed, or without `user@`) is in `ssh: {local: [...]}` or `keep`.
+fn in_list(list: &[String], host: &str) -> bool {
     let short = host.rsplit('@').next().unwrap_or(host);
     list.iter().any(|h| h == host || h == short)
 }
@@ -368,7 +371,7 @@ fn own_session(
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
-        .is_some_and(|c| in_local_list(&c.ssh.local, &m.host));
+        .is_some_and(|c| in_list(&c.ssh.local, &m.host));
     if force_local || listed {
         return Ok(None);
     }
@@ -378,6 +381,26 @@ fn own_session(
     crate::term::note(&mode_line(m.short(), true));
     passthrough_mark();
     Ok(Some(m.tty(&format!("AISH_LOGIN=1 exec {}", quote(&path)))))
+}
+
+/// `--keep`: the host goes to `ssh: {keep: [...]}` unless it is there already.
+fn keep_host(path: &Path, cfg: &Config, m: &Master) {
+    if in_list(&cfg.ssh.keep, &m.host) {
+        return;
+    }
+    let host = m.short();
+    let mut list = cfg.ssh.keep.clone();
+    list.push(host.to_owned());
+    let saved = config_edit::save(
+        path,
+        |s| config_edit::set_nested_list(s, "ssh", "keep", &list),
+        |c| c.ssh.keep == list,
+    );
+    crate::term::note(&if saved {
+        format!("{host} added to ssh: keep")
+    } else {
+        format!("cannot add {host} to ssh: keep · add it by hand")
+    });
 }
 
 /// The gateway the server's aish reaches the laptop's models through: the
@@ -400,10 +423,10 @@ fn start_gateway(m: &Master, cfg: &Config) -> Result<(u16, String), String> {
 }
 
 /// The interactive session; `Err` means plain ssh instead (nothing started).
-/// The server's own aish is used when it has one, unless `force_local`
-/// (`--local`) or the host is in `ssh: {local}`; else the laptop's models,
+/// The server's own aish is used when it has one, unless `--local` is given
+/// or the host is in `ssh: {local}`; else the laptop's models,
 /// memory and skills. The remote aish is a login shell, like a real ssh login.
-fn session(m: &Master, force_local: bool) -> Result<i32, String> {
+fn session(m: &Master, p: &Parsed) -> Result<i32, String> {
     let cfg_path = config::config_path().ok_or("no HOME")?;
     let src = std::fs::read_to_string(&cfg_path).ok();
     let cfg = src
@@ -411,12 +434,16 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
         .map(Config::parse)
         .transpose()
         .map_err(|e| e.to_string());
-    if let Some(code) = own_session(m, force_local, &cfg)? {
+    if let Some(code) = own_session(m, p.local, &cfg)? {
         return Ok(code);
     }
     let (src, cfg) = src.zip(cfg?).ok_or("no aish config to share")?;
     let cfg_dir = cfg_path.parent().unwrap_or(Path::new("."));
     let memory = cfg.ssh.memory_on();
+    let keep = p.keep || !cfg.ssh.clean_on() || in_list(&cfg.ssh.keep, &m.host);
+    if p.keep {
+        keep_host(&cfg_path, &cfg, m);
+    }
     let bin = format!("~/.cache/aish/aish-{VER}");
     install_binary(m, &bin, true)?;
     // `aish` on the PATH of the session (and of a tmux started in it)
@@ -443,7 +470,7 @@ fn session(m: &Master, force_local: bool) -> Result<i32, String> {
     let done = pulled.and_then(|all| {
         left?;
         if all {
-            sync::clean(m, &dir)?;
+            sync::clean(m, &dir, keep)?;
         }
         Ok(())
     });
@@ -497,7 +524,7 @@ pub fn run(args: &[OsString]) -> i32 {
     if p.install {
         return install(&m);
     }
-    match session(&m, p.local) {
+    match session(&m, &p) {
         Ok(c) => c,
         Err(e) => {
             crate::term::note(&format!("aish ssh: {e} · plain ssh"));
@@ -575,6 +602,8 @@ mod tests {
         let p = parse(&args("-F cfg --local host"));
         assert_eq!((p.local, p.dest.as_deref()), (true, Some("host")));
         assert_eq!(p.ssh, args("-F cfg host"), "--local does not reach ssh");
+        let p = parse(&args("--keep -A host"));
+        assert!(p.keep && p.ssh == args("-A host"));
         let p = parse(&args("-p 22 --install -A host"));
         assert!(p.install);
         assert_eq!(p.ssh, args("-p 22 -A host"));
@@ -588,11 +617,11 @@ mod tests {
     }
 
     #[test]
-    fn local_list_matches_host_or_user_at_host() {
+    fn host_list_matches_host_or_user_at_host() {
         let l = vec!["nas".to_string(), "bob@web1".to_string()];
-        assert!(in_local_list(&l, "nas") && in_local_list(&l, "root@nas"));
-        assert!(in_local_list(&l, "bob@web1") && !in_local_list(&l, "web1"));
-        assert!(!in_local_list(&l, "nas2") && !in_local_list(&[], "nas"));
+        assert!(in_list(&l, "nas") && in_list(&l, "root@nas"));
+        assert!(in_list(&l, "bob@web1") && !in_list(&l, "web1"));
+        assert!(!in_list(&l, "nas2") && !in_list(&[], "nas"));
     }
 
     #[test]

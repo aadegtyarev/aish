@@ -268,23 +268,14 @@ fn profile_lines(llm: &Llm, name: Option<&str>) -> Vec<Ln> {
     }
 }
 
-/// Apply `edit` to the config file text; written only if the result parses
-/// and `check` holds. False: nothing was changed.
+/// `config_edit::save` on the session's config file.
 fn persist(
     llm: &Llm,
     edit: impl FnOnce(&str) -> Option<String>,
     check: impl FnOnce(&Config) -> bool,
 ) -> bool {
-    let Some(path) = llm.path() else { return false };
-    let Ok(src) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let Some(new) = edit(&src) else { return false };
-    match Config::parse(&new) {
-        Ok(c) if check(&c) => {}
-        _ => return false,
-    }
-    crate::fsio::write_atomic(path, &new, None).is_ok()
+    llm.path()
+        .is_some_and(|p| crate::config_edit::save(p, edit, check))
 }
 
 /// Write `run: <mode>` to the config; false if the file's shape does not allow it.

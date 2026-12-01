@@ -345,6 +345,7 @@ Linux (x86_64, aarch64 or armv7). In this section, **the laptop** is the machine
 ```
 aish ssh -p 2222 me@nas            # a login with aish on nas
 aish ssh --local nas               # the laptop's models even if nas has its own aish
+aish ssh --keep nas                # leave the binary on nas on exit
 aish ssh --install nas             # install aish on nas and run its `aish init`
 ```
 
@@ -388,7 +389,10 @@ whoever can write there gets files applied on the laptop at the next connect (li
 files from `~/.cache/aish`. They stay while another session of the laptop is connected or an aish
 started from there still runs (a tmux pane, another laptop's session); when the connection broke; or
 when something there could not be taken. The next clean exit removes them. Other laptops' files are
-never touched. The next login copies the binary (about 7 MB) again.
+never touched. The next login copies the binary (about 7 MB) again, unless it was left there:
+`aish ssh --keep nas` adds `nas` to `ssh: {keep: [...]}` (one dim line says so) and the binary stays
+on it from then on; `ssh: {clean: off}` leaves it on every server. The laptop's files are removed
+either way. To undo, edit the config: the next clean exit removes the binary.
 
 **Files to the laptop.** On the server, `aish put FILE...` works only in a session with the laptop's models. It
 sends files (up to 512 MiB each) to `<Downloads>/aish/<host>/` on the laptop (the XDG download
@@ -406,7 +410,8 @@ If something fails on the way (unsupported architecture, no bash 4.4+), one dim 
 plain `ssh` runs over the same connection.
 
 **Settings** (`ssh:`): `local` lists hosts that always get the laptop's models, `memory: off` keeps
-memory.md off servers, `alias: on` makes `ssh` mean `aish ssh` in aish's shells.
+memory.md off servers, `clean: off` leaves the binary on servers on exit, `keep` lists hosts where
+it stays with `clean: on` (the default), `alias: on` makes `ssh` mean `aish ssh` in aish's shells.
 
 `aish ssh --install host` puts the same binary at `~/.local/bin/aish` on the server and runs
 `aish init` there; its models are autodetected and nothing is copied from the laptop. A rerun

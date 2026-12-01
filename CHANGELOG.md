@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `aish ssh --keep host` leaves the binary on that host on exit (it adds the host to `ssh: {keep: [...]}`);
+  `ssh: {clean: off}` leaves it on every server. The laptop's files are removed as before.
+
 ## [0.4.19] - 2026-12-01
 
 ### Fixed

@@ -227,13 +227,14 @@ const TOPICS: &[Topic] = &[
         args: "[options] host",
         desc: "ssh with aish on the server",
         scope: In::Program,
-        text: "Logs in with your own ssh and starts aish there; nothing has to be installed on the server (Linux, bash 4.4+). If the server has its own aish with a config, its models are used; otherwise this machine's, and the API keys stay here. With this machine's models, memory.md and skills are synced, aish put sends files both ways, and on exit aish removes itself from the server. With a remote command or no terminal it is plain ssh.",
+        text: "Logs in with your own ssh and starts aish there; nothing has to be installed on the server (Linux, bash 4.4+). If the server has its own aish with a config, its models are used; otherwise this machine's, and the API keys stay here. With this machine's models, memory.md and skills are synced, aish put sends files both ways, and on exit aish removes itself from the server (see --keep). With a remote command or no terminal it is plain ssh.",
         opts: &[
             ("--local", "this machine's models even if the server has its own aish"),
+            ("--keep", "leave aish's binary on this host on exit, from now on (adds it to ssh: keep)"),
             ("--install", "install or update aish on the server (~/.local/bin) and run its aish init"),
             ("ssh options", "any of ssh's own: -p port, -i key, -J jump, -A, -L, -o ...; see man ssh"),
             ("host", "[user@]host or a Host from ~/.ssh/config; options go before it"),
-            ("config ssh:", "local: [hosts] = always --local; memory: off = memory.md stays here; alias: on = ssh means aish ssh"),
+            ("config ssh:", "local: [hosts] = always --local; memory: off = memory.md stays here; clean: off = the binary stays on every server; keep: [hosts] = only there; alias: on = ssh means aish ssh"),
         ],
         examples: &[
             ("aish ssh nas", "log in"),
