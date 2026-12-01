@@ -1,7 +1,7 @@
 //! The `aish <subcommand>` entry points that run outside the shell.
 
-use crate::llm::cmd;
 use crate::llm::Llm;
+use crate::llm::{cmd, help};
 
 /// Real CLI subcommands. Only these exact first arguments are ours; returns
 /// the exit code, or None to let bash handle the arguments.
@@ -15,18 +15,19 @@ pub fn dispatch(args: &[std::ffi::OsString]) -> Option<i32> {
             Some(st.ok().and_then(|s| s.code()).unwrap_or(0))
         }
         "--help" if args.len() == 1 => {
-            println!(
-                "aish {}: bash with a line editor and LLM help\n\n  aish                       start the shell\n  aish status                models and whether they answer\n  aish models                list models\n  aish model [role] <model>  switch model and save\n  aish profile [name]        profiles, switch\n  aish config                open the config\n  aish init                  set up launch and models (--remove undoes)\n  aish update                install the latest release (--check: only look)\n  aish ssh [options] host    ssh with aish on the server\n  aish put <file>...         on an aish ssh server: send files to the laptop\n  aish help                  all commands\n\nOther arguments go to bash. In a session: aish help for all commands.",
-                env!("CARGO_PKG_VERSION")
-            );
+            println!("{}", help::program());
             Some(0)
         }
         // A file of that name in the cwd means bash semantics (`bash status`).
-        "status" | "config" | "init" | "update" | "help" | "models" | "model" | "profile"
-        | "ssh" | "put"
-            if std::path::Path::new(a).exists() =>
+        _ if help::topic(a).is_some() && std::path::Path::new(a).exists() => None,
+        _ if help::topic(a).is_some()
+            && args
+                .get(1)
+                .and_then(|x| x.to_str())
+                .is_some_and(help::is_flag) =>
         {
-            None
+            println!("{}", help::text(a));
+            Some(0)
         }
         "help" | "models" | "model" | "profile" => {
             let mut line = String::from("aish");

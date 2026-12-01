@@ -215,7 +215,7 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
         .iter()
         .any(|f| !["--remove", "--yes", "ssh"].contains(&f.as_str()))
     {
-        eprintln!("aish init [ssh] [--remove] [--yes]");
+        eprintln!("{}", crate::llm::help::text("init"));
         return 2;
     }
     let has = |flag: &str| flags.iter().any(|f| f == flag);

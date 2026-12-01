@@ -17,11 +17,11 @@ use std::sync::Arc;
 
 use crate::config::{self, Config};
 use crate::fsio::{sha256_hex, write_atomic};
+use crate::llm::help;
 use crate::shell::quote;
 use crate::update;
 
 const VER: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "usage: aish ssh [ssh options] host    ssh with aish on the server\n       aish ssh --local host              the laptop's models even if the server has its own aish\n       aish ssh --install host            install aish on the server (its own config)";
 /// ssh options that take a value.
 const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 /// ssh options that mean "not an interactive login": plain ssh.
@@ -462,13 +462,13 @@ pub fn run(args: &[OsString]) -> i32 {
         .collect();
     let p = parse(&args);
     if p.ssh.is_empty() {
-        println!("{USAGE}");
+        println!("{}", help::text("ssh"));
         return 2;
     }
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let Some(host) = p.dest.as_deref().filter(|_| tty) else {
         if p.install {
-            eprintln!("aish ssh --install: needs a host and a terminal\n{USAGE}");
+            eprintln!("aish ssh --install: needs a host and a terminal · aish ssh --help");
             return 2;
         }
         return exec_plain(&p.ssh);

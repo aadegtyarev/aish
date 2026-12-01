@@ -71,6 +71,10 @@ line is typed into bash (`line\r`), so history, PS2 and everything else stay nat
 before the switch, `TERM=dumb`, `AISH_EDITOR=0`, or a running program (vim, ssh) is plain
 passthrough. Output arriving while editing makes bash repaint its prompt and the line is redrawn.
 
+**Language.** Everything aish itself prints (help, hints, notices, errors) and the docs, comments and
+commit messages are in English. Other languages appear only in test data, quoted output of other
+programs, and the model's replies (`language:`).
+
 Robustness rules:
 
 - aish's OSC 133 marks carry a per-session nonce (`aish=<id>`), so marks of foreign shells (ssh,

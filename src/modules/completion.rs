@@ -8,7 +8,7 @@ use aish_editor::Plugin;
 
 use crate::blocks::BlockTracker;
 use crate::complete::{complete_files, finish, Sidecar, TIMEOUT};
-use crate::llm::cmd::sub_names;
+use crate::llm::help;
 use crate::llm::Llm;
 use crate::module::Env;
 
@@ -70,7 +70,10 @@ impl CompletionSource for WithLlm {
         }
         let cur = req.cur();
         let items: Vec<String> = match req.words.len() {
-            2 => sub_names().map(str::to_owned).collect(),
+            // the program's own commands too, but not after the short form
+            2 if req.words[0] == "aish" => help::names().map(str::to_owned).collect(),
+            2 => help::session_names().map(str::to_owned).collect(),
+            3 if req.words[1] == "help" => help::names().map(str::to_owned).collect(),
             3 if matches!(req.words[1].as_str(), "chat" | "complete") => self
                 .llm
                 .config()

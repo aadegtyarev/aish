@@ -14,6 +14,7 @@ pub mod convo;
 pub mod find;
 pub mod firstrun;
 pub mod hard;
+pub mod help;
 pub mod judge;
 mod lex;
 pub mod mask;

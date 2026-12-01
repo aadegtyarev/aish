@@ -5,42 +5,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::help::{self, help_lines, session_names, topic};
 use super::{Llm, Locked, Target};
 use crate::config::{Coach, Config, RunMode, Setting};
-
-/// Subcommands with the short description shown in completion hints.
-pub const SUBS: &[(&str, &str)] = &[
-    ("status", "model status"),
-    ("chat", "switch the chat model"),
-    ("complete", "switch the suggestion model"),
-    ("model", "switch a role's model"),
-    ("models", "list models"),
-    ("profile", "profiles"),
-    ("on", "turn suggestions on"),
-    ("off", "turn suggestions off"),
-    ("config", "open the config"),
-    ("memory", "edit the model's memory"),
-    ("init", "set up launch and models"),
-    ("help", "list commands"),
-    ("run", "may the model run commands"),
-    ("coach", "language coach"),
-    ("tools", "tools on/off"),
-    ("find", "search commands and output"),
-    ("skills", "list skills, edit one"),
-];
-
-pub fn sub_names() -> impl Iterator<Item = &'static str> {
-    SUBS.iter().map(|s| s.0)
-}
 
 /// `aish` or `aish <subcommand, or a one-letter typo of one> ...`; anything
 /// else (`aish -c ...`, `aish script.sh`) is a real command.
 pub fn is_aish_line(s: &str) -> bool {
     let mut w = s.split_whitespace();
-    let near = |x: &str| x.chars().count() >= 3 && sub_names().any(|c| edit_distance(x, c) == 1);
+    let near =
+        |x: &str| x.chars().count() >= 3 && session_names().any(|c| edit_distance(x, c) == 1);
     w.next() == Some("aish")
         && w.next()
-            .is_none_or(|x| x == "-h" || sub_names().any(|c| c == x) || near(x))
+            .is_none_or(|x| x == "-h" || session_names().any(|c| c == x) || near(x))
 }
 
 /// The configured short form (`ai` by default): every line that starts with
@@ -104,7 +81,8 @@ fn did_you_mean(w: &str, cands: &[&str], fallback: &str) -> String {
 #[derive(Debug, PartialEq)]
 pub enum Cmd {
     Status,
-    Help,
+    /// `help [command]`, `<command> --help`
+    Help(Option<&'static help::Topic>),
     Models,
     /// `model <role> <ref>` (also `chat <ref>`, `complete <ref>`, `model <ref>`).
     Model(String, String),
@@ -130,6 +108,13 @@ pub enum Cmd {
 
 pub fn parse(line: &str) -> Cmd {
     let w: Vec<&str> = line.split_whitespace().collect();
+    match w[..] {
+        [_, "help", c] | [_, c, "-h" | "--help"] if topic(c).is_some() => {
+            return Cmd::Help(topic(c))
+        }
+        [_, "help", c] if !help::is_flag(c) => return Cmd::Unknown(c.into()),
+        _ => {}
+    }
     match (w.get(1).copied(), w.get(2).copied(), w.get(3).copied()) {
         (Some("status"), ..) => Cmd::Status,
         (Some("on"), ..) => Cmd::Suggest(true),
@@ -160,10 +145,9 @@ pub fn parse(line: &str) -> Cmd {
             let first = a.first().map(|x| (**x).to_owned());
             Cmd::Tools(first.map(|n| (n, a.get(1).map(|x| (**x).to_owned()))), save)
         }
-        (None, ..)
-        | (Some("help" | "-h" | "--help"), ..)
-        | (Some("chat" | "complete" | "model"), None, _) => Cmd::Help,
-        (Some(w), ..) => Cmd::Unknown(w.into()),
+        (None, ..) | (Some("help" | "-h" | "--help"), ..) => Cmd::Help(None),
+        // a model is missing, or the aish program's own command after `ai`
+        (Some(w), ..) => topic(w).map_or_else(|| Cmd::Unknown(w.into()), |t| Cmd::Help(Some(t))),
     }
 }
 
@@ -179,82 +163,6 @@ impl Ln {
 
 fn chars(s: &str) -> usize {
     s.chars().count()
-}
-
-/// `head — description`, the description wrapped under the head, indented.
-fn help_rows(head: &str, desc: &str, w: usize) -> Vec<Ln> {
-    let mut rows = Vec::new();
-    let mut cur = format!(" — {}", desc.split(' ').next().unwrap_or(""));
-    let mut room = w.saturating_sub(chars(head));
-    for word in desc.split(' ').skip(1) {
-        if chars(&cur) + 1 + chars(word) > room {
-            rows.push(std::mem::take(&mut cur));
-            room = w.saturating_sub(2);
-            cur = format!("  {word}");
-            continue;
-        }
-        cur.push(' ');
-        cur.push_str(word);
-    }
-    rows.push(cur);
-    rows.into_iter()
-        .enumerate()
-        .map(|(i, r)| {
-            if i == 0 {
-                Ln(head.into(), r)
-            } else {
-                Ln::dim(r)
-            }
-        })
-        .collect()
-}
-
-const HELP: &[(&str, &str)] = &[
-    ("status", "models and whether they answer"),
-    ("models", "list models"),
-    ("model [role] <model>", "switch model and save"),
-    ("chat|complete <model>", "same for a role"),
-    ("profile [name]", "profiles, switch"),
-    (
-        "run [ask|judge|off]",
-        "may the model run commands; --save keeps it",
-    ),
-    (
-        "coach [on|fix|off]",
-        "language coach: fix = corrections, on = + word completion; --save keeps it",
-    ),
-    ("tools [name on|off]", "switch tools; --save keeps it"),
-    ("find <text>", "search commands and output"),
-    ("on | off", "suggestions"),
-    ("config", "open the config"),
-    ("memory", "edit the model's memory"),
-    ("skills [name]", "list skills, edit one"),
-    ("init", "set up launch and models"),
-    ("update", "install the latest release"),
-    ("ssh [options] host", "ssh with aish on the server"),
-    (
-        "put <file>...",
-        "on an aish ssh server: send files to the laptop",
-    ),
-    ("help", "this help"),
-];
-
-pub fn help_lines(w: usize, prefix: char) -> Vec<Ln> {
-    let mut v = vec![Ln::dim("aish + command:")];
-    for (h, d) in HELP {
-        v.extend(help_rows(h, d, w));
-    }
-    v.push(Ln::dim("at the prompt:"));
-    v.extend(form_lines(w, prefix));
-    v
-}
-
-/// The prefix forms (`?h`), fitted to the width like the rest of the help.
-pub fn form_lines(w: usize, prefix: char) -> Vec<Ln> {
-    super::prefix::forms(prefix)
-        .iter()
-        .flat_map(|(h, d)| help_rows(h, d, w))
-        .collect()
 }
 
 /// Models by provider: alias, id (dim, cut with `…`), roles using it.
@@ -582,7 +490,8 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
             llm.set_suggest(*on);
             vec![Ln::dim(format!("suggestions: {}", on_off(*on)))]
         }
-        Cmd::Help => help_lines(width, llm.prefix()),
+        Cmd::Help(None) => help_lines(width, llm.prefix()),
+        Cmd::Help(Some(t)) => t.lines(width),
         Cmd::Models => models_lines(llm, width),
         Cmd::Model(role, r) => set_model(llm, role, r),
         Cmd::Profile(n) => profile_lines(llm, n.as_deref()),
@@ -591,7 +500,7 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
         Cmd::Tools(a, save) => tools_lines(llm, a.as_ref(), *save),
         Cmd::Unknown(w) => {
             let mut v = Vec::new();
-            if let Some(c) = closest(w, sub_names()) {
+            if let Some(c) = closest(w, session_names()) {
                 v.push(Ln::dim(format!("unknown {w} · did you mean {c}?")));
             }
             v.push(Ln::dim(format!(
@@ -797,7 +706,7 @@ mod tests {
 
     #[test]
     fn parsing() {
-        assert_eq!(parse("aish"), Cmd::Help);
+        assert_eq!(parse("aish"), Cmd::Help(None));
         assert_eq!(parse("aish skills"), Cmd::Skills(None));
         assert_eq!(
             parse("ai skills deploy"),
@@ -812,14 +721,26 @@ mod tests {
             parse("aish chat a/b"),
             Cmd::Model("chat".into(), "a/b".into())
         );
-        assert_eq!(parse("aish chat"), Cmd::Help);
+        assert_eq!(parse("aish chat"), Cmd::Help(topic("chat")));
         assert_eq!(parse("ai model x"), Cmd::Model("chat".into(), "x".into()));
         assert_eq!(
             parse("ai model complete x"),
             Cmd::Model("complete".into(), "x".into())
         );
-        assert_eq!(parse("ai model"), Cmd::Help);
-        assert_eq!(parse("ai -h"), Cmd::Help);
+        for (l, c) in [
+            ("ai model", "model"),
+            ("ai help ssh", "ssh"),
+            ("ai ssh nas", "ssh"),
+            ("aish run --help", "run"),
+            ("ai tools -h", "tools"),
+            ("ai help -h", "help"),
+        ] {
+            assert_eq!(parse(l), Cmd::Help(topic(c)), "{l}");
+        }
+        assert_eq!(parse("ai help shh"), Cmd::Unknown("shh".into()));
+        assert_eq!(parse("ai find -h x"), Cmd::Find("-h x".into()));
+        assert!(!is_aish_line("aish ssh --help"), "the program's own");
+        assert_eq!(parse("ai -h"), Cmd::Help(None));
         assert_eq!(parse("ai models"), Cmd::Models);
         assert_eq!(parse("ai profile"), Cmd::Profile(None));
         assert_eq!(parse("ai profile inet"), Cmd::Profile(Some("inet".into())));
@@ -829,24 +750,11 @@ mod tests {
     #[test]
     fn typos_and_closest() {
         assert!(is_short_line("ai write a poem", Some("ai")));
-        assert_eq!(closest("chst", sub_names()), Some("chat"));
-        assert_eq!(closest("modls", sub_names()), Some("models"));
-        assert_eq!(closest("sta", sub_names()), Some("status"));
-        assert_eq!(closest("тест", sub_names()), None);
-        assert_eq!(closest("x", sub_names()), None);
+        assert_eq!(closest("chst", session_names()), Some("chat"));
+        assert_eq!(closest("modls", session_names()), Some("models"));
+        assert_eq!(closest("sta", session_names()), Some("status"));
+        assert_eq!(closest("тест", session_names()), None);
+        assert_eq!(closest("x", session_names()), None);
         assert_eq!(parse("ai chst тест"), Cmd::Unknown("chst".into()));
-    }
-
-    #[test]
-    fn help_fits_narrow_width() {
-        for l in help_lines(33, '?') {
-            assert!(chars(&l.0) + chars(&l.1) <= 33, "{l:?}");
-        }
-        assert!(help_lines(33, '?').len() > HELP.len());
-        let all: String = help_lines(80, ',')
-            .iter()
-            .map(|l| format!("{}{}\n", l.0, l.1))
-            .collect();
-        assert!(all.contains(",c") && all.contains(", text") && !all.contains("?c"));
     }
 }

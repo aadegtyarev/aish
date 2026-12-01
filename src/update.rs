@@ -335,7 +335,7 @@ pub fn run(args: &[std::ffi::OsString]) -> i32 {
         [] => false,
         [a] if a == "--check" => true,
         _ => {
-            eprintln!("usage: aish update [--check]");
+            eprintln!("{}", crate::llm::help::text("update"));
             return 2;
         }
     };

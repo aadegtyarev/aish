@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use aish_editor::{Ctx, Decoration, Plugin};
 
-use super::cmd::{on_off, sub_names, SUBS};
+use super::cmd::on_off;
+use super::help::{names, session_names, session_topics};
 use super::{Llm, Locked};
 use crate::config::{Coach, RunMode};
 
@@ -58,9 +59,9 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
             } else {
                 ("on", "suggestions: now off")
             };
-            let mut cands: Vec<(&str, &str)> = SUBS
-                .iter()
-                .map(|&(n, d)| if n == toggle.0 { toggle } else { (n, d) })
+            let mut cands: Vec<(&str, &str)> = session_topics()
+                .map(|t| (t.name, t.desc))
+                .map(|c| if c.0 == toggle.0 { toggle } else { c })
                 .collect();
             // a full command name is not completed into a longer one
             if cands.iter().any(|(n, _)| n == part) {
@@ -76,7 +77,7 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 Some((n, d)) => Some(ghost(n, part, d)),
                 // not a prefix of anything, but close to one: only a hint
                 None if part.chars().all(|c| c.is_ascii_alphabetic()) => {
-                    super::cmd::closest(part, sub_names())
+                    super::cmd::closest(part, session_names())
                         .map(|n| (String::new(), format!("→ {n}")))
                 }
                 None => None,
@@ -122,6 +123,7 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
         ["tools", name, "on" | "off", part] if st.tools.iter().any(|(n, _)| n == name) => {
             save_flag(part)
         }
+        ["help", part] => Some(ghost(next_word(names(), part, "")?, part, "its options")),
         ["skills", part] => {
             let (n, d, _) = st
                 .skills
@@ -501,6 +503,7 @@ mod tests {
         assert_eq!(c(&s, "ai models"), None);
         assert_eq!(c(&s, "ai pro").unwrap().0, "file");
         assert_eq!(c(&s, "ai he").unwrap().0, "lp");
+        assert_eq!(c(&s, "ai help ss").unwrap().0, "h");
         // roles, then models for chat
         assert_eq!(c(&s, "ai model ").unwrap().0, "chat");
         assert_eq!(c(&s, "ai model co").unwrap().0, "mplete");

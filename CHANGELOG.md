@@ -9,6 +9,13 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `aish help <command>` and `aish <command> --help` (or `-h`), in a session and outside it: usage,
+  every argument and examples. `aish ssh` without a host and wrong arguments of `aish put`,
+  `aish update` and `aish init` print the same text. Tab after `aish` also offers `ssh`, `put`
+  and `update`.
+
 ## [0.4.16] - 2026-12-01
 
 ### Fixed

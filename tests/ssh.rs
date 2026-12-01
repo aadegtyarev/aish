@@ -449,6 +449,20 @@ fn no_host_prints_usage() {
 }
 
 #[test]
+fn help_flags_print_the_options() {
+    let e = Env::new("");
+    for f in ["-h", "--help"] {
+        let out = e.cmd(&[f]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            text.contains("--local — ") && text.contains("--install — "),
+            "{text}"
+        );
+        assert_eq!(out.status.code(), Some(0));
+    }
+}
+
+#[test]
 fn init_ssh_writes_the_setting() {
     let home = tempfile::tempdir().unwrap();
     write_config(home.path(), "roles: {}\n");

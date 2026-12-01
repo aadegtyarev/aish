@@ -58,7 +58,7 @@ fn send(port: u16, token: &str, file: &Path) -> Result<String, String> {
 
 pub fn run(files: &[OsString]) -> i32 {
     if files.is_empty() {
-        eprintln!("usage: aish put FILE...    send files to the laptop (in an aish ssh session)");
+        eprintln!("{}", crate::llm::help::text("put"));
         return 2;
     }
     let gw = config::config_path().and_then(|p| aish_llm::live_gateway(&p.parent()?.join("gw")));

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::blocks::BlockTracker;
 use crate::llm::cmd::{self, is_aish_line, is_short_line, Cmd};
+use crate::llm::help::form_lines;
 use crate::llm::prefix::toggle_prefix;
 use crate::llm::prefix::{self, is_model_line, Form};
 use crate::llm::render::{fit_line, Renderer};
@@ -181,7 +182,7 @@ impl Model {
             let s = spawned(mk(), |t| {
                 crate::task::run_task(t, move |t| {
                     let w = usize::from(t.cols).saturating_sub(3).max(10);
-                    write_rows(t, &cmd::form_lines(w, p));
+                    write_rows(t, &form_lines(w, p));
                     None
                 })
             });
