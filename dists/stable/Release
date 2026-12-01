@@ -2,35 +2,35 @@ Acquire-By-Hash: yes
 Architectures: amd64 arm64 armhf
 Codename: stable
 Components: main
-Date: Tue, 01 Dec 2026 16:03:58 +0000
+Date: Tue, 01 Dec 2026 16:29:37 +0000
 Label: aish
 Origin: aish
 Suite: stable
 MD5Sum:
- 1ff061962cf4ae61e5fb12b6f80ec4e3            27895 main/binary-amd64/Packages
- 76ac319dd5fee05af5589282feeae536             5934 main/binary-amd64/Packages.gz
- 0f53d469889888f377a53f6a6a4fdeef            27895 main/binary-arm64/Packages
- 75ec06faa431ac327b20b5495bd85701             5924 main/binary-arm64/Packages.gz
- ddf92c9a8cab4bc79d237f2621432e0f             9630 main/binary-armhf/Packages
- d0a4cea0142ad18ce62ee55fb80ff0c7             2375 main/binary-armhf/Packages.gz
+ c2646c888bd3f1a5dca11f24e8cbdd58            28858 main/binary-amd64/Packages
+ 80c3df079cad93940a883e4829d05454             6125 main/binary-amd64/Packages.gz
+ bf76d53fd13d9dd35d4bffdfb2617730            28858 main/binary-arm64/Packages
+ b4f14b649e734c3e4b5de130c4fa547a             6114 main/binary-arm64/Packages.gz
+ 09ea84bb45e9a5bc14d5d1572187c7fa            10593 main/binary-armhf/Packages
+ 574f239f9e79ba24743e9bfa205a3fb3             2567 main/binary-armhf/Packages.gz
 SHA1:
- f214159e5e0a43d9b227bf414aae5b1242bbbeba            27895 main/binary-amd64/Packages
- aed3d9dabb39ed6318c9fa65d51d5dc08ac392ec             5934 main/binary-amd64/Packages.gz
- c791f74d5593ecd3a76013e114bf35d5a6658c31            27895 main/binary-arm64/Packages
- 214c0e007cbfe4706b4356b8c7cc9248a5f5b6ba             5924 main/binary-arm64/Packages.gz
- b02419e2f91b68218a443193cecbb6dd24dec365             9630 main/binary-armhf/Packages
- d38516853a523c7597c38e877e861ab777549f72             2375 main/binary-armhf/Packages.gz
+ 98e67a42cde17e629bd1a0eb9a40398757ecc08a            28858 main/binary-amd64/Packages
+ d9901ae84b47032092d5e715829c2a74b6acae91             6125 main/binary-amd64/Packages.gz
+ 4bd288284b512d7b9f435806c475b81ee3ec7d19            28858 main/binary-arm64/Packages
+ ad2f3791a58bbe33a2b09a2c196edef11e4c4491             6114 main/binary-arm64/Packages.gz
+ eac210d555d63eab88eca3b13fb95565b361cbb5            10593 main/binary-armhf/Packages
+ 1a52dd9e26238521dd681b75658a176867b66c7e             2567 main/binary-armhf/Packages.gz
 SHA256:
- ae13273df219ba9a8b3bec309a9e825f00a80f2216b196008fa80e12bd8a839d            27895 main/binary-amd64/Packages
- 696437226be527d2965c2f7047a3d7344069173f4020fa250e29fa607d77993c             5934 main/binary-amd64/Packages.gz
- c61ba3bb34cad28e1982bd12e2ad0204085c08f582825c8044c19a6498158dbd            27895 main/binary-arm64/Packages
- a5551abefc5264f008b97987dc7396a32af85730c3c7598296cbbf27eb710d08             5924 main/binary-arm64/Packages.gz
- d5f6b011a044ad0f1957640b06e884e0316742e0397891485e14a0e1b7fccaa0             9630 main/binary-armhf/Packages
- d49b8f7ce5db2235d428357c6238c1c65bb8258e036a454c694a89d1fadfb1ca             2375 main/binary-armhf/Packages.gz
+ 3578fd67cbaf87f4ce74db9135f36ef430f5dc964f4e1e8a60fce91e5e2d434e            28858 main/binary-amd64/Packages
+ 46af2218f4ea24b18aaf15205e67764dacf1805c2c769f34eb1b372442fb295c             6125 main/binary-amd64/Packages.gz
+ cdb712a8f0fd1ec54a8f9e60fcde015f0896dccaa3a4d2f4351cef799405abee            28858 main/binary-arm64/Packages
+ ccdcac08255cdd9775a62e38592216191bf74eee7e04359133aff494e21aa337             6114 main/binary-arm64/Packages.gz
+ c54bd8913ce41511096695d233c3b71143f7488b86945aafdf794b4dea85d47b            10593 main/binary-armhf/Packages
+ 25045cd79904f8057d84ed11654e5a7adff33084f3c322d33d7167973c6ecc42             2567 main/binary-armhf/Packages.gz
 SHA512:
- f05ba1a9cc17cc3ab2cda204b2d68b1c63a133f96dbaafa92bbfecb71cdb7af3a9fd64cdd6fd922b42bc161ab5bebcc5ccb11be831e49e379ec882dd330e80b4            27895 main/binary-amd64/Packages
- c1b82afcd898dea6be260dca5bfdd7abd32fbe9e7828973c1e40d1997497c402f58fd5ec57d734fc30c5ab64cceca03e135cea725477bfea2f6dee7b5c4da666             5934 main/binary-amd64/Packages.gz
- 89de10be79e870e3c30efad0b2223536ce53833fed8ad1d9aff0410a049bdccef09ba157a15eedde43bae2da4a79be0fd5827637606d8df1bfcd7a464782c50a            27895 main/binary-arm64/Packages
- d860e6468005eba681d8d6afcf411a1fcafc3dc73a67ecefb55dae4121b4a283c8852d7b941dac135ca000eac031916b0e18ecfc8ea9ee1a69252ccf1ee22e7c             5924 main/binary-arm64/Packages.gz
- 2095d46c21442cfd8b59f844d74af18d2da3fa9a3825134fffc77160d0836e6ba11074d6b5b9452b847f360dd878b8f95b63b570f228521bd5a051f03b5c02a4             9630 main/binary-armhf/Packages
- 38c49771fc24c689b22c1f69f5dd1f8f722f784015dc85f2b2003511ddb446fa1b187695661ce445296f475f860922768d0a5b01ca1e1a5bcedef0dc515f13c7             2375 main/binary-armhf/Packages.gz
+ c35d343de9bca3eb0554a4747214dfdea8fa96ec218ef8156e889c9e35078199df8984a2793311ba88d306bda2bcf63c604dd47bee260ad25f07b4f45268a30a            28858 main/binary-amd64/Packages
+ 1e72a49643c74f91f0f8d96db075c19096a9a7cded0d60deaef02dbd6708906c48e1a43c5d92e6fefe01a66ad2d88f7fd2bd86419308770ac821ccc67e5124b6             6125 main/binary-amd64/Packages.gz
+ cd29e56ea556377428b98656b327765af29b579f606352f78d85716fc2d2eb3fcdf90b71d99180e8223d7099b33615f950f80ae323783b157b1532ca43fb0a55            28858 main/binary-arm64/Packages
+ 359d1e8103c0cddf87d7d2806ecdc8e2def0ba6c7d69c274f1b689b743c757b3c581e298350cae1d84dd5aeb46a3c5d05732501b26f7848f6707bb4c402c2282             6114 main/binary-arm64/Packages.gz
+ 10321ac8abb15831953badd23694b256353b305316ea50ef90621c399a890f9d4e9c69b506c29b3a784b1a77b94a70da78d36706af819c972cffe92987afd70f            10593 main/binary-armhf/Packages
+ 4a73b5e0aa6b8fb75d36e19af998473cc69f1e805149bf2ee2e702e5938de5134046ae1f3d3f07300392e5e8f008f0e4178656134efc4c8f6fa10415d26c9cd0             2567 main/binary-armhf/Packages.gz
