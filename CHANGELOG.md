@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.26] - 2026-12-01
+
 ### Fixed
 
 - After a question of the model any line was taken as the answer, commands too. Now the line starts with
@@ -555,7 +557,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.25...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.26...HEAD
+[0.4.26]: https://github.com/aadegtyarev/aish/compare/v0.4.25...v0.4.26
 [0.4.25]: https://github.com/aadegtyarev/aish/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/aadegtyarev/aish/compare/v0.4.23...v0.4.24
 [0.4.23]: https://github.com/aadegtyarev/aish/compare/v0.4.22...v0.4.23

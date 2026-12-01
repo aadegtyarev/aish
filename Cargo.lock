@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "aish"
-version = "0.4.25"
+version = "0.4.26"
 dependencies = [
  "aish-editor",
  "aish-llm",
@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aish-editor"
-version = "0.4.25"
+version = "0.4.26"
 dependencies = [
  "unicode-segmentation",
  "unicode-width",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "aish-llm"
-version = "0.4.25"
+version = "0.4.26"
 dependencies = [
  "nix 0.29.0",
  "serde_json",
