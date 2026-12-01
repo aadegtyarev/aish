@@ -41,7 +41,9 @@ impl Tunnel {
 
 /// `CONNECT` and the proxy's answer; nothing after the answer is read.
 fn open(io: &mut dyn ReadWrite, target: &str) -> io::Result<()> {
-    write!(io, "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n")?;
+    // in one piece: `write!` would send a packet for every part of it
+    let ask = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
+    io.write_all(ask.as_bytes())?;
     io.flush()?;
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -119,10 +121,14 @@ mod tests {
             let addr = l.local_addr().unwrap();
             let server = std::thread::spawn(move || {
                 let mut c = l.accept().unwrap().0;
-                let mut b = [0; 512];
-                let n = c.read(&mut b).unwrap();
+                let (mut asked, mut b) = (Vec::new(), [0; 512]);
+                while !asked.ends_with(b"\r\n\r\n") {
+                    let n = c.read(&mut b).unwrap();
+                    assert!(n > 0);
+                    asked.extend_from_slice(&b[..n]);
+                }
                 c.write_all(answer.as_bytes()).unwrap();
-                String::from_utf8_lossy(&b[..n]).into_owned()
+                String::from_utf8(asked).unwrap()
             });
             let mut c = TcpStream::connect(addr).unwrap();
             assert_eq!(open(&mut c, "api.x.com:443").is_ok(), ok, "{answer}");

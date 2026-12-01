@@ -9,6 +9,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- The request to an http proxy is sent in one piece.
+
 ## [0.4.29] - 2026-12-02
 
 ### Changed
