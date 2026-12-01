@@ -93,7 +93,10 @@ pub enum Cmd {
     Memory,
     /// `skills [name]`
     Skills(Option<String>),
-    Init,
+    /// `init [arguments]`
+    Init(String),
+    /// A command of the aish program (`ssh`, `put`, `update`): bash runs it.
+    Program,
     /// `run [ask|judge|off] [--save]`
     Run(Option<String>, bool),
     /// `coach [on|fix|off] [--save]`
@@ -122,7 +125,7 @@ pub fn parse(line: &str) -> Cmd {
         (Some("config"), ..) => Cmd::Config,
         (Some("memory"), ..) => Cmd::Memory,
         (Some("skills"), n, _) => Cmd::Skills(n.map(Into::into)),
-        (Some("init"), ..) => Cmd::Init,
+        (Some("init"), ..) => Cmd::Init(w[2..].join(" ")),
         (Some("models"), ..) => Cmd::Models,
         (Some("find"), ..) => Cmd::Find(w[2..].join(" ")),
         (Some(r @ ("chat" | "complete")), Some(m), _) => Cmd::Model(r.into(), m.into()),
@@ -146,7 +149,8 @@ pub fn parse(line: &str) -> Cmd {
             Cmd::Tools(first.map(|n| (n, a.get(1).map(|x| (**x).to_owned()))), save)
         }
         (None, ..) | (Some("help" | "-h" | "--help"), ..) => Cmd::Help(None),
-        // a model is missing, or the aish program's own command after `ai`
+        (Some(w), ..) if help::is_program(w) => Cmd::Program,
+        // a model is missing
         (Some(w), ..) => topic(w).map_or_else(|| Cmd::Unknown(w.into()), |t| Cmd::Help(Some(t))),
     }
 }
@@ -500,7 +504,7 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
         Cmd::Tools(a, save) => tools_lines(llm, a.as_ref(), *save),
         Cmd::Unknown(w) => {
             let mut v = Vec::new();
-            if let Some(c) = closest(w, session_names()) {
+            if let Some(c) = closest(w, help::names()) {
                 v.push(Ln::dim(format!("unknown {w} · did you mean {c}?")));
             }
             v.push(Ln::dim(format!(
@@ -511,9 +515,13 @@ pub fn run(llm: &Llm, cmd: &Cmd, width: usize) -> Vec<Ln> {
             v
         }
         Cmd::Skills(None) => skills_lines(llm, width),
-        Cmd::Status | Cmd::Config | Cmd::Memory | Cmd::Skills(_) | Cmd::Init | Cmd::Find(_) => {
-            Vec::new()
-        }
+        Cmd::Status
+        | Cmd::Config
+        | Cmd::Memory
+        | Cmd::Skills(_)
+        | Cmd::Init(_)
+        | Cmd::Find(_)
+        | Cmd::Program => Vec::new(),
     }
 }
 
@@ -524,9 +532,18 @@ pub fn config_command(llm: &Llm) -> String {
 
 /// `aish init` by the absolute path of this binary: a line starting with `aish`
 /// would be intercepted again, so bash must run the program itself.
-pub fn init_command() -> String {
+pub fn init_command(args: &str) -> String {
     let exe = std::env::current_exe().unwrap_or_else(|_| "aish".into());
-    format!("{} init", crate::shell::quote(&exe.to_string_lossy()))
+    let exe = crate::shell::quote(&exe.to_string_lossy());
+    format!("{exe} init {args}").trim_end().to_owned()
+}
+
+/// `ai ssh nas` as bash knows it: `aish ssh nas`.
+pub fn program_line(line: &str) -> String {
+    let rest = line.trim_start();
+    let name = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let indent = &line[..line.len() - rest.len()];
+    format!("{indent}aish{}", &rest[name..])
 }
 
 /// Same for the model's memory file.
@@ -730,13 +747,18 @@ mod tests {
         for (l, c) in [
             ("ai model", "model"),
             ("ai help ssh", "ssh"),
-            ("ai ssh nas", "ssh"),
+            ("ai ssh --help", "ssh"),
             ("aish run --help", "run"),
             ("ai tools -h", "tools"),
             ("ai help -h", "help"),
         ] {
             assert_eq!(parse(l), Cmd::Help(topic(c)), "{l}");
         }
+        for l in ["ai ssh nas", "ai put f nas:", "ai update --check"] {
+            assert_eq!(parse(l), Cmd::Program, "{l}");
+        }
+        assert_eq!(program_line(" ai  put 'a b' x:"), " aish  put 'a b' x:");
+        assert_eq!(parse("ai init ssh"), Cmd::Init("ssh".into()));
         assert_eq!(parse("ai help shh"), Cmd::Unknown("shh".into()));
         assert_eq!(parse("ai find -h x"), Cmd::Find("-h x".into()));
         assert!(!is_aish_line("aish ssh --help"), "the program's own");

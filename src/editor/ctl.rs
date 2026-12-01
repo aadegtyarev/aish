@@ -690,12 +690,16 @@ impl Controller {
                 self.leave(true);
                 self.bare_enter();
             }
-            Reply::Pass => {
-                self.erase();
-                self.leave(true);
-                self.send_line(line);
-            }
+            Reply::Pass => self.hand_over(line),
+            Reply::Run(line) => self.hand_over(&line),
         }
+    }
+
+    /// Bash gets the line.
+    fn hand_over(&mut self, line: &str) {
+        self.erase();
+        self.leave(true);
+        self.send_line(line);
     }
 
     fn handle_events(&mut self, events: Vec<Event>) {

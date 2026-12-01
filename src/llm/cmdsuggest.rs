@@ -6,7 +6,7 @@ use std::sync::Arc;
 use aish_editor::{Ctx, Decoration, Plugin};
 
 use super::cmd::on_off;
-use super::help::{names, session_names, session_topics};
+use super::help::{names, topics};
 use super::{Llm, Locked};
 use crate::config::{Coach, RunMode};
 
@@ -59,7 +59,7 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
             } else {
                 ("on", "suggestions: now off")
             };
-            let mut cands: Vec<(&str, &str)> = session_topics()
+            let mut cands: Vec<(&str, &str)> = topics()
                 .map(|t| (t.name, t.desc))
                 .map(|c| if c.0 == toggle.0 { toggle } else { c })
                 .collect();
@@ -77,8 +77,7 @@ pub fn compute(st: &State, line: &str) -> Option<(String, String)> {
                 Some((n, d)) => Some(ghost(n, part, d)),
                 // not a prefix of anything, but close to one: only a hint
                 None if part.chars().all(|c| c.is_ascii_alphabetic()) => {
-                    super::cmd::closest(part, session_names())
-                        .map(|n| (String::new(), format!("→ {n}")))
+                    super::cmd::closest(part, names()).map(|n| (String::new(), format!("→ {n}")))
                 }
                 None => None,
             }
@@ -503,6 +502,9 @@ mod tests {
         assert_eq!(c(&s, "ai models"), None);
         assert_eq!(c(&s, "ai pro").unwrap().0, "file");
         assert_eq!(c(&s, "ai he").unwrap().0, "lp");
+        // the program's own commands too
+        assert_eq!(c(&s, "ai ss").unwrap().0, "h");
+        assert_eq!(c(&s, "ai u").unwrap().0, "pdate");
         assert_eq!(c(&s, "ai help ss").unwrap().0, "h");
         // roles, then models for chat
         assert_eq!(c(&s, "ai model ").unwrap().0, "chat");

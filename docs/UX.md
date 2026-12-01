@@ -321,7 +321,8 @@ Inside a session, `aish` (or the alias `ai`; `command:` renames or drops it) tak
 Arguments are completed: → accepts the suggestion, Tab lists the options. Outside a session
 `status`, `config`, `help`, `models`, `model`, `profile`, `init`, `update`, `ssh` and `put` also
 work as commands; other arguments go to bash. `aish update`, `aish ssh` and `aish put` run the aish
-program itself; after the `ai` alias they only print their help.
+program itself; `ai ssh` and the like become `aish ssh` (the history keeps that form). The alias works
+only as the first word of a line: `cd x && ai put f nas:` needs `aish`.
 
 A model is an `alias` (if unique) or `provider/alias`. Switching edits only the role's line in the
 config; if the file's shape is unusual, the change lasts for the session and a dim line says so. A

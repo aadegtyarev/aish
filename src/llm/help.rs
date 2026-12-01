@@ -205,7 +205,7 @@ const TOPICS: &[Topic] = &[
         args: "[ssh] [--remove] [--yes]",
         desc: "set up launch and models",
         scope: In::Both,
-        text: "Asks how aish should start (~/.bashrc, tmux) and makes a config from the models it finds. In a session the command is put in the input line, without arguments.",
+        text: "Asks how aish should start (~/.bashrc, tmux) and makes a config from the models it finds. In a session the command is put in the input line.",
         opts: &[
             ("ssh", "only ask whether ssh means aish ssh in aish's shells"),
             ("--remove", "remove aish from ~/.bashrc and tmux"),
@@ -277,13 +277,21 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     TOPICS.iter().map(|t| t.name)
 }
 
-/// The commands a session handles itself.
-pub fn session_topics() -> impl Iterator<Item = &'static Topic> {
-    TOPICS.iter().filter(|t| t.scope != In::Program)
+pub fn topics() -> impl Iterator<Item = &'static Topic> {
+    TOPICS.iter()
 }
 
+/// The commands a session handles itself.
 pub fn session_names() -> impl Iterator<Item = &'static str> {
-    session_topics().map(|t| t.name)
+    TOPICS
+        .iter()
+        .filter(|t| t.scope != In::Program)
+        .map(|t| t.name)
+}
+
+/// A command bash runs, not the session.
+pub fn is_program(name: &str) -> bool {
+    topic(name).is_some_and(|t| t.scope == In::Program)
 }
 
 pub fn is_flag(s: &str) -> bool {

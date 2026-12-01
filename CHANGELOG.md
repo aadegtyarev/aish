@@ -9,6 +9,12 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ai ssh`, `ai put` and `ai update` (or your `command:` name) only printed their help; now they run,
+  and they are suggested and completed like the rest.
+- `aish init ssh`, `--remove` and `--yes` in a session lost their arguments.
+
 ## [0.4.18] - 2026-12-01
 
 ### Added

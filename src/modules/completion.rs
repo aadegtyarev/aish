@@ -70,9 +70,7 @@ impl CompletionSource for WithLlm {
         }
         let cur = req.cur();
         let items: Vec<String> = match req.words.len() {
-            // the program's own commands too, but not after the short form
-            2 if req.words[0] == "aish" => help::names().map(str::to_owned).collect(),
-            2 => help::session_names().map(str::to_owned).collect(),
+            2 => help::names().map(str::to_owned).collect(),
             3 if req.words[1] == "help" => help::names().map(str::to_owned).collect(),
             3 if matches!(req.words[1].as_str(), "chat" | "complete") => self
                 .llm

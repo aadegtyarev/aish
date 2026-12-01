@@ -171,6 +171,35 @@ fn aish_init_in_a_session_runs_the_program() {
 }
 
 #[test]
+fn the_alias_runs_the_programs_commands() {
+    let home = TempDir::new().unwrap();
+    let m = answering_mock();
+    let mut p = with_config(&home, &m);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("aish() { printf 'ran<%s>' \"$@\"; echo; }\r")
+        .unwrap();
+    for (line, ran) in [
+        ("ai ssh -p 22 nas", "ran<ssh>ran<-p>ran<22>ran<nas>"),
+        ("ai put 'a b' nas:", "ran<put>ran<a b>ran<nas:>"),
+        ("ai update --check", "ran<update>ran<--check>"),
+    ] {
+        p.expect("E> ").unwrap();
+        settle();
+        p.send(format!("{line}\r")).unwrap();
+        p.expect(ran).unwrap();
+    }
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("ai init ssh\r").unwrap();
+    // the command is in the input line: run it
+    p.expect("debug/aish").unwrap();
+    settle();
+    p.send("\r").unwrap();
+    p.expect("ssh through aish (alias").unwrap();
+}
+
+#[test]
 fn first_run_probe_writes_config_and_says_so_once() {
     let home = TempDir::new().unwrap();
     let m = Mock::start(|_, c| {

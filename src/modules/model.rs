@@ -75,6 +75,8 @@ pub struct Model {
 pub enum Reply {
     /// Not ours: the shell gets the line.
     Pass,
+    /// The shell gets this line instead.
+    Run(String),
     /// Handled; the text for the line below is in `out`.
     Notice,
     /// A worker answers and writes the rows.
@@ -168,6 +170,9 @@ impl Model {
             return Reply::Pass;
         }
         let Some(form) = prefix::parse(line, llm.prefix()) else {
+            if cmd::parse(line) == Cmd::Program {
+                return Reply::Run(cmd::program_line(line));
+            }
             let s = spawned(mk(), |t| aish_command(&llm, &self.tracker, line, t));
             return Reply::Task(s);
         };
@@ -232,7 +237,7 @@ fn aish_command(llm: &Arc<Llm>, tracker: &Arc<Mutex<BlockTracker>>, line: &str, 
                 None
             });
         }
-        Cmd::Init => t.finish(Some(cmd::init_command())),
+        Cmd::Init(a) => t.finish(Some(cmd::init_command(&a))),
         Cmd::Config => t.finish(Some(cmd::config_command(llm))),
         Cmd::Memory => t.finish(Some(cmd::memory_command(llm))),
         Cmd::Skills(Some(n)) => match cmd::skill_command(llm, &n) {
