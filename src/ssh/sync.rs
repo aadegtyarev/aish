@@ -35,6 +35,7 @@ const KNOWN: &[&str] = &[
     "memory",
     "skills",
     "system",
+    "suggest",
 ];
 
 /// Keys that hold a secret: `key`, `api-key`, `brave_key`, `token`, ...

@@ -120,6 +120,10 @@ roles:
 # A value is a text or a file. The reply language, tool guides and memory are still added.
 # system: {append: "Answer briefly."}
 
+# The same for command suggestions. The model must reply with the whole command line, starting
+# exactly with the typed text (anything else is not shown).
+# suggest: {append: "Prefer long options."}
+
 # Conversation compaction. When the conversation passes `at` of the chat model's context
 # window, the next `?` first summarises it to about `size` of the window (at most 2048
 # tokens). The window is `context_window`, else a local llama.cpp's own value, else 32768.

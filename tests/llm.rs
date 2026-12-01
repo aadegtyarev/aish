@@ -275,12 +275,12 @@ fn suggest_mock() -> Mock {
             return mock::json(c, 200, r#"{"data":[]}"#);
         }
         if r.body.contains("echo fo\",\"role\"") {
-            mock::chat_stream(c, &["o-bar"], Duration::ZERO);
+            mock::chat_stream(c, &["echo foo-bar"], Duration::ZERO);
         } else if r.body.contains("git che\",\"role\"") {
             std::thread::sleep(Duration::from_millis(700));
-            mock::chat_stream(c, &["ckout-OLD"], Duration::ZERO);
+            mock::chat_stream(c, &["git checkout-OLD"], Duration::ZERO);
         } else if r.body.contains("git chex\",\"role\"") {
-            mock::chat_stream(c, &["git chex-NEW"], Duration::ZERO); // repeats the line
+            mock::chat_stream(c, &["git chex-NEW"], Duration::ZERO);
         } else {
             mock::chat_stream(c, &[""], Duration::ZERO);
         }
@@ -308,7 +308,7 @@ fn model_ghost_appears_after_debounce_and_is_accepted() {
         .find(|r| r.path.ends_with("/chat/completions"))
         .unwrap();
     assert!(
-        q.body.contains("\"max_tokens\":48") && q.body.contains("\"temperature\":0.0"),
+        q.body.contains("\"max_tokens\":96") && q.body.contains("\"temperature\":0.0"),
         "{}",
         q.body
     );
@@ -320,6 +320,21 @@ fn model_ghost_appears_after_debounce_and_is_accepted() {
     p.expect("E> ").unwrap();
     p.send_line("exit").unwrap();
     p.expect(Eof).unwrap();
+}
+
+#[test]
+fn the_suggestion_prompt_comes_from_the_config() {
+    let home = TempDir::new().unwrap();
+    let m = suggest_mock();
+    let cfg = mock_config(&m.url()) + "suggest: {replace: MY-PROMPT}\n";
+    write_config(home.path(), &cfg);
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("echo fo").unwrap();
+    p.expect("o-bar").unwrap();
+    let sent = |s: &str| m.requests().iter().any(|r| r.body.contains(s));
+    assert!(sent("MY-PROMPT") && !sent("You complete a bash"));
 }
 
 #[test]

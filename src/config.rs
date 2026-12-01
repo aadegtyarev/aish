@@ -279,6 +279,9 @@ pub struct Config {
     /// `system: {append|replace}` — changes the base system prompt.
     #[serde(default)]
     pub system: Option<PromptEdit>,
+    /// `suggest: {append|replace}` — changes the prompt of command suggestions.
+    #[serde(default)]
+    pub suggest: Option<PromptEdit>,
 }
 
 /// `ssh:` section: `alias: on` defines `alias ssh='aish ssh'`; `memory: off`
@@ -411,7 +414,7 @@ impl Coach {
     }
 }
 
-/// `run.judge_prompt` and `system`: text added to a default prompt, or
+/// `run.judge_prompt`, `system` and `suggest`: text added to a default prompt, or
 /// replacing it (a text, or a path like `~/judge.txt`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PromptEdit {
@@ -427,6 +430,15 @@ impl PromptEdit {
             (true, None, Some(r)) => Ok(PromptEdit::Replace(r)),
             (true, ..) => Err(E::custom(format!("{key}: give `append` or `replace`"))),
             _ => Err(E::custom(format!("{key} must be a mapping"))),
+        }
+    }
+
+    /// `default` as the edit (if any) makes it.
+    pub fn apply(edit: Option<Self>, default: &str) -> String {
+        match edit {
+            None => default.to_owned(),
+            Some(PromptEdit::Append(a)) => format!("{default}\n{}", Self::resolve(a)),
+            Some(PromptEdit::Replace(r)) => Self::resolve(r),
         }
     }
 

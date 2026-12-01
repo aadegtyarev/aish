@@ -9,6 +9,16 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `suggest: {append|replace}` in the config changes the prompt of command suggestions.
+
+### Changed
+
+- Command suggestions: the model is asked for the whole line instead of its continuation, which small
+  models get right far more often. A suggestion may take up to 2.5 s to start (was 1.5 s).
+  A line with a newline in it gets no model suggestion.
+
 ## [0.4.20] - 2026-12-01
 
 ### Added

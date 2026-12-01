@@ -272,7 +272,8 @@ prod only from main; ask me first
   and `? @new-skill …` has the model write one with you.
 
 **System prompt.** `system: {append: …}` adds your rules, `system: {replace: …}` swaps the base text
-(a text or a file). The reply language, tool guides and memory are always added.
+(a text or a file). The reply language, tool guides and memory are always added. `suggest:` does the
+same for command suggestions: the model must reply with the whole line, starting with what is typed.
 
 ## Web
 

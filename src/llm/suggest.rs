@@ -19,7 +19,7 @@ use super::prefix::{is_model_line, parse, Form};
 use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
-use crate::config::Coach;
+use crate::config::{Coach, PromptEdit};
 use crate::status::Status;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -27,12 +27,12 @@ const CACHE: usize = 256;
 const BACKOFF: Duration = Duration::from_secs(60);
 const MAX_LEN: usize = 200;
 
-const SYSTEM: &str = "You complete a bash command line. Reply with ONLY the text that continues \
-the line exactly from its end: no explanation, no markdown, no quotes, do not repeat the line. \
+/// The whole line back, not its continuation: models lose spaces in those.
+const SYSTEM: &str = "You complete a bash command line. Reply with ONLY the whole completed \
+command line, starting exactly with the given text: no explanation, no markdown, no quotes. \
 One line. Reply with nothing if unsure.";
 
-/// The system prompt for a question line: the whole sentence back, so that the
-/// typed text can be cut off (continuations lose spaces and cut words).
+/// The system prompt for a question line.
 fn sentence_system(lang: &str) -> String {
     format!(
         "Complete the user's unfinished {lang} sentence (a question to a shell assistant). Reply \
@@ -98,20 +98,11 @@ struct Suggestion {
     full: String,
 }
 
-/// Normalize a raw model reply into the continuation to append, if usable.
-pub fn clean(line: &str, reply: &str) -> Option<String> {
+/// What a raw model reply (the whole line) adds to the typed text, if usable.
+pub fn clean(typed: &str, reply: &str) -> Option<String> {
     let first = reply.split('\n').next().unwrap_or("");
-    let mut t = first.trim_end_matches('\r');
-    if let Some(rest) = t.strip_prefix(line) {
-        t = rest; // the model repeated the line
-    } else if line
-        .split_whitespace()
-        .next()
-        .is_some_and(|w| t.strip_prefix(w).is_some_and(|r| r.starts_with(' ')))
-    {
-        return None; // the model wrote another whole command instead of continuing
-    }
-    if t.trim().is_empty() || t.chars().any(char::is_control) || line.len() + t.len() > MAX_LEN {
+    let t = first.trim_end_matches('\r').strip_prefix(typed)?;
+    if t.trim().is_empty() || t.chars().any(char::is_control) || typed.len() + t.len() > MAX_LEN {
         return None;
     }
     Some(t.to_owned())
@@ -283,12 +274,17 @@ fn worker(
             continue;
         }
         status.begin();
-        let sentence = is_sentence(&job.line, llm)
-            .then(|| sentence_system(&super::reply_language(llm.config().as_deref())));
+        let cfg = llm.config();
+        let sentence = is_sentence(&job.line, llm);
+        let system = if sentence {
+            sentence_system(&super::reply_language(cfg.as_deref()))
+        } else {
+            PromptEdit::apply(cfg.and_then(|c| c.suggest.clone()), SYSTEM)
+        };
         // a model that is down: the next one, silently
         let mut res = Err(aish_llm::Error::Cancelled);
         for t in &ts {
-            res = ask(t, tracker, ls, &job, sentence.as_deref());
+            res = ask(t, tracker, ls, &job, &system, sentence);
             match &res {
                 Err(e) if super::failover(e) && !job.cancel.load(Ordering::Relaxed) => {
                     // a mere timeout of a short request does not mark the model down
@@ -331,7 +327,8 @@ fn ask(
     tracker: &Arc<Mutex<BlockTracker>>,
     ls: &LsCache,
     job: &Job,
-    sentence: Option<&str>,
+    system: &str,
+    sentence: bool,
 ) -> Result<Option<String>, aish_llm::Error> {
     let (cwd, recent) = {
         let tr = tracker.locked();
@@ -351,26 +348,28 @@ fn ask(
     };
     let names = ls.names(&cwd);
     // a question line: the sentence after `? `, alone
-    let typed = match sentence {
-        Some(_) => job.line.split_once(' ').map_or("", |x| x.1),
-        None => &job.line,
+    let typed = if sentence {
+        job.line.split_once(' ').map_or("", |x| x.1)
+    } else {
+        job.line.trim_start()
     };
-    let mut ctx = match sentence {
-        Some(_) => String::new(),
-        None => format!(
-            "cwd: {cwd}\nrecent commands:\n{}\nfiles: {}\nLine so far (continue it from its very end):\n",
+    let mut ctx = if sentence {
+        String::new()
+    } else {
+        format!(
+            "cwd: {cwd}\nrecent commands:\n{}\nfiles: {}\nLine so far:\n",
             recent.join("\n"),
             names.join(" ")
-        ),
+        )
     };
     ctx.push_str(typed);
     let ctx = t.outbound(&ctx);
     let req = Request {
-        max_tokens: if sentence.is_some() { 96 } else { 48 },
+        max_tokens: 96,
         temperature: Some(0.0),
         stop: vec!["\n".into()],
         first_token_timeout: aish_llm::FIRST_TOKEN_COMPLETE,
-        ..Request::chat(sentence.unwrap_or(SYSTEM), vec![Message::user(ctx)])
+        ..Request::chat(system, vec![Message::user(ctx)])
     };
     // Only the first line matters: stop (and close the connection) at "\n".
     let mut reply = String::new();
@@ -388,12 +387,7 @@ fn ask(
         Err(e) => return Err(e),
         Ok(_) => {}
     }
-    let cut = match sentence {
-        // the reply must start with the typed sentence; the rest is the ghost text
-        Some(_) => reply.strip_prefix(typed).and_then(|r| clean("", r)),
-        None => clean(&job.line, &reply),
-    };
-    Ok(cut.map(|c| format!("{}{c}", job.line)))
+    Ok(clean(typed, &reply).map(|c| format!("{}{c}", job.line)))
 }
 
 #[cfg(test)]
@@ -403,20 +397,20 @@ mod tests {
     #[test]
     fn cleaning() {
         assert_eq!(
-            clean("git che", "ckout main\nmore").as_deref(),
+            clean("git che", "git checkout main\nmore").as_deref(),
             Some("ckout main")
         );
+        assert_eq!(clean("git che", "ckout x"), None, "not the whole line");
         assert_eq!(
             clean("git che", "git checkout x").as_deref(),
             Some("ckout x")
         );
         assert_eq!(clean("ls", "   "), None);
-        assert_eq!(clean("ls", "\x1b[31m"), None);
-        assert_eq!(clean("ls", &"a".repeat(300)), None);
+        assert_eq!(clean("ls", "ls\x1b[31m"), None);
+        assert_eq!(clean("ls", &format!("ls {}", "a".repeat(300))), None);
         assert_eq!(clean("ls", "ls"), None);
-        assert_eq!(clean("ls ", "-la").as_deref(), Some("-la"));
+        assert_eq!(clean("ls ", "ls -la").as_deref(), Some("-la"));
         assert_eq!(clean("sudo apt install <x>", "sudo apt install htop"), None);
-        assert_eq!(clean("", "est?").as_deref(), Some("est?"));
     }
 
     #[test]
