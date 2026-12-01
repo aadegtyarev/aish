@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-01
+
 ### Added
 
 - `aish help <command>` and `aish <command> --help` (or `-h`), in a session and outside it: usage,
@@ -454,7 +456,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.16...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.17...HEAD
+[0.4.17]: https://github.com/aadegtyarev/aish/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/aadegtyarev/aish/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/aadegtyarev/aish/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/aadegtyarev/aish/compare/v0.4.13...v0.4.14
