@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.27] - 2026-12-02
+
 ### Changed
 
 - Connections to models are kept between requests: a question to an https provider starts about a
@@ -565,7 +567,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.26...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.27...HEAD
+[0.4.27]: https://github.com/aadegtyarev/aish/compare/v0.4.26...v0.4.27
 [0.4.26]: https://github.com/aadegtyarev/aish/compare/v0.4.25...v0.4.26
 [0.4.25]: https://github.com/aadegtyarev/aish/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/aadegtyarev/aish/compare/v0.4.23...v0.4.24
