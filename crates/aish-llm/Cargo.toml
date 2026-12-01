@@ -17,6 +17,9 @@ url = "2"
 nix = { version = "0.29", default-features = false, features = ["user"] }
 # Blocking HTTP on worker threads (no async runtime), rustls for https.
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# What ureq's TLS is made of, for a connection through a proxy (tunnel.rs).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 
 [dev-dependencies]
 tempfile = "3"

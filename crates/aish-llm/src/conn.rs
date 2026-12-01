@@ -7,6 +7,7 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::proxy::{agent_for, proxy_name};
+use crate::tunnel::Tunnel;
 use crate::{Msg, CONNECT_TIMEOUT};
 
 /// An idle connection is not used after this long: the server or something on
@@ -21,13 +22,17 @@ thread_local! {
     static TELL: RefCell<Option<mpsc::Sender<Msg>>> = const { RefCell::new(None) };
 }
 
-/// Resolves like the system and tells the caller the request goes out now.
-struct Notify;
+/// Resolves like the system (through a tunnel: to the proxy) and tells the
+/// caller the request goes out now.
+struct Notify(Option<Tunnel>);
 
 impl ureq::Resolver for Notify {
     fn resolve(&self, netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
         use std::net::ToSocketAddrs;
-        let a: Vec<_> = netloc.to_socket_addrs()?.collect();
+        let a = match &self.0 {
+            Some(t) => t.addrs()?,
+            None => netloc.to_socket_addrs()?.collect(),
+        };
         tell();
         Ok(a)
     }
@@ -65,8 +70,14 @@ fn agent(url: &str, read: Duration, fresh: bool) -> (ureq::Agent, bool) {
     // `read` is the socket read timeout: it bounds the wait for response headers
     // (the first token) and doubles as the poll interval of the body reader,
     // which re-checks the cancel flag whenever a read times out.
-    let a = agent_for(ureq::AgentBuilder::new(), url)
-        .resolver(Notify)
+    let tunnel = proxy_name(url).and_then(|p| Tunnel::new(url, &p));
+    let b = ureq::AgentBuilder::new();
+    let b = match &tunnel {
+        Some(t) => b.tls_connector(std::sync::Arc::new(t.clone())),
+        None => agent_for(b, url),
+    };
+    let a = b
+        .resolver(Notify(tunnel))
         .timeout_connect(CONNECT_TIMEOUT)
         .timeout_read(read)
         .build();

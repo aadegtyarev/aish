@@ -50,10 +50,12 @@ name = "aish-llm"
 version = "0.4.28"
 dependencies = [
  "nix 0.29.0",
+ "rustls",
  "serde_json",
  "tempfile",
  "ureq",
  "url",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

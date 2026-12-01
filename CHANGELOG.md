@@ -9,6 +9,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Connections to https providers are kept between requests through an http proxy too.
+
 ## [0.4.28] - 2026-12-02
 
 ### Added
