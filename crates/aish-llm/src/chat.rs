@@ -50,10 +50,15 @@ pub(crate) fn messages(req: &Request) -> Vec<Value> {
     m
 }
 
+/// Is the model asked to think (`effort: none` asks it not to)?
+fn thinks(ep: &Endpoint) -> bool {
+    ep.effort.as_deref().is_some_and(|e| e != "none")
+}
+
 /// Reasoning models (and OpenAI itself) take `max_completion_tokens` and reject
 /// `temperature`/`stop`; other servers keep the classic parameters.
 fn reasoning_style(ep: &Endpoint) -> bool {
-    ep.effort.is_some() || ep.url.contains("api.openai.com")
+    thinks(ep) || ep.url.contains("api.openai.com")
 }
 
 pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
@@ -65,7 +70,7 @@ pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
     });
     if reasoning_style(ep) {
         // Reasoning tokens count against the limit: leave room for them.
-        let n = if ep.effort.is_some() {
+        let n = if thinks(ep) {
             req.max_tokens.max(crate::REASONING_MIN_TOKENS)
         } else {
             req.max_tokens

@@ -803,8 +803,17 @@ impl Config {
         r.ids
             .iter()
             .map(|id| {
-                self.resolve_ref(id, &r.effort)
-                    .map_err(|e| anyhow!("role '{role}': {e}"))
+                let mut m = self
+                    .resolve_ref(id, &r.effort)
+                    .map_err(|e| anyhow!("role '{role}': {e}"))?;
+                // a suggestion is not worth thinking about, unless the role says so
+                // (OpenAI's own models may not know `none`)
+                let takes_none =
+                    m.provider.kind == Kind::Chat && !m.provider.url.contains("api.openai.com");
+                if role == "complete" && r.effort == Setting::Unset && takes_none {
+                    m.effort = m.effort.map(|_| "none".to_owned());
+                }
+                Ok(m)
             })
             .collect()
     }
@@ -944,6 +953,25 @@ roles:
         assert_eq!(c.resolve("a").unwrap().effort.as_deref(), Some("medium"));
         assert_eq!(c.resolve("b").unwrap().effort, None);
         assert_eq!(c.providers[0].models["m"].context_window, Setting::Off);
+    }
+
+    #[test]
+    fn suggestions_do_not_think_unless_the_role_says_so() {
+        let effort = |url: &str, role: &str| {
+            let c = format!("providers:\n- {{id: p, url: {url}, type: chat, models: {{m: {{id: a, effort: low}}, n: {{id: b}}}}}}\nroles: {{chat: p/m, complete: {role}}}\n");
+            let c = Config::parse(&c).unwrap();
+            assert_eq!(c.resolve("chat").unwrap().effort.as_deref(), Some("low"));
+            c.resolve("complete").unwrap().effort
+        };
+        let (ds, oa) = ("\"https://api.x.com/v1\"", "\"https://api.openai.com/v1\"");
+        assert_eq!(effort(ds, "p/m").as_deref(), Some("none"));
+        assert_eq!(effort(ds, "p/n"), None);
+        assert_eq!(
+            effort(ds, "{id: p/m, effort: high}").as_deref(),
+            Some("high")
+        );
+        assert_eq!(effort(ds, "{id: p/m, effort: off}"), None);
+        assert_eq!(effort(oa, "p/m").as_deref(), Some("low"));
     }
 
     #[test]

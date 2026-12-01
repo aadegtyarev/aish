@@ -65,15 +65,26 @@ pub(super) fn approve(
 }
 
 pub(super) const RUN_HINTS_GRANT: &[&str] = &[
+    "Enter run · s session · Esc no · ^C stop",
     "Enter run · s session · Esc no",
     "Enter run · s · Esc",
     "Enter · s · Esc",
     "⏎ s Esc",
 ];
 
-pub(super) const RUN_HINTS: &[&str] = &["Enter run · Esc no", "Enter · Esc", "⏎ Esc"];
+pub(super) const RUN_HINTS: &[&str] = &[
+    "Enter run · Esc no · ^C stop",
+    "Enter run · Esc no",
+    "Enter · Esc",
+    "⏎ Esc",
+];
 
-pub(super) const INSERT_HINTS: &[&str] = &["Enter insert · Esc no", "Enter · Esc", "⏎ Esc"];
+pub(super) const INSERT_HINTS: &[&str] = &[
+    "Enter insert · Esc no · ^C stop",
+    "Enter insert · Esc no",
+    "Enter · Esc",
+    "⏎ Esc",
+];
 
 /// Show `cmd` with a hint row and wait for the user's key. `grant`: `s`
 /// switches the run mode to judge for the session.

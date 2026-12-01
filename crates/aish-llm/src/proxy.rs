@@ -76,6 +76,11 @@ fn in_cidr(host: &str, net: &str, bits: &str) -> bool {
     u32::from(h) & mask == u32::from(n) & mask
 }
 
+/// The proxy for `url` as written, to tell one from another.
+pub(crate) fn proxy_name(url: &str) -> Option<String> {
+    choose(env_var, url)
+}
+
 /// The proxy for requests to `url` (credentials in the proxy URL work).
 pub fn proxy_for(url: &str) -> Option<ureq::Proxy> {
     ureq::Proxy::new(choose(env_var, url)?).ok()

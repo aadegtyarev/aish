@@ -9,6 +9,14 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Connections to models are kept between requests: a question to an https provider starts about a
+  quarter of a second sooner (not through a proxy yet).
+- A suggestion model no longer thinks because its `effort` is set for chat: `complete` gets
+  `effort: none` unless the role sets one.
+- The question before a command says that Ctrl-C stops the model: Esc only declines the command.
+
 ## [0.4.26] - 2026-12-01
 
 ### Fixed

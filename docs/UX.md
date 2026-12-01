@@ -199,7 +199,7 @@ for the session, `--save` writes it to the config.
 
 ```
 │ ▶ apt list --upgradable
-│   Enter run · s session · Esc no
+│   Enter run · s session · Esc no · ^C stop
 ```
 
 The command is shown exactly as it will be typed; one over 12 rows is refused and the model splits
@@ -224,7 +224,7 @@ stronger than `aish run off`.
 | `skill_save` | write a skill file (only after `? @new-skill`) |
 | `web_search`, `web_read` | see [Web](#web) |
 | `memory`, `skill` | see [Memory and skills](#memory-skills-system-prompt) |
-| `insert(command)` | hand you a command to run or edit: `Enter insert · Esc no`; nothing runs |
+| `insert(command)` | hand you a command to run or edit: `Enter insert · Esc no · ^C stop`; nothing runs |
 | `ask(question, choices?)` | ask you something; the next line starts with `? `, type the answer there (a number picks a choice). Esc skips; delete the `? ` to run a command instead (the question is dropped) |
 
 A model without function support is detected from the provider's error and used in single-step
@@ -462,7 +462,7 @@ What the dim signs mean:
 | `│ …` | the model's answer |
 | `│ ⠹ waiting · 4s` | the model is working; `│ ⏹` it was stopped |
 | `│ $ cmd · N lines` | a read-only command the model ran |
-| `│ ▶ cmd` + `Enter run · s session · Esc no` | a command waiting for you |
+| `│ ▶ cmd` + `Enter run · s session · Esc no · ^C stop` | a command waiting for you |
 | `│ ⚖ allowed / denied · reason` | the judge's verdict |
 | `↗ search: …`, `↗ host/path…` | the model searched the web / read a page |
 | `◇ chat on`, `◇ compacted 12.4k → 1.1k` | chat mode, the conversation was summarised |

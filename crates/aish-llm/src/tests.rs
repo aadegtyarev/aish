@@ -458,3 +458,68 @@ fn loopback_ignores_the_proxy() {
     std::env::remove_var("http_proxy");
     assert_eq!(ids.unwrap(), ["m1"]);
 }
+
+/// Serves keep-alive answers; `per_conn` requests on each connection, then it
+/// closes without a word. The connections made are counted.
+fn keep_alive_server(per_conn: usize) -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let made = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = made.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            n.fetch_add(1, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut c = c;
+                for _ in 0..per_conn {
+                    let mut len = 0;
+                    loop {
+                        let mut h = String::new();
+                        if r.read_line(&mut h).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let low = h.to_ascii_lowercase();
+                        if let Some(v) = low.strip_prefix("content-length:") {
+                            len = v.trim().parse().unwrap();
+                        }
+                        if h == "\r\n" {
+                            break;
+                        }
+                    }
+                    let mut body = vec![0; len];
+                    r.read_exact(&mut body).unwrap();
+                    let d = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{d}\r\n0\r\n\r\n", d.len());
+                }
+            });
+        }
+    });
+    (port, made)
+}
+
+#[test]
+fn connections_are_kept_and_a_dead_one_is_replaced() {
+    for (per_conn, want) in [(100, 1), (1, 4)] {
+        let (port, made) = keep_alive_server(per_conn);
+        let ep = Endpoint {
+            kind: Kind::Chat,
+            url: format!("http://127.0.0.1:{port}/v1"),
+            via: None,
+            gw: None,
+            key: None,
+            model: "m".into(),
+            effort: Some("none".into()),
+        };
+        // told not to think: the classic parameters, and no room for thoughts
+        let b = crate::chat::body(&ep, &req());
+        assert!(b.contains("\"max_tokens\":99") && b.contains("\"reasoning_effort\":\"none\""));
+        let req = Request::chat("s", vec![Message::user("u")]);
+        for _ in 0..4 {
+            assert_eq!(complete(&ep, &req, &AtomicBool::new(false)).unwrap(), "hi");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(made.load(Ordering::SeqCst), want);
+    }
+}

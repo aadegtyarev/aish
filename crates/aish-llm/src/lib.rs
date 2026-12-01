@@ -6,6 +6,7 @@
 //! first-token timeout are honoured even while the server is silent.
 
 mod chat;
+mod conn;
 mod gateway;
 #[cfg(feature = "mock")]
 pub mod mock;
@@ -300,31 +301,6 @@ impl State {
     }
 }
 
-/// Resolves like the system and tells the caller the request goes out now.
-struct Notify(mpsc::Sender<Msg>);
-
-impl ureq::Resolver for Notify {
-    fn resolve(&self, netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
-        use std::net::ToSocketAddrs;
-        let a: Vec<_> = netloc.to_socket_addrs()?.collect();
-        let _ = self.0.send(Msg::Connected);
-        Ok(a)
-    }
-}
-
-/// `read` is the socket read timeout: it bounds the wait for response headers
-/// (the first token) and doubles as the poll interval of the body reader,
-/// which re-checks the cancel flag whenever a read times out.
-fn agent(url: &str, read: Duration, tx: Option<mpsc::Sender<Msg>>) -> ureq::Agent {
-    let mut b = agent_for(ureq::AgentBuilder::new(), url);
-    if let Some(tx) = tx {
-        b = b.resolver(Notify(tx));
-    }
-    b.timeout_connect(CONNECT_TIMEOUT)
-        .timeout_read(read)
-        .build()
-}
-
 fn authorize(r: ureq::Request, key: &Option<String>) -> ureq::Request {
     match key {
         Some(k) => r.set("Authorization", &format!("Bearer {k}")),
@@ -448,14 +424,17 @@ fn worker(
     tx: mpsc::Sender<Msg>,
     closed: &AtomicBool,
 ) {
-    let r = authorize(agent(url, read_timeout, Some(tx.clone())).post(url), &key)
-        .set("Content-Type", "application/json")
-        .set("Accept", "text/event-stream")
-        .send_string(&body);
+    let r = conn::request(url, read_timeout, &tx, |r| {
+        authorize(r, &key)
+            .set("Content-Type", "application/json")
+            .set("Accept", "text/event-stream")
+            .send_string(&body)
+            .map_err(Box::new)
+    });
     let resp = match r {
         Ok(r) => r,
         Err(e) => {
-            let _ = tx.send(Msg::Err(map_err(e)));
+            let _ = tx.send(Msg::Err(map_err(*e)));
             return;
         }
     };
@@ -504,7 +483,7 @@ fn worker(
         let data = data.trim_start();
         if data == "[DONE]" {
             send_end(&tx, &mut st, None);
-            return;
+            return drain(rd);
         }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
             continue;
@@ -517,7 +496,7 @@ fn worker(
             None => {}
             Some(Msg::Done(u)) => {
                 send_end(&tx, &mut st, Some(u));
-                return;
+                return drain(rd);
             }
             Some(m @ Msg::Err(_)) => {
                 let _ = tx.send(m);
@@ -530,6 +509,11 @@ fn worker(
             }
         }
     }
+}
+
+/// Read what is left after the answer: the connection can be used again.
+fn drain(rd: impl Read) {
+    let _ = std::io::copy(&mut rd.take(64 * 1024), &mut std::io::sink());
 }
 
 /// The tool calls (if any), then the end of the stream.
