@@ -4,6 +4,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,28 +28,54 @@ impl Req {
 pub struct Mock {
     pub port: u16,
     pub requests: Arc<Mutex<Vec<Req>>>,
+    connections: Arc<AtomicUsize>,
 }
 
 impl Mock {
+    /// One request per connection.
     pub fn start(handler: impl Fn(&Req, &mut TcpStream) + Send + Sync + 'static) -> Mock {
+        Self::serve(handler, false)
+    }
+
+    /// Requests one after another on a connection, until the client closes it;
+    /// the handler must answer with a length or chunked body.
+    pub fn start_kept(handler: impl Fn(&Req, &mut TcpStream) + Send + Sync + 'static) -> Mock {
+        Self::serve(handler, true)
+    }
+
+    fn serve(handler: impl Fn(&Req, &mut TcpStream) + Send + Sync + 'static, kept: bool) -> Mock {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let log = requests.clone();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let (log, count) = (requests.clone(), connections.clone());
         let handler = Arc::new(handler);
         std::thread::spawn(move || {
             for conn in l.incoming() {
                 let Ok(mut c) = conn else { continue };
+                count.fetch_add(1, Ordering::Relaxed);
                 let (log, handler) = (log.clone(), handler.clone());
                 std::thread::spawn(move || {
-                    if let Some(r) = read_req(&mut c) {
+                    while let Some(r) = read_req(&mut c) {
                         log.lock().unwrap().push(r.clone());
                         handler(&r, &mut c);
+                        if !kept {
+                            break;
+                        }
                     }
                 });
             }
         });
-        Mock { port, requests }
+        Mock {
+            port,
+            requests,
+            connections,
+        }
+    }
+
+    /// TCP connections accepted so far.
+    pub fn connections(&self) -> usize {
+        self.connections.load(Ordering::Relaxed)
     }
 
     pub fn url(&self) -> String {
@@ -146,6 +173,24 @@ pub fn chat_stream(c: &mut TcpStream, parts: &[&str], delay: Duration) {
         r#"{"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3}}"#,
     );
     sse_data(c, "[DONE]");
+}
+
+/// Stream `parts` as a chat answer, then `[DONE]`, in a chunked body that
+/// leaves the connection open (for [`Mock::start_kept`]).
+pub fn chat_stream_kept(c: &mut TcpStream, parts: &[&str]) {
+    let _ = c.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+    );
+    let mut chunk = |s: &str| {
+        let _ = write!(c, "{:x}\r\n{s}\r\n", s.len());
+        let _ = c.flush();
+    };
+    for p in parts {
+        chunk(&format!("data: {}\n\n", chat_chunk(p)));
+    }
+    chunk("data: [DONE]\n\n");
+    let _ = c.write_all(b"0\r\n\r\n");
+    let _ = c.flush();
 }
 
 /// Stream `parts` as a Responses answer, then `response.completed`.

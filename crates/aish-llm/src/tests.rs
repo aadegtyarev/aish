@@ -34,6 +34,29 @@ fn req() -> Request {
 }
 
 #[test]
+fn a_second_request_reuses_the_connection() {
+    let m = Mock::start_kept(|_, c| chat_stream_kept(c, &["Hel", "lo"]));
+    let e = ep(Kind::Chat, &m);
+    let mut connected = 0;
+    for _ in 0..2 {
+        let mut s = String::new();
+        let r = stream(&e, &req(), &AtomicBool::new(false), |ev| match ev {
+            Event::Delta(d) => s.push_str(&d),
+            Event::Connected => connected += 1,
+            _ => {}
+        });
+        assert!(r.is_ok());
+        assert_eq!(s, "Hello");
+        // The end of the body is read after the answer is handed over.
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(m.requests().len(), 2);
+    assert_eq!(m.connections(), 1);
+    // The first resolved the host, the second reused the connection: both say so.
+    assert_eq!(connected, 2);
+}
+
+#[test]
 fn chat_streams_and_sends_expected_request() {
     let m = Mock::start(|_, c| chat_stream(c, &["Hel", "lo ", "wor", "ld"], Duration::ZERO));
     let (r, s) = run(&ep(Kind::Chat, &m), &req());

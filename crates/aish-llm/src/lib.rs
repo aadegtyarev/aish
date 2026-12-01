@@ -15,10 +15,12 @@ mod server;
 pub use proxy::{agent_for, env_var, proxy_for, set_env_view};
 pub use server::{embed, fetch_n_ctx, list_models, model_loading};
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -300,29 +302,53 @@ impl State {
     }
 }
 
-/// Resolves like the system and tells the caller the request goes out now.
-struct Notify(mpsc::Sender<Msg>);
+thread_local! {
+    /// The request this thread is sending: told when the host is resolved.
+    static NOTIFY: RefCell<Option<mpsc::Sender<Msg>>> = const { RefCell::new(None) };
+    static RESOLVED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Resolves like the system and tells the request being sent on this thread
+/// that it goes out now. ureq resolves on the thread that sends, and only for a
+/// new connection: a reused one is reported by `worker` itself.
+struct Notify;
 
 impl ureq::Resolver for Notify {
     fn resolve(&self, netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
         use std::net::ToSocketAddrs;
         let a: Vec<_> = netloc.to_socket_addrs()?.collect();
-        let _ = self.0.send(Msg::Connected);
+        RESOLVED.set(true);
+        NOTIFY.with_borrow(|tx| tx.as_ref().map(|tx| tx.send(Msg::Connected)));
         Ok(a)
     }
 }
 
-/// `read` is the socket read timeout: it bounds the wait for response headers
-/// (the first token) and doubles as the poll interval of the body reader,
-/// which re-checks the cancel flag whenever a read times out.
-fn agent(url: &str, read: Duration, tx: Option<mpsc::Sender<Msg>>) -> ureq::Agent {
-    let mut b = agent_for(ureq::AgentBuilder::new(), url);
-    if let Some(tx) = tx {
-        b = b.resolver(Notify(tx));
-    }
-    b.timeout_connect(CONNECT_TIMEOUT)
-        .timeout_read(read)
-        .build()
+/// Longest tail read after the end of a stream so its connection can be reused.
+const DRAIN: u64 = 64 * 1024;
+
+/// One agent per proxy and read timeout, kept: its pool holds the idle
+/// connection to each host, so the next request skips the TCP and TLS
+/// handshakes (a quarter of a second to a remote API). `read` is the socket
+/// read timeout: it bounds the wait for response headers (the first token) and
+/// doubles as the poll interval of the body reader, which re-checks the cancel
+/// flag whenever a read times out.
+fn agent(url: &str, read: Duration) -> ureq::Agent {
+    type Kept = HashMap<(Option<String>, Duration), ureq::Agent>;
+    static AGENTS: OnceLock<Mutex<Kept>> = OnceLock::new();
+    let mut agents = AGENTS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    agents
+        .entry((proxy::proxy_spec(url), read))
+        .or_insert_with(|| {
+            agent_for(ureq::AgentBuilder::new(), url)
+                .resolver(Notify)
+                .timeout_connect(CONNECT_TIMEOUT)
+                .timeout_read(read)
+                .build()
+        })
+        .clone()
 }
 
 fn authorize(r: ureq::Request, key: &Option<String>) -> ureq::Request {
@@ -448,10 +474,16 @@ fn worker(
     tx: mpsc::Sender<Msg>,
     closed: &AtomicBool,
 ) {
-    let r = authorize(agent(url, read_timeout, Some(tx.clone())).post(url), &key)
+    NOTIFY.set(Some(tx.clone()));
+    RESOLVED.set(false);
+    let r = authorize(agent(url, read_timeout).post(url), &key)
         .set("Content-Type", "application/json")
         .set("Accept", "text/event-stream")
         .send_string(&body);
+    NOTIFY.set(None);
+    if r.is_ok() && !RESOLVED.get() {
+        let _ = tx.send(Msg::Connected); // a reused connection: nothing was resolved
+    }
     let resp = match r {
         Ok(r) => r,
         Err(e) => {
@@ -504,6 +536,7 @@ fn worker(
         let data = data.trim_start();
         if data == "[DONE]" {
             send_end(&tx, &mut st, None);
+            drain(rd);
             return;
         }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
@@ -517,6 +550,7 @@ fn worker(
             None => {}
             Some(Msg::Done(u)) => {
                 send_end(&tx, &mut st, Some(u));
+                drain(rd);
                 return;
             }
             Some(m @ Msg::Err(_)) => {
@@ -530,6 +564,12 @@ fn worker(
             }
         }
     }
+}
+
+/// Read what is left of a finished stream (the end of the chunked body): only
+/// a body read to its end lets ureq put the connection back in the pool.
+fn drain(rd: impl Read) {
+    let _ = std::io::copy(&mut rd.take(DRAIN), &mut std::io::sink());
 }
 
 /// The tool calls (if any), then the end of the stream.

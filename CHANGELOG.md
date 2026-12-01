@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Requests to a model reuse the open connection to its server instead of a new TCP and TLS
+  handshake each time: about a quarter of a second less to a remote API.
+
 ## [0.4.26] - 2026-12-01
 
 ### Fixed

@@ -76,6 +76,11 @@ fn in_cidr(host: &str, net: &str, bits: &str) -> bool {
     u32::from(h) & mask == u32::from(n) & mask
 }
 
+/// The proxy URL for requests to `url`, as configured (the key of a kept agent).
+pub(crate) fn proxy_spec(url: &str) -> Option<String> {
+    choose(env_var, url)
+}
+
 /// The proxy for requests to `url` (credentials in the proxy URL work).
 pub fn proxy_for(url: &str) -> Option<ureq::Proxy> {
     ureq::Proxy::new(choose(env_var, url)?).ok()

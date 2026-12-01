@@ -61,6 +61,8 @@ lives in the workspace `Cargo.toml`.
 - Command text comes from `history 1`; commands skipped by `HISTCONTROL` or `set +o history` are
   recorded with an empty command.
 - Network I/O (`crates/aish-llm`, blocking `ureq` on worker threads) never runs on the key path.
+  One ureq agent is kept per proxy and read timeout, so a request reuses the idle connection to its
+  host; a finished stream is read to its end, which is what puts the connection back in the pool.
 
 ### Line editor
 
