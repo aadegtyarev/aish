@@ -81,6 +81,9 @@ pub struct Model {
     /// Unset: on for api.openai.com with `type: responses`.
     #[serde(default)]
     pub web: Setting<String>,
+    /// `mask: off|on` — send secrets as they are, or not; over the provider's.
+    #[serde(default, deserialize_with = "switch")]
+    pub mask: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -94,6 +97,9 @@ pub struct Provider {
     #[serde(rename = "type", with = "KindDef")]
     pub kind: Kind,
     pub key: Option<String>,
+    /// `mask: off|on` for all its models. Unset: on unless the provider is local.
+    #[serde(default, deserialize_with = "switch")]
+    pub mask: Option<bool>,
     #[serde(default)]
     pub models: HashMap<String, Model>,
 }

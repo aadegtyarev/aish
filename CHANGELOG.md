@@ -9,6 +9,22 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `mask: off` or `on` on a provider or a model: whether secrets are cut out of what is sent to it.
+- A command name with one possible ending is suggested without the model.
+
+### Changed
+
+- Suggestions with a command that does not exist here, or that destroys data (`rm -rf`,
+  `git checkout -- .`), are not shown.
+- `git checkout -- .`, `git checkout -f`, `git switch --discard-changes`, `git restore` and
+  `git stash drop` from the model always ask before they run.
+
+### Fixed
+
+- A sentence was sometimes "completed" with just a `?`.
+
 ## [0.4.24] - 2026-12-01
 
 ### Added

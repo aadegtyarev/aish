@@ -10,16 +10,20 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aish_editor::completion::parse as parse_line;
 use aish_editor::plugins::{HintText, SharedHistory};
 use aish_editor::{Ctx, Handle, Handled, Key, MemHistory, Plugin};
 use aish_llm::{Message, Request};
 
 use super::cmd::is_aish_line;
+use super::hard::destroys;
 use super::prefix::{is_model_line, parse, Form};
 use super::Locked;
 use super::{Llm, Target};
 use crate::blocks::BlockTracker;
 use crate::config::{Coach, PromptEdit};
+use crate::modules::paths::command;
+use crate::resolve::Resolver;
 use crate::status::Status;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -114,6 +118,55 @@ pub fn clean(typed: &str, reply: &str) -> Option<String> {
     Some(t.to_owned())
 }
 
+/// The command word that ends `line`, where it starts (nothing for a path,
+/// an assignment, a variable, anything quoted).
+fn command_word(line: &str) -> Option<(usize, &str)> {
+    let req = parse_line(line, line.len());
+    let word = &line[req.word_start..];
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.+".contains(c);
+    (command(&req).len() == 1 && !req.redirect && !word.is_empty() && word.chars().all(plain))
+        .then_some((req.word_start, word))
+}
+
+/// What the known commands say about a command word being typed.
+#[derive(Debug, PartialEq)]
+enum Name {
+    /// The only one (or the start of all the others): the whole line.
+    Is(String),
+    /// No command starts like this.
+    None,
+    /// Not a command word, or the model may choose.
+    Open,
+}
+
+fn name(line: &str, known: &Resolver) -> Name {
+    let Some((at, word)) = command_word(line) else {
+        return Name::Open;
+    };
+    let Some(names) = known.longer(word) else {
+        return Name::Open;
+    };
+    let done = known.resolves(word);
+    match names.iter().min_by_key(|n| n.len()) {
+        None if done => Name::Open,
+        None => Name::None,
+        Some(n) if !done && names.iter().all(|m| m.starts_with(n.as_str())) => {
+            Name::Is(format!("{}{n}", &line[..at]))
+        }
+        Some(_) => Name::Open,
+    }
+}
+
+/// May `full` be suggested for `line`: its command exists, and it does not
+/// destroy data unless the typed part does.
+fn fits(line: &str, full: &str, known: &Resolver) -> bool {
+    let exists = command_word(line).is_none_or(|(at, _)| {
+        let word = full[at..].split([' ', ';', '|', '&']).next();
+        word.is_none_or(|w| known.resolves(w))
+    });
+    exists && (!destroys(full) || destroys(line))
+}
+
 struct Lru {
     map: HashMap<String, String>,
     order: VecDeque<String>,
@@ -140,6 +193,7 @@ pub struct ModelSuggest {
     cache: Lru,
     /// Full suggested line currently shown for the typed text.
     cur: Option<String>,
+    resolver: Resolver,
     /// Any text is a sentence (see [`ModelSuggest::prose`]).
     prose: bool,
 }
@@ -151,6 +205,7 @@ impl ModelSuggest {
         tracker: Arc<Mutex<BlockTracker>>,
         ls: Arc<LsCache>,
         status: Status,
+        resolver: Resolver,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let l2 = llm.clone();
@@ -165,6 +220,7 @@ impl ModelSuggest {
                 order: VecDeque::new(),
             },
             cur: None,
+            resolver,
             prose: false,
         }
     }
@@ -175,7 +231,14 @@ impl ModelSuggest {
         let history = SharedHistory::new(MemHistory::default());
         ModelSuggest {
             prose: true,
-            ..Self::new(llm, history, tracker, Arc::default(), status)
+            ..Self::new(
+                llm,
+                history,
+                tracker,
+                Arc::default(),
+                status,
+                Resolver::default(),
+            )
         }
     }
 
@@ -218,6 +281,16 @@ impl ModelSuggest {
                 self.cur = Some(full.clone());
             }
             return;
+        }
+        if !immediate {
+            match name(&t, &self.resolver) {
+                Name::Is(full) => {
+                    self.cur = Some(full);
+                    return;
+                }
+                Name::None => return,
+                Name::Open => {}
+            }
         }
         let _ = self.tx.send(Job {
             gen: ctx.generation(),
@@ -266,8 +339,13 @@ impl Plugin for ModelSuggest {
         if s.line != ctx.text() {
             return;
         }
-        self.cache.put(s.line.clone(), s.full.clone());
-        self.cur = (s.full.len() > s.line.len()).then_some(s.full);
+        let full = if self.prose || fits(&s.line, &s.full, &self.resolver) {
+            s.full
+        } else {
+            s.line.clone()
+        };
+        self.cache.put(s.line.clone(), full.clone());
+        self.cur = (full.len() > s.line.len()).then_some(full);
     }
 }
 
@@ -415,7 +493,10 @@ fn ask(
         Err(e) => return Err(e),
         Ok(_) => {}
     }
-    Ok(clean(typed, &reply).map(|c| format!("{}{c}", job.line)))
+    let cut = clean(typed, &reply)
+        // (a sentence that only gets a mark is not completed)
+        .filter(|c| !sentence || c.chars().any(char::is_alphanumeric));
+    Ok(cut.map(|c| format!("{}{c}", job.line)))
 }
 
 #[cfg(test)]
@@ -439,6 +520,42 @@ mod tests {
         assert_eq!(clean("ls", "ls"), None);
         assert_eq!(clean("ls ", "ls -la").as_deref(), Some("-la"));
         assert_eq!(clean("sudo apt install <x>", "sudo apt install htop"), None);
+    }
+
+    #[test]
+    fn command_names_come_from_the_known_ones() {
+        let r = Resolver::default();
+        assert_eq!(name("podm", &r), Name::Open, "not known yet");
+        assert!(fits("dock", "dockr ps", &r));
+        let cmds = ["podman", "docker", "docker-compose", "cat", "catdoc", "jq"];
+        r.set_path(cmds.iter().map(|c| (*c).into()).collect());
+        let is = |l: &str| Name::Is(l.into());
+        assert_eq!(name("podm", &r), is("podman"));
+        assert_eq!(name("ls | dock", &r), is("ls | docker"));
+        assert_eq!(name("sudo podm", &r), is("sudo podman"));
+        assert_eq!(name("kubec", &r), Name::None);
+        for open in [
+            "ca",
+            "cat",
+            "docker p",
+            "./sys",
+            "A=1",
+            "jq",
+            "$x",
+            "echo a > b",
+        ] {
+            assert_eq!(name(open, &r), Name::Open, "{open}");
+        }
+        assert!(fits("ca", "cat a", &r) && !fits("ca", "cats a", &r));
+        assert!(fits("docker p", "docker ps", &r));
+    }
+
+    #[test]
+    fn a_suggestion_does_not_destroy_data() {
+        let r = Resolver::default();
+        assert!(!fits("git che", "git checkout -- .", &r));
+        assert!(fits("git che", "git checkout main", &r));
+        assert!(fits("rm -rf bu", "rm -rf build", &r), "the user's own");
     }
 
     #[test]

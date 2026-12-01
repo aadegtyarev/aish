@@ -56,10 +56,10 @@ pub fn nothing_new(c: &[Message]) -> bool {
     c.is_empty() || (c.len() == 1 && is_summary(&c[0]))
 }
 
-/// A summary made from unmasked text must not reach a non-local model:
+/// A summary made from unmasked text must not reach a model with `mask` on:
 /// mask it first (what the masker does not recognise is not a secret to it).
-pub fn secure_memory(llm: &Llm, target_local: bool) {
-    if target_local
+pub fn secure_memory(llm: &Llm, mask: bool) {
+    if !mask
         || !llm
             .summary_raw
             .swap(false, std::sync::atomic::Ordering::SeqCst)
@@ -131,9 +131,9 @@ pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), 
     let ct_window = llm.window(&ct);
     let budget = summary_tokens(llm.window(chat), size, ct_window);
     // The summary may later go to any model of the chat role: unless all of
-    // them (and the summariser) are local, the text is masked.
-    let all_local = ct.local && chat.local && llm.targets("chat").iter().all(|t| t.local);
-    let text = transcript(&masked_history(&convo, all_local));
+    // them (and the summariser) get secrets as they are, the text is masked.
+    let masked = ct.mask || chat.mask || llm.targets("chat").iter().any(|t| t.mask);
+    let text = transcript(&masked_history(&convo, masked));
     let room = (ct_window as usize)
         .saturating_sub(budget as usize + 600)
         .saturating_mul(CHARS_PER_TOKEN);
@@ -163,7 +163,7 @@ pub fn compact(llm: &Llm, chat: &Target, task: &Task) -> Result<(usize, usize), 
     let after = est_tokens(&new);
     *llm.convo.locked() = new;
     llm.skills.locked().auto.1.clear(); // the loaded bodies are gone with the old turns
-    llm.summary_raw.store(all_local, SeqCst);
+    llm.summary_raw.store(!masked, SeqCst);
     Ok((before, after))
 }
 
@@ -205,7 +205,7 @@ pub fn run_command(llm: &Llm, chat: &Target, task: &Task) {
 /// window; if that fails, drop the oldest turns. False = cancelled (stop).
 /// The caller holds the turn lock.
 pub fn before_turn(llm: &Llm, chat: &Target, task: &Task) -> bool {
-    secure_memory(llm, chat.local);
+    secure_memory(llm, chat.mask);
     let (tokens, nothing) = {
         let c = llm.convo.locked();
         (est_tokens(&c), nothing_new(&c))
@@ -298,9 +298,9 @@ mod tests {
         let text = format!("{SUMMARY_MARK}\n- ran with API_KEY=abc123secret");
         *llm.convo.locked() = vec![Message::user(text)];
         llm.summary_raw.store(true, SeqCst);
-        secure_memory(&llm, true); // a local model may read it as it is
+        secure_memory(&llm, false); // a local model may read it as it is
         assert!(llm.convo.locked()[0].text().contains("abc123secret"));
-        secure_memory(&llm, false);
+        secure_memory(&llm, true);
         let c = llm.convo.locked();
         assert!(
             !c[0].text().contains("abc123secret") && is_summary(&c[0]),
@@ -328,6 +328,7 @@ mod tests {
             label: "p/m".into(),
             window: None,
             local: true,
+            mask: false,
             tools: false,
             native_search: false,
         };

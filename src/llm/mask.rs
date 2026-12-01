@@ -268,10 +268,10 @@ fn mask_urls(line: &str) -> String {
 
 use aish_llm::{Message, Part};
 
-/// Earlier turns as sent: masked unless the provider is local. The stored
+/// Earlier turns as sent: masked unless `on` is false. The stored
 /// conversation stays untouched.
-pub fn masked_history(c: &[Message], local: bool) -> Vec<Message> {
-    if local {
+pub fn masked_history(c: &[Message], on: bool) -> Vec<Message> {
+    if !on {
         return c.to_vec();
     }
     c.iter()
@@ -306,10 +306,10 @@ mod tests {
             Message::user("export API_KEY=abc123 why"),
             Message::assistant("use https://u:pw@h/x"),
         ];
-        let m = masked_history(&h, false);
+        let m = masked_history(&h, true);
         assert_eq!(m[0].text(), "export API_KEY=*** why");
         assert_eq!(m[1].text(), "use https://u:***@h/x");
-        assert_eq!(masked_history(&h, true), h);
+        assert_eq!(masked_history(&h, false), h);
         assert_eq!(h[0].text(), "export API_KEY=abc123 why"); // stored copy intact
     }
 

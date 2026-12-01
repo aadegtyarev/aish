@@ -91,7 +91,9 @@ completion.
 
 Pasted text is inserted as is. Colors: an unknown first word is red, strings yellow, `$vars` cyan,
 comments dim. The model suggests after a short pause, never for an empty line or when history
-already has the exact continuation.
+already has the exact continuation. A command name with one possible ending is completed without
+the model; the model's commands that do not exist here, or that would destroy data (`rm -rf`,
+`git checkout -- .`) when what you typed does not, are not shown.
 
 Paths need no Tab: while one is typed, what is there is listed dim under the line (the first 10, then
 `… 4 more · Tab`), and the first match is the grey suggestion unless history has one. That is after
@@ -482,8 +484,8 @@ What the dim signs mean:
 ## Security and privacy
 
 - Secrets are masked before text goes to a non-local provider (anything but localhost, LAN and
-  `*.local`): `*_KEY=`, `*TOKEN*`, `Authorization:`, private keys, passwords in URLs. Web search and
-  reading are always masked.
+  `*.local`): `*_KEY=`, `*TOKEN*`, `Authorization:`, private keys, passwords in URLs. `mask: off` (or
+  `on`) on a provider or a model overrides that. Web search and reading are always masked.
 - Proxy: every outgoing request (models, web tools, `aish ssh`, `aish update`) follows `HTTPS_PROXY`
   / `HTTP_PROXY` by scheme (`ALL_PROXY` as the fallback; credentials in the URL work) and
   `NO_PROXY` (hosts, `.domain`, `*`, IPv4 CIDR). Loopback (`127.0.0.0/8`, `::1`, `localhost`) is

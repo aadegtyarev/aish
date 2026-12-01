@@ -428,8 +428,37 @@ fn git_hard(args: Vec<&str>) -> bool {
         }
         "reset" => opt("", "hard"),
         "clean" => opt("f", "force"),
+        "checkout" => opt("f", "force") || rest.iter().any(|t| matches!(*t, "--" | ".")),
+        "switch" => opt("f", "force") || opt("", "discard-changes"),
+        "restore" => !opt("S", "staged") || opt("W", "worktree"),
+        "stash" => rest.first().is_some_and(|t| matches!(*t, "drop" | "clear")),
         _ => false,
     }
+}
+
+/// Would `cmd` destroy data? A short list of well known ways, for suggestions
+/// (they are read before Enter): not the hard list, which asks about more.
+pub fn destroys(cmd: &str) -> bool {
+    cmd.split(['|', ';', '&', '\n']).any(|part| {
+        let mut w = part.split_whitespace().peekable();
+        while w.next_if(|t| *t == "sudo" || t.starts_with('-')).is_some() {}
+        let Some(prog) = w.next().map(base) else {
+            return false;
+        };
+        let args: Vec<&str> = w.collect();
+        let has = |t: &str| args.contains(&t);
+        match prog {
+            "git" => (has("branch") && has("-D")) || git_hard(args),
+            "rm" => has_opt(args.iter().copied(), "rRf", "", usize::MAX),
+            "dd" => args.iter().any(|t| t.starts_with("of=")),
+            "find" => has("-delete") || has("rm"),
+            "xargs" => has("rm"),
+            "chmod" | "chown" => has_opt(args.iter().copied(), "R", "recursive", 1),
+            "docker" => has("prune") || (has("down") && (has("-v") || has("--volumes"))),
+            "shred" | "truncate" | "wipefs" | "shutdown" | "reboot" | "poweroff" | "halt" => true,
+            p => p.starts_with("mkfs"),
+        }
+    })
 }
 
 fn needs_ask_depth(cmd: &str, depth: usize) -> bool {
@@ -1018,5 +1047,60 @@ mod tests {
         for c in ["echo '!sudo'", "echo \\!x", "ls ! -x", "echo hi!", "ls -la"] {
             assert!(!on_hard_list(c), "not hard: {c:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod destroys_tests {
+    use super::{destroys, on_hard_list};
+
+    #[test]
+    fn what_a_suggestion_must_not_do() {
+        for c in [
+            "rm -rf build",
+            "sudo rm -r /x",
+            "ls && rm -f a",
+            "git checkout -- .",
+            "git checkout .",
+            "git restore a.rs",
+            "git reset --hard HEAD~1",
+            "git clean -fd",
+            "git push --force",
+            "git stash drop",
+            "git branch -D x",
+            "find . -name '*.o' -delete",
+            "ls | xargs rm",
+            "dd if=a of=/dev/sda",
+            "docker system prune",
+            "docker compose down -v",
+            "mkfs.ext4 /dev/sdb1",
+            "sudo reboot",
+            "chmod -R 777 .",
+        ] {
+            assert!(destroys(c), "{c}");
+        }
+        for c in [
+            "rm a.txt",
+            "sudo apt install htop",
+            "git checkout main",
+            "git checkout -b x",
+            "git restore --staged a",
+            "git stash",
+            "git branch -d x",
+            "git push",
+            "ssh nas",
+            "echo x > f",
+            "docker compose down",
+            "source .venv/bin/activate",
+            "find . -name '*.rs' -exec wc -l {} +",
+            "chmod +x a.sh",
+            "",
+        ] {
+            assert!(!destroys(c), "{c}");
+        }
+        for c in ["git checkout -- .", "git restore a", "git stash clear"] {
+            assert!(on_hard_list(c), "{c}");
+        }
+        assert!(!on_hard_list("git checkout main"));
     }
 }

@@ -207,7 +207,7 @@ impl Drive<'_> {
             native_search: self.offer.native && self.offer.tools,
             ..Request::chat(
                 system,
-                masked_history(&crate::llm::convo::merge_user_runs(all), t.local),
+                masked_history(&crate::llm::convo::merge_user_runs(all), t.mask),
             )
         };
         let mut s = Streamed {

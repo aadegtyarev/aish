@@ -129,6 +129,7 @@ impl Model {
                 env.tracker.clone(),
                 self.ls.clone(),
                 self.status.clone(),
+                env.resolver.clone(),
             )),
         ]
     }

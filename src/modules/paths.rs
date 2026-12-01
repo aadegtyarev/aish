@@ -49,7 +49,7 @@ struct Job {
 }
 
 /// The command and its arguments (with the one being typed), without `sudo`.
-fn command(req: &Request) -> &[String] {
+pub fn command(req: &Request) -> &[String] {
     match req.words.as_slice() {
         [sudo, rest @ ..] if sudo == "sudo" => rest,
         all => all,

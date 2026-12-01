@@ -117,6 +117,20 @@ impl Resolver {
         }
     }
 
+    /// Commands that start with `w` and are longer; `None` while they are not known yet.
+    pub fn longer(&self, w: &str) -> Option<Vec<String>> {
+        let g = self.0.read().ok().filter(|g| g.ready)?;
+        let sets = g.path_cmds.iter().chain(&g.extra).map(|n| &**n);
+        let all = sets.chain(BUILTINS.iter().chain(KEYWORDS).copied());
+        let mut v: Vec<String> = all
+            .filter(|n| n.len() > w.len() && n.starts_with(w))
+            .map(str::to_owned)
+            .collect();
+        v.sort();
+        v.dedup();
+        Some(v)
+    }
+
     pub fn resolves(&self, w: &str) -> bool {
         let Ok(g) = self.0.read() else { return true };
         if !g.ready

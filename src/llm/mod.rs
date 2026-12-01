@@ -52,12 +52,12 @@ use aish_llm::{Endpoint, Error, Kind, Message};
 use crate::config::{self, Config, Setting};
 
 impl Target {
-    /// `s` as sent: masked unless the provider is local.
+    /// `s` as sent.
     pub fn outbound(&self, s: &str) -> String {
-        if self.local {
-            s.to_owned()
-        } else {
+        if self.mask {
             mask::mask(s)
+        } else {
+            s.to_owned()
         }
     }
 }
@@ -98,6 +98,8 @@ pub struct Target {
     pub label: String,
     pub window: Option<u64>,
     pub local: bool,
+    /// Cut secrets out of what is sent.
+    pub mask: bool,
     /// Offer function tools (the agent loop); false = single-step `?`.
     pub tools: bool,
     /// The provider has server-side web search (`web: native`, or OpenAI Responses).
@@ -349,6 +351,11 @@ impl Llm {
             label: label(r),
             window: r.model.context_window.clone().value(),
             local: is_local(&r.provider.url),
+            mask: r
+                .model
+                .mask
+                .or(r.provider.mask)
+                .unwrap_or(!is_local(&r.provider.url)),
             native_search: match &r.model.web {
                 Setting::Value(_) => true,
                 Setting::Off => false,
@@ -521,6 +528,23 @@ mod tests {
         };
         assert_eq!(reply_language(Some(&c)), "Russian");
         assert_eq!(reply_language(None), "English");
+    }
+
+    #[test]
+    fn mask_follows_the_model_then_the_provider_then_the_address() {
+        let cfg = |p: &str, m: &str, url: &str| {
+            format!("providers:\n- {{id: p, url: {url}, type: chat{p}, models: {{m: {{id: x{m}}}}}}}\nroles: {{chat: p/m}}\n")
+        };
+        let masks = |p: &str, m: &str, url: &str| {
+            let (llm, _d) = llm_with(&cfg(p, m, url));
+            let t = llm.target("chat").unwrap();
+            t.outbound("A_TOKEN=abc123") != "A_TOKEN=abc123"
+        };
+        let (cloud, here) = ("\"https://a.example/v1\"", "\"http://localhost:1/v1\"");
+        assert!(masks("", "", cloud) && !masks("", "", here));
+        assert!(!masks(", mask: off", "", cloud) && masks(", mask: on", "", here));
+        assert!(masks(", mask: off", ", mask: on", cloud));
+        assert!(!masks("", ", mask: off", cloud));
     }
 
     fn llm_with(cfg: &str) -> (Arc<Llm>, tempfile::TempDir) {

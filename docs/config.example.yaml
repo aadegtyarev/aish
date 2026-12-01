@@ -26,6 +26,8 @@ providers:
     url: https://api.openai.com/v1
     type: responses
     key: $OPENAI_API_KEY
+    # mask: off                # send secrets as they are (default: cut out unless the
+    #                          # provider is local); also per model
     models:
       main:
         id: gpt-6
