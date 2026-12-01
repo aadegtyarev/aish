@@ -607,9 +607,12 @@ pub const COMPACT_SIZE: f64 = 10.0;
 /// Key bindings (`keys:` in the config).
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct Keys {
-    /// `ctrl-<letter>` or `off`; asks the model from anywhere (default ctrl-q).
+    /// `ctrl-<letter>`, `alt-<letter>` or `off`; asks the model from anywhere (default ctrl-q).
     #[serde(default)]
     pub ask: Setting<String>,
+    /// The same; a line with suggestions over a running program (default alt-q).
+    #[serde(default)]
+    pub compose: Setting<String>,
 }
 
 /// A role resolved to concrete provider/model/effort.

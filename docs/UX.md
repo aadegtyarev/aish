@@ -252,6 +252,24 @@ press **Ctrl-Q** (`keys: {ask: ...}` changes it).
 - Esc closes. Ctrl-C cuts an answer in progress. Anything typed afterwards is a follow-up question.
   Ctrl-Q on an empty line closes the overlay and sends the program a real Ctrl-Q.
 
+### A line for the program: Alt-Q
+
+Alt-Q (`keys: {compose: ...}`) opens a line at the bottom of the screen, over the running program, with the
+model's grey suggestions for the sentence you type:
+
+```
+> 
+✎ why did the build fail?                 Enter insert · Esc
+```
+
+- → accepts the suggestion. **Enter** types the text into the program without pressing Enter. Esc, or
+  Ctrl-C on an empty line, drops it. Alt-Enter starts a new line; a program without bracketed paste
+  gets the lines joined with spaces.
+- Long text wraps and the line grows. The program's output is held meanwhile, as in the overlay.
+- The program's screen stays: on the main screen it may move up to make room, a full-screen program
+  redraws itself when the line closes.
+- On a Russian keyboard layout the same key works. Alt-Q on an empty line sends the program a real Alt-Q.
+
 ## Memory, skills, system prompt
 
 **Memory.** The model keeps short notes about you and your machines in `~/.config/aish/memory.md`

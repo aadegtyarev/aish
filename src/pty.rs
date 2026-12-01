@@ -169,7 +169,7 @@ pub fn pump_input(mut stdin: File, mut master: File, is_tty: bool, ed: Option<(S
                             }
                             // The output thread parks; the state is read after it did.
                             g.open();
-                            let (setup, ob) = ctl::with(c, None, |g| g.overlay_setup());
+                            let (setup, ob) = ctl::with(c, None, |g| g.overlay_setup(req.which));
                             let mut ok = write_out(&mut master, &ob);
                             ok &= match setup {
                                 Some(s) => overlay::run(s, &req, &stdin, wake, &mut master),

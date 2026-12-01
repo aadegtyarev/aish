@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aish_editor::plugins::SharedHistory;
-use aish_editor::{Ctx, Handle, Handled, Key, Plugin};
+use aish_editor::plugins::{HintText, SharedHistory};
+use aish_editor::{Ctx, Handle, Handled, Key, MemHistory, Plugin};
 use aish_llm::{Message, Request};
 
 use super::cmd::is_aish_line;
@@ -32,13 +32,18 @@ const SYSTEM: &str = "You complete a bash command line. Reply with ONLY the whol
 command line, starting exactly with the given text: no explanation, no markdown, no quotes. \
 One line. Reply with nothing if unsure.";
 
-/// The system prompt for a question line.
+/// The system prompt for a sentence: a question line, or text for a program
+/// (naming the program makes the model guess worse).
 fn sentence_system(lang: &str) -> String {
     format!(
         "Complete the user's unfinished {lang} sentence (a question to a shell assistant). Reply \
 with ONLY the whole sentence, starting exactly with the given text, finishing the last word if it \
 is cut. One line. Reply with nothing if unsure."
     )
+}
+
+fn last_line(t: &str) -> &str {
+    t.rsplit('\n').next().unwrap_or(t)
 }
 
 /// Is `line` a question being typed (`? how do`) that the coach may complete?
@@ -87,6 +92,7 @@ impl LsCache {
 struct Job {
     gen: u64,
     line: String,
+    prose: bool,
     handle: Handle,
     immediate: bool,
     cancel: Arc<AtomicBool>,
@@ -134,6 +140,8 @@ pub struct ModelSuggest {
     cache: Lru,
     /// Full suggested line currently shown for the typed text.
     cur: Option<String>,
+    /// Any text is a sentence (see [`ModelSuggest::prose`]).
+    prose: bool,
 }
 
 impl ModelSuggest {
@@ -157,11 +165,27 @@ impl ModelSuggest {
                 order: VecDeque::new(),
             },
             cur: None,
+            prose: false,
+        }
+    }
+
+    /// Completes any text as a sentence (the compose line).
+    pub fn prose(llm: Arc<Llm>, tracker: Arc<Mutex<BlockTracker>>) -> Self {
+        let status = Status::new(HintText::new(""), llm.prefix());
+        let history = SharedHistory::new(MemHistory::default());
+        ModelSuggest {
+            prose: true,
+            ..Self::new(llm, history, tracker, Arc::default(), status)
         }
     }
 
     fn eligible(&self, ctx: &Ctx) -> bool {
         let t = ctx.text();
+        if self.prose {
+            return ctx.cursor() == t.len()
+                && !last_line(t).trim().is_empty()
+                && self.llm.suggest_on();
+        }
         !t.is_empty()
             && ctx.cursor() == t.len()
             && (is_sentence(t, &self.llm) || !is_model_line(t, self.llm.prefix()))
@@ -198,6 +222,7 @@ impl ModelSuggest {
         let _ = self.tx.send(Job {
             gen: ctx.generation(),
             line: t,
+            prose: self.prose,
             handle: ctx.handle(),
             immediate,
             cancel: self.cancel.clone(),
@@ -276,7 +301,7 @@ fn worker(
         }
         status.begin();
         let cfg = llm.config();
-        let sentence = is_sentence(&job.line, llm);
+        let sentence = job.prose || is_sentence(&job.line, llm);
         let system = if sentence {
             sentence_system(&super::reply_language(cfg.as_deref()))
         } else {
@@ -349,7 +374,9 @@ fn ask(
     };
     let names = ls.names(&cwd);
     // a question line: the sentence after `? `, alone
-    let typed = if sentence {
+    let typed = if job.prose {
+        last_line(&job.line)
+    } else if sentence {
         job.line.split_once(' ').map_or("", |x| x.1)
     } else {
         job.line.trim_start()

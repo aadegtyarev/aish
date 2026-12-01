@@ -31,6 +31,8 @@ pub(crate) struct Renderer {
     /// when a resize made the terminal wrap the prompt's row.
     start_off: u32,
     pub cur_row: u16,
+    /// The most rows drawn since the last reset.
+    pub height: u16,
     /// Lengths of the drawn rows above the cursor row (the first one counts
     /// from the line start), and the cursor's offset in its own row. Every
     /// row is ended by us with CR LF, so a resize reflows each one by itself.
@@ -126,6 +128,7 @@ impl Renderer {
         self.no_hint = false;
         self.start_off = u32::from(start_col);
         self.cur_row = 0;
+        self.height = 0;
         self.row_lens.clear();
         self.cur_off = u32::from(start_col);
     }
@@ -233,6 +236,7 @@ impl Renderer {
             }
             out.extend_from_slice(b"\x1b[0m");
         }
+        self.height = self.height.max(end_row + 1);
         if end_row > cur.0 {
             let _ = write!(out, "\x1b[{}A", end_row - cur.0);
         }

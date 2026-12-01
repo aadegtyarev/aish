@@ -1,4 +1,5 @@
-//! The Ctrl-Q overlay: ask the model while a command is running.
+//! The Ctrl-Q overlay: ask the model while a command is running (and, by its
+//! own key, the [`compose`] line).
 //!
 //! The key is spotted in the keyboard stream on its way to the program
 //! ([`Detector`], no allocation on the normal path). The input thread then
@@ -23,6 +24,7 @@ use crate::llm::Llm;
 use crate::task::{TaskMaker, TaskShared, Waker};
 use crate::term::cols;
 
+mod compose;
 mod gate;
 mod key;
 pub use gate::*;
@@ -32,6 +34,8 @@ pub use key::*;
 /// Everything the overlay needs; made under the controller lock.
 pub struct Setup {
     pub key: AskKey,
+    /// A line for the program ([`compose`]) instead of a question.
+    pub compose: bool,
     pub llm: Arc<Llm>,
     pub tracker: Arc<Mutex<BlockTracker>>,
     pub tasks: TaskMaker,
@@ -355,6 +359,9 @@ impl Overlay {
 /// Run the overlay until it closes (blocking, on the input thread; the gate
 /// is open). Returns false if the program's input is gone.
 pub fn run(s: Setup, req: &AskReq, stdin: &File, wake: &Waker, master: &mut File) -> bool {
+    if s.compose {
+        return compose::run(s, req, stdin, wake, master);
+    }
     let theme = s.theme.clone();
     let lines = ask::tail_lines(&s.screen.tail, ask::OVERLAY_LINES, usize::MAX).1;
     let mut ov = Overlay {

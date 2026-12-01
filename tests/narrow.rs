@@ -696,6 +696,41 @@ fn overlay_header_input_answer_and_footer_fit_and_the_screen_comes_back() {
     }
 }
 
+/// The compose line grows at the bottom; the program's rows and its cursor come back.
+fn compose_line_leaves_the_screen_as_it_was() {
+    let m = Mock::start(|r, c| {
+        if r.path.ends_with("/models") {
+            mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        } else {
+            mock::chat_stream(c, &[""], Duration::ZERO);
+        }
+    });
+    for (cols, filled) in [(36u16, 4), (36, 60), (80, 60), (20, 60)] {
+        let home = TempDir::new().unwrap();
+        let ps1 = prompt(12);
+        let mut t = start_llm_rows(&home, &m, &ps1, cols, 40);
+        t.send(&format!("seq -f row-%g {filled}; cat\r"));
+        t.send("typed-before");
+        let text = |t: &Term| t.scr.everything().replace('\n', " ");
+        let (cx, before) = (t.scr.cx, text(&t));
+        t.send("\x1bq");
+        t.pump_for(Duration::from_millis(400));
+        assert!(t.scr.find_row("✎").unwrap() >= 30, "{}", t.scr.dump());
+        t.send(&"long text that has to wrap ".repeat(4));
+        t.pump_for(Duration::from_millis(300));
+        t.assert_clean();
+        assert!(text(&t).contains("typed-before"), "{}", t.scr.dump());
+        t.send("\x1b"); // Esc
+        t.pump_for(Duration::from_millis(300));
+        assert!(t.scr.find_row("✎").is_none(), "{}", t.scr.dump());
+        assert_eq!(text(&t).trim_end(), before.trim_end(), "{}", t.scr.dump());
+        assert_eq!(t.scr.row_text(t.scr.cy), "typed-before", "{}", t.scr.dump());
+        assert_eq!(t.scr.cx, cx);
+        t.send("\x15\x04");
+        t.send("exit\r");
+    }
+}
+
 // ---- SIGWINCH -----------------------------------------------------------------
 
 fn resize_wide_to_narrow_and_back_while_editing_a_long_line() {
@@ -1595,6 +1630,7 @@ both!(
     job_notice_with_a_long_command_is_one_row,
     question_answer_keeps_the_bar_and_fits_the_width,
     overlay_header_input_answer_and_footer_fit_and_the_screen_comes_back,
+    compose_line_leaves_the_screen_as_it_was,
     resize_wide_to_narrow_and_back_while_editing_a_long_line,
     two_line_prompt_keeps_its_first_line_under_notices,
     two_line_prompt_update_notice,

@@ -1272,6 +1272,71 @@ fn overlay_asks_shows_command_and_inserts_it_without_newline() {
     p.expect(Eof).unwrap();
 }
 
+/// The compose line over `cat`: what was typed, Enter included, as `cat` got it.
+fn composed(p: &mut Session, keys: &str) -> String {
+    p.send("\x1bq").unwrap();
+    p.expect("Enter insert · Esc").unwrap();
+    p.send(keys).unwrap();
+    settle();
+    p.send("\r").unwrap();
+    settle();
+    p.send("<END\r").unwrap(); // the program's own Enter
+    p.expect("<END\r\n").unwrap();
+    let f = p.expect("<END\r\n").unwrap(); // cat's copy
+    String::from_utf8_lossy(f.before()).into_owned()
+}
+
+#[test]
+fn compose_line_suggests_and_types_the_text_into_the_program() {
+    let home = TempDir::new().unwrap();
+    let m = coach_mock();
+    let mut p = with_config(&home, &m);
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("cat\r").unwrap();
+    settle();
+    p.send("\x1bq").unwrap(); // Alt-Q while cat runs
+    p.expect("Enter insert · Esc").unwrap();
+    p.send("how do").unwrap();
+    p.expect(" I list files").unwrap(); // the grey suggestion
+    p.send("\x1b[C").unwrap(); // accept
+    settle();
+    p.send("\r").unwrap();
+    settle();
+    p.send("!\r").unwrap();
+    p.expect("how do I list files!\r\n").unwrap(); // one line: no Enter was typed
+    p.expect("how do I list files!\r\n").unwrap();
+    // no bracketed paste in cat: the lines are joined
+    assert_eq!(composed(&mut p, "one"), "one");
+    p.send("\x1bq").unwrap();
+    p.expect("Enter insert · Esc").unwrap();
+    p.send("two").unwrap();
+    settle();
+    p.send("\x1b\r").unwrap(); // Alt-Enter
+    settle();
+    p.send("three").unwrap();
+    settle();
+    p.send("\r").unwrap();
+    settle();
+    p.send("\r").unwrap();
+    p.expect("two three\r\n").unwrap();
+    // Esc drops the text
+    p.send("\x1bq").unwrap();
+    p.expect("Enter insert · Esc").unwrap();
+    p.send("dropped").unwrap();
+    settle();
+    p.send("\x1b").unwrap();
+    settle();
+    p.send("kept\r").unwrap();
+    p.expect("kept\r\n").unwrap();
+    let f = p.expect("kept\r\n").unwrap();
+    assert!(!String::from_utf8_lossy(f.before()).contains("dropped"));
+    p.send("\x04").unwrap();
+    p.expect("E> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
 #[test]
 fn overlay_holds_back_output_until_it_closes() {
     let home = TempDir::new().unwrap();

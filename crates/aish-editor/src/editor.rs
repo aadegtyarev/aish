@@ -460,6 +460,11 @@ impl Editor {
         self.rend.no_hint = hide;
     }
 
+    /// The most rows the input area took since the last screen reset.
+    pub fn height(&self) -> u16 {
+        self.rend.height
+    }
+
     /// Column where the input area starts.
     pub fn start_col(&self) -> u16 {
         self.rend.start_col

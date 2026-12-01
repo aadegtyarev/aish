@@ -2,85 +2,114 @@
 
 use aish_editor::{PASTE_OFF, PASTE_ON};
 
-use crate::config::Setting;
+use crate::config::{Keys, Setting};
 use crate::llm::render::unsafe_cmd;
 
-/// The key that asks the model: Ctrl plus a letter.
+/// The letters a-z on a Russian keyboard: Alt sends the character typed.
+const RUSSIAN: &str = "фисвуапршолдьтщзйкыегмцчня";
+
+/// A key that aish takes from a running program: Ctrl or Alt plus a letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AskKey {
     letter: u8,
+    alt: bool,
 }
 
 impl AskKey {
-    pub const DEFAULT: AskKey = AskKey { letter: b'q' };
+    pub const ASK: AskKey = AskKey {
+        letter: b'q',
+        alt: false,
+    };
+    pub const COMPOSE: AskKey = AskKey {
+        letter: b'q',
+        alt: true,
+    };
 
-    /// `ctrl-<letter>` (case-insensitive, `ctrl+x` too) or `off`.
+    /// `ctrl-<letter>` or `alt-<letter>` (case-insensitive, `ctrl+x` too) or `off`.
     pub fn parse(s: &str) -> Result<Option<AskKey>, String> {
-        let t = s.trim().to_ascii_lowercase();
+        let t = s.trim().to_ascii_lowercase().replace('+', "-");
         if t == "off" {
             return Ok(None);
         }
-        let l = t
-            .strip_prefix("ctrl-")
-            .or_else(|| t.strip_prefix("ctrl+"))
-            .filter(|l| l.len() == 1)
-            .map(|l| l.as_bytes()[0])
-            .filter(u8::is_ascii_lowercase)
-            .ok_or_else(|| format!("keys.ask: '{s}' is not ctrl-<letter> or off"))?;
-        // Tab, Enter, Backspace, Ctrl-C and Ctrl-J cannot be given away
-        if matches!(l, b'c' | b'h' | b'i' | b'j' | b'm') {
+        let (alt, l) = match t.split_once('-') {
+            Some(("ctrl", l)) => (false, l),
+            Some(("alt", l)) => (true, l),
+            _ => (false, ""),
+        };
+        let &[letter @ b'a'..=b'z'] = l.as_bytes() else {
             return Err(format!(
-                "keys.ask: ctrl-{} is taken by the terminal",
-                l as char
+                "keys: '{s}' is not ctrl-<letter>, alt-<letter> or off"
             ));
+        };
+        // Tab, Enter, Backspace, Ctrl-C and Ctrl-J cannot be given away
+        if !alt && matches!(letter, b'c' | b'h' | b'i' | b'j' | b'm') {
+            return Err(format!("keys: {t} is taken by the terminal"));
         }
-        Ok(Some(AskKey { letter: l }))
+        Ok(Some(AskKey { letter, alt }))
     }
 
     /// The configured key; a bad value is logged and the default is used.
-    pub fn from_config(s: &Setting<String>) -> Option<AskKey> {
+    pub fn from_config(s: &Setting<String>, default: AskKey) -> Option<AskKey> {
         match s {
-            Setting::Unset => Some(AskKey::DEFAULT),
+            Setting::Unset => Some(default),
             Setting::Off => None,
             Setting::Value(v) => AskKey::parse(v).unwrap_or_else(|e| {
                 tracing::warn!("{e}");
-                Some(AskKey::DEFAULT)
+                Some(default)
             }),
         }
     }
 
     /// The editor key bound to the same press.
     pub fn editor_key(self) -> aish_editor::Key {
-        aish_editor::Key::Ctrl(self.letter)
+        if self.alt {
+            aish_editor::Key::Alt(self.letter as char)
+        } else {
+            aish_editor::Key::Ctrl(self.letter)
+        }
     }
 
-    /// The control byte (0x11 for ctrl-q).
-    pub fn byte(self) -> u8 {
-        self.letter - b'a' + 1
+    /// The control byte (0x11 for ctrl-q); an Alt key has none.
+    fn byte(self) -> Option<u8> {
+        (!self.alt).then_some(self.letter - b'a' + 1)
     }
 
-    /// The first press in `buf`: the raw byte or the kitty/CSI-u form
+    /// The first press in `buf`: the raw form or the kitty/CSI-u one
     /// (`ESC [ 113 ; 5 u`). Returns its byte range. Stateless: sequences
     /// split across reads are the [`Detector`]'s job.
     pub fn find(self, buf: &[u8]) -> Option<(usize, usize)> {
-        let b = self.byte();
-        buf.iter().enumerate().find_map(|(i, &c)| {
-            if c == b {
-                Some((i, i + 1))
-            } else if c == 0x1b {
-                match self.csi_u(&buf[i..]) {
-                    M::Full(n) => Some((i, i + n)),
-                    _ => None,
-                }
-            } else {
-                None
-            }
+        (0..buf.len()).find_map(|i| match self.press(&buf[i..]) {
+            M::Full(n) => Some((i, i + n)),
+            _ => None,
         })
     }
 
-    /// `ESC [ code ; mods[:event] u` with the Ctrl bit set and no modifier
+    /// A press at the start of `d` (not empty).
+    fn press(self, d: &[u8]) -> M {
+        if Some(d[0]) == self.byte() {
+            return M::Full(1);
+        }
+        if d[0] != 0x1b {
+            return M::No;
+        }
+        if self.alt && d.len() > 1 {
+            let mut c = [0; 4];
+            let russian = RUSSIAN.chars().nth(usize::from(self.letter - b'a'));
+            let russian = russian.map_or("", |r| r.encode_utf8(&mut c));
+            if d[1] == self.letter {
+                return M::Full(2);
+            }
+            if d[1..].starts_with(russian.as_bytes()) {
+                return M::Full(1 + russian.len());
+            }
+        }
+        self.csi_u(d)
+    }
+
+    /// `ESC [ code ; mods[:event] u` with the key's modifier bit set and no modifier
     /// but Caps/Num Lock (`5`, `69`, `133`...).
     fn csi_u(self, d: &[u8]) -> M {
+        let bit = if self.alt { 2 } else { 4 };
         let code = self.letter.to_string();
         if d.len() < 2 {
             return M::Partial;
@@ -102,7 +131,7 @@ impl AskKey {
                     let ok = c == Some(code.as_str())
                         && mods.is_some_and(|x| {
                             let b = x.saturating_sub(1);
-                            x >= 1 && b & 4 != 0 && b & !(4 | 64 | 128) == 0
+                            x >= 1 && b & bit != 0 && b & !(bit | 64 | 128) == 0
                         })
                         && matches!(ev, Some(1 | 2));
                     return if ok { M::Full(i + 1) } else { M::No };
@@ -133,9 +162,40 @@ enum M {
     Full(usize),
 }
 
-/// A press of the ask key found in the keyboard stream.
+/// The keys taken from a running program (`None` = off).
+#[derive(Debug, Clone, Copy)]
+pub struct Hotkeys {
+    pub ask: Option<AskKey>,
+    pub compose: Option<AskKey>,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Hotkeys::from_config(&Keys::default())
+    }
+}
+
+impl Hotkeys {
+    pub fn from_config(k: &Keys) -> Hotkeys {
+        Hotkeys {
+            ask: AskKey::from_config(&k.ask, AskKey::ASK),
+            compose: AskKey::from_config(&k.compose, AskKey::COMPOSE),
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.all().next().is_some()
+    }
+
+    fn all(self) -> impl Iterator<Item = AskKey> {
+        self.ask.into_iter().chain(self.compose)
+    }
+}
+
+/// A press of a hotkey found in the keyboard stream.
 #[derive(Debug, PartialEq, Eq)]
 pub struct AskReq {
+    pub which: AskKey,
     /// Bytes typed before the key: they belong to the program.
     pub before: Vec<u8>,
     /// Bytes typed after it: the first input of the overlay.
@@ -153,7 +213,7 @@ pub enum Found {
     Hit(AskReq),
 }
 
-/// Finds the ask key in bytes bound for the program. The common path is one
+/// Finds the hotkeys in bytes bound for the program. The common path is one
 /// pass over the chunk without allocation. Only the start of a CSI-u
 /// sequence at the very end of a read (three bytes or more, so a lone Escape
 /// is never delayed) is held back until the next read or the Esc timeout.
@@ -181,9 +241,9 @@ impl Detector {
         std::mem::take(&mut self.held)
     }
 
-    pub fn scan(&mut self, key: AskKey, buf: &[u8]) -> Found {
-        let b = key.byte();
-        if self.held.is_empty() && !buf.iter().any(|&c| c == 0x1b || (c == b && !self.paste)) {
+    pub fn scan(&mut self, keys: Hotkeys, buf: &[u8]) -> Found {
+        let raw = |c: u8| keys.all().any(|k| k.byte() == Some(c));
+        if self.held.is_empty() && !buf.iter().any(|&c| c == 0x1b || (!self.paste && raw(c))) {
             return Found::Clear;
         }
         let had_held = !self.held.is_empty();
@@ -201,10 +261,8 @@ impl Detector {
                 skip -= 1;
                 continue;
             }
-            let n = if c == b && !self.paste {
-                1
-            } else if c == 0x1b {
-                let rest = &data[i..];
+            let rest = &data[i..];
+            if c == 0x1b {
                 if rest.starts_with(PASTE_ON) || rest.starts_with(PASTE_OFF) {
                     self.paste = rest.starts_with(PASTE_ON);
                     skip = PASTE_ON.len() - 1;
@@ -216,22 +274,25 @@ impl Detector {
                     hold_at = Some(i);
                     break;
                 }
-                if self.paste {
-                    continue;
+            }
+            if self.paste {
+                continue;
+            }
+            let hit = keys.all().find_map(|k| match k.press(rest) {
+                M::Full(n) => Some((k, n)),
+                _ => None,
+            });
+            let Some((which, n)) = hit else {
+                let partial = |k: AskKey| matches!(k.press(rest), M::Partial);
+                if rest.len() >= 3 && keys.all().any(partial) {
+                    hold_at = Some(i);
+                    break;
                 }
-                match key.csi_u(rest) {
-                    M::Full(n) => n,
-                    M::Partial if data.len() - i >= 3 => {
-                        hold_at = Some(i);
-                        break;
-                    }
-                    _ => continue,
-                }
-            } else {
                 continue;
             };
             self.held.clear();
             return Found::Hit(AskReq {
+                which,
                 before: data[..i].to_vec(),
                 after: data[i + n..].to_vec(),
                 key: data[i..i + n].to_vec(),
@@ -250,6 +311,22 @@ impl Detector {
             }
             None => Found::Clear,
         }
+    }
+}
+
+/// What to type into the program for a composed text (spaces at its ends stay):
+/// without bracketed paste its newlines, which would act as Enter, become spaces.
+pub fn compose_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let text = text.trim_matches('\n');
+    if text.trim().is_empty() || unsafe_cmd(text) {
+        Vec::new()
+    } else if !text.contains('\n') {
+        text.as_bytes().to_vec()
+    } else if bracketed {
+        [PASTE_ON, text.as_bytes(), PASTE_OFF].concat()
+    } else {
+        let lines: Vec<_> = text.lines().map(str::trim).collect();
+        lines.join(" ").into_bytes()
     }
 }
 
@@ -276,7 +353,19 @@ pub fn insert_bytes(cmd: &str, bracketed: bool) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const Q: AskKey = AskKey { letter: b'q' };
+    const Q: AskKey = AskKey::ASK;
+
+    fn ctrl(letter: u8) -> AskKey {
+        AskKey { letter, alt: false }
+    }
+
+    /// Only this key is on.
+    fn only(k: AskKey) -> Hotkeys {
+        Hotkeys {
+            ask: Some(k),
+            compose: None,
+        }
+    }
 
     fn hit(s: Found) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         match s {
@@ -288,38 +377,45 @@ mod tests {
     #[test]
     fn parse_key() {
         assert_eq!(AskKey::parse("ctrl-q"), Ok(Some(Q)));
-        assert_eq!(AskKey::parse(" Ctrl+G "), Ok(Some(AskKey { letter: b'g' })));
+        assert_eq!(AskKey::parse(" Ctrl+G "), Ok(Some(ctrl(b'g'))));
         assert_eq!(AskKey::parse("off"), Ok(None));
         for bad in [
-            "q", "ctrl-", "ctrl-qq", "alt-q", "ctrl-1", "ctrl-c", "ctrl-m", "ctrl-i",
+            "q", "ctrl-", "ctrl-qq", "alt-", "alt-й", "ctrl-1", "ctrl-c", "ctrl-m", "ctrl-i",
         ] {
             assert!(AskKey::parse(bad).is_err(), "{bad}");
         }
-        assert_eq!(Q.byte(), 0x11);
-        assert_eq!(AskKey::from_config(&Setting::Unset), Some(Q));
-        assert_eq!(AskKey::from_config(&Setting::Off), None);
-        assert_eq!(AskKey::from_config(&Setting::Value("nope".into())), Some(Q));
+        assert_eq!(AskKey::parse("Alt+Q"), Ok(Some(AskKey::COMPOSE)));
+        assert_eq!(Q.byte(), Some(0x11));
+        assert_eq!(AskKey::from_config(&Setting::Unset, Q), Some(Q));
+        assert_eq!(AskKey::from_config(&Setting::Off, Q), None);
+        assert_eq!(
+            AskKey::from_config(&Setting::Value("nope".into()), Q),
+            Some(Q)
+        );
     }
 
     #[test]
     fn raw_byte_and_csi_u() {
         let mut d = Detector::default();
-        assert_eq!(d.scan(Q, b"hello"), Found::Clear);
-        assert_eq!(d.scan(Q, b"\x1b[A\x1b[1;5C"), Found::Clear); // other keys
+        assert_eq!(d.scan(only(Q), b"hello"), Found::Clear);
+        assert_eq!(d.scan(only(Q), b"\x1b[A\x1b[1;5C"), Found::Clear); // other keys
         assert_eq!(
-            hit(d.scan(Q, b"ab\x11cd")),
+            hit(d.scan(only(Q), b"ab\x11cd")),
             (b"ab".to_vec(), b"cd".to_vec(), vec![0x11])
         );
         assert_eq!(
-            hit(d.scan(Q, b"\x1b[113;5u")),
+            hit(d.scan(only(Q), b"\x1b[113;5u")),
             (vec![], vec![], b"\x1b[113;5u".to_vec())
         );
         assert_eq!(
-            hit(d.scan(Q, b"x\x1b[113;5:1uy")),
+            hit(d.scan(only(Q), b"x\x1b[113;5:1uy")),
             (b"x".to_vec(), b"y".to_vec(), b"\x1b[113;5:1u".to_vec())
         );
         // other letters / modifiers are not ours
-        assert_eq!(d.scan(Q, b"\x1b[119;5u\x1b[113;3u\x1b[113u"), Found::Clear);
+        assert_eq!(
+            d.scan(only(Q), b"\x1b[119;5u\x1b[113;3u\x1b[113u"),
+            Found::Clear
+        );
         assert_eq!(AskKey::find(Q, b"\x1b[113;5u"), Some((0, 8)));
     }
 
@@ -327,34 +423,40 @@ mod tests {
     fn csi_u_split_across_reads() {
         let mut d = Detector::default();
         // everything but a lone Escape / `ESC [` is held back, then completed
-        assert_eq!(d.scan(Q, b"ab\x1b[11"), Found::Forward(b"ab".to_vec()));
+        assert_eq!(
+            d.scan(only(Q), b"ab\x1b[11"),
+            Found::Forward(b"ab".to_vec())
+        );
         assert!(!d.is_empty());
         assert_eq!(
-            hit(d.scan(Q, b"3;5uzz")),
+            hit(d.scan(only(Q), b"3;5uzz")),
             (vec![], b"zz".to_vec(), b"\x1b[113;5u".to_vec())
         );
         assert!(d.is_empty());
         // three pieces
-        assert_eq!(d.scan(Q, b"\x1b[113"), Found::Forward(vec![]));
-        assert_eq!(d.scan(Q, b";5"), Found::Forward(vec![]));
-        assert_eq!(hit(d.scan(Q, b"u")).2, b"\x1b[113;5u");
+        assert_eq!(d.scan(only(Q), b"\x1b[113"), Found::Forward(vec![]));
+        assert_eq!(d.scan(only(Q), b";5"), Found::Forward(vec![]));
+        assert_eq!(hit(d.scan(only(Q), b"u")).2, b"\x1b[113;5u");
         // the held start turns out to be something else: it is released
-        assert_eq!(d.scan(Q, b"\x1b[11"), Found::Forward(vec![]));
-        assert_eq!(d.scan(Q, b"~x"), Found::Forward(b"\x1b[11~x".to_vec()));
+        assert_eq!(d.scan(only(Q), b"\x1b[11"), Found::Forward(vec![]));
+        assert_eq!(
+            d.scan(only(Q), b"~x"),
+            Found::Forward(b"\x1b[11~x".to_vec())
+        );
         assert!(d.is_empty());
         // Esc timeout releases what is held
-        assert_eq!(d.scan(Q, b"\x1b[113;"), Found::Forward(vec![]));
+        assert_eq!(d.scan(only(Q), b"\x1b[113;"), Found::Forward(vec![]));
         assert_eq!(d.take_held(), b"\x1b[113;");
         assert!(d.is_empty());
         // a lone Escape (or `ESC [`) is never held: no added latency for vim
-        assert_eq!(d.scan(Q, b"\x1b"), Found::Clear);
-        assert_eq!(d.scan(Q, b"\x1b["), Found::Clear);
+        assert_eq!(d.scan(only(Q), b"\x1b"), Found::Clear);
+        assert_eq!(d.scan(only(Q), b"\x1b["), Found::Clear);
         assert!(d.is_empty());
     }
 
     #[test]
     fn csi_u_modifiers_and_two_digit_codes() {
-        let a = AskKey { letter: b'a' };
+        let a = ctrl(b'a');
         assert_eq!(a.find(b"\x1b[97;5u"), Some((0, 7))); // no zero padding
         assert_eq!(a.find(b"\x1b[097;5u"), None);
         // Ctrl with Caps/Num Lock, and the event-type form
@@ -367,24 +469,56 @@ mod tests {
             assert_eq!(Q.find(format!("\x1b[113;{m}u").as_bytes()), None, "{m}");
         }
         let mut d = Detector::default();
-        assert_eq!(d.scan(a, b"\x1b[9"), Found::Forward(vec![]));
-        assert_eq!(hit(d.scan(a, b"7;69u")).2, b"\x1b[97;69u");
+        assert_eq!(d.scan(only(a), b"\x1b[9"), Found::Forward(vec![]));
+        assert_eq!(hit(d.scan(only(a), b"7;69u")).2, b"\x1b[97;69u");
     }
 
     #[test]
     fn pasted_key_does_not_open_the_overlay() {
         let mut d = Detector::default();
-        assert_eq!(d.scan(Q, b"\x1b[200~ab\x11cd\x1b[113;5u"), Found::Clear);
-        assert_eq!(d.scan(Q, b"more\x11"), Found::Clear); // still inside
-        let (before, after, _) = hit(d.scan(Q, b"\x1b[201~x\x11y"));
+        assert_eq!(
+            d.scan(only(Q), b"\x1b[200~ab\x11cd\x1b[113;5u"),
+            Found::Clear
+        );
+        assert_eq!(d.scan(only(Q), b"more\x11"), Found::Clear); // still inside
+        let (before, after, _) = hit(d.scan(only(Q), b"\x1b[201~x\x11y"));
         assert_eq!((before, after), (b"\x1b[201~x".to_vec(), b"y".to_vec()));
         // the marker split across reads
-        assert_eq!(d.scan(Q, b"\x1b[20"), Found::Forward(vec![]));
+        assert_eq!(d.scan(only(Q), b"\x1b[20"), Found::Forward(vec![]));
         assert_eq!(
-            d.scan(Q, b"0~\x11"),
+            d.scan(only(Q), b"0~\x11"),
             Found::Forward(b"\x1b[200~\x11".to_vec())
         );
         assert_eq!(d.reset(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn both_keys_and_the_alt_forms() {
+        let keys = Hotkeys::default();
+        let mut d = Detector::default();
+        let mut which = |b: &[u8]| match d.scan(keys, b) {
+            Found::Hit(r) => Some((r.which, r.before.len(), r.after.len())),
+            _ => None,
+        };
+        assert_eq!(which(b"ab\x11c"), Some((AskKey::ASK, 2, 1)));
+        assert_eq!(which(b"ab\x1bqc"), Some((AskKey::COMPOSE, 2, 1)));
+        assert_eq!(which("\x1bй".as_bytes()), Some((AskKey::COMPOSE, 0, 0)));
+        assert_eq!(which(b"\x1b[113;3u"), Some((AskKey::COMPOSE, 0, 0)));
+        assert_eq!(which(b"\x1b[113;5u"), Some((AskKey::ASK, 0, 0)));
+        for other in [&b"\x1b"[..], b"q", b"\x1bw", b"\x1bOq", b"\x1b[A"] {
+            assert_eq!(which(other), None, "{other:?}");
+        }
+        assert_eq!(which(b"\x1b[200~\x1bq\x1b[201~"), None, "pasted");
+        assert_eq!(RUSSIAN.chars().count(), 26);
+    }
+
+    #[test]
+    fn composed_text() {
+        assert_eq!(compose_bytes("hi there ", false), b"hi there ");
+        assert_eq!(compose_bytes("a\n  b", false), b"a b");
+        assert_eq!(compose_bytes("a\nb", true), b"\x1b[200~a\nb\x1b[201~");
+        assert_eq!(compose_bytes(" \n", true), b"");
+        assert_eq!(compose_bytes("x\x1b[31m", true), b"");
     }
 
     #[test]

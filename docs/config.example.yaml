@@ -56,8 +56,9 @@ roles:
 # command: ai
 
 # The key that asks the model from anywhere, also while a command runs. ctrl-<letter>|off
-# keys:
-#   ask: ctrl-q
+# keys:                        # ctrl-<letter>, alt-<letter> or off
+#   ask: ctrl-q                # ask the model
+#   compose: alt-q             # a line with suggestions for the running program
 
 # The character that starts a question: one of ? , @ # ; (quote it). With `#`, a comment
 # has no space after it (`#text`).

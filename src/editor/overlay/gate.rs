@@ -156,12 +156,18 @@ pub(super) fn enter_bytes(alt: bool) -> Vec<u8> {
 /// Bytes that return the terminal to the program: leave our alternate screen
 /// (or clear the program's own), and the modes as the program had them.
 pub(super) fn restore_bytes(m: Modes) -> Vec<u8> {
-    let mut v = b"\x1b[0m\x1b[<1u".to_vec();
-    v.extend_from_slice(if m.alt {
+    let screen: &[u8] = if m.alt {
         b"\x1b[2J\x1b[H"
     } else {
         b"\x1b[?1049l"
-    });
+    };
+    restore_modes(m, screen)
+}
+
+/// The modes as the program had them, after `screen` has been written.
+pub(super) fn restore_modes(m: Modes, screen: &[u8]) -> Vec<u8> {
+    let mut v = b"\x1b[0m\x1b[<1u".to_vec();
+    v.extend_from_slice(screen);
     v.extend_from_slice(if m.bracketed {
         b"\x1b[?2004h"
     } else {

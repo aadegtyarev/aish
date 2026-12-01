@@ -22,7 +22,7 @@ use aish_editor::{
     CursorReportFilter, Editor, Event, Keymap, MemHistory, Theme, PASTE_OFF, PASTE_ON,
 };
 
-use super::overlay::{self, AskKey, AskReq, Detector, Gate};
+use super::overlay::{self, AskKey, AskReq, Detector, Gate, Hotkeys};
 use super::scan::Scan;
 use crate::blocks::{Block, BlockTracker};
 use crate::jobs::Finished;
@@ -91,7 +91,7 @@ pub enum Input {
     ForwardOwned(Vec<u8>),
     /// Consumed; the flag says a partial key is pending (wait `ESC_WAIT`).
     Handled(bool),
-    /// The ask key was pressed while a command runs: send `before` to the
+    /// A hotkey was pressed while a command runs: send `before` to the
     /// program, then open the overlay (the caller does it without the lock).
     Ask(Box<AskReq>),
 }
@@ -121,8 +121,8 @@ pub struct Controller {
     prefill_watch: bool,
     job_lines: super::linestrip::LineStripper,
     typeahead: Vec<u8>,
-    /// The key that asks the model (None = off).
-    ask: Option<AskKey>,
+    /// The keys taken from a running program.
+    keys: Hotkeys,
     detect: Detector,
     gate: Arc<Gate>,
     tracker: Arc<Mutex<BlockTracker>>,
@@ -160,7 +160,7 @@ impl Controller {
         nonce: String,
         wake: Waker,
         llm: Arc<Llm>,
-        ask: Option<AskKey>,
+        hotkeys: Hotkeys,
     ) -> Shared {
         let tasks = TaskMaker {
             stdout: Arc::new(stdout.try_clone().expect("dup stdout")),
@@ -181,7 +181,7 @@ impl Controller {
         // A late plugin result writes a byte to the wake pipe; the input thread
         // polls it next to stdin and calls `poll_plugins` (no lock taken here).
         let mut keys = Keymap::emacs();
-        if let Some(k) = ask {
+        if let Some(k) = hotkeys.ask {
             keys.bind_action(k.editor_key(), module::ASK_TOGGLE);
         }
         let mut b = Editor::builder()
@@ -211,7 +211,7 @@ impl Controller {
             prefill_watch: false,
             job_lines: Default::default(),
             typeahead: Vec::new(),
-            ask,
+            keys: hotkeys,
             detect: Detector::default(),
             gate,
             tracker,
@@ -225,9 +225,9 @@ impl Controller {
         self.gate.clone()
     }
 
-    /// The ask key is live: a command is running and nothing else owns the keys.
+    /// The hotkeys are live: a command is running and nothing else owns the keys.
     fn ask_ready(&self) -> bool {
-        self.ask.is_some()
+        self.keys.any()
             && !self.disabled
             && !self.prompt
             && self.task.is_none()
@@ -237,7 +237,7 @@ impl Controller {
 
     /// State for the overlay, taken once the output thread is parked. `None`
     /// if the moment passed (the prompt came back meanwhile).
-    pub fn overlay_setup(&mut self) -> Option<overlay::Setup> {
+    pub fn overlay_setup(&mut self, key: AskKey) -> Option<overlay::Setup> {
         if !self.ask_ready() {
             return None;
         }
@@ -249,7 +249,8 @@ impl Controller {
         let (tail, _) =
             crate::llm::ask::tail_lines(&raw, crate::llm::ask::OVERLAY_LINES, usize::MAX);
         Some(overlay::Setup {
-            key: self.ask?,
+            key,
+            compose: self.keys.ask != Some(key),
             llm: self.llm.clone(),
             tracker: self.tracker.clone(),
             tasks: self.tasks.clone(),
@@ -549,7 +550,7 @@ impl Controller {
     /// Input while a program runs (no prompt): forwarded, the ask key spotted.
     fn running_input(&mut self, buf: &[u8]) -> Input {
         let mut held_out: Option<Vec<u8>> = None;
-        match self.ask.filter(|_| self.ask_ready()) {
+        match Some(self.keys).filter(|_| self.ask_ready()) {
             Some(k) => match self.detect.scan(k, buf) {
                 overlay::Found::Clear => {}
                 overlay::Found::Hit(r) => return Input::Ask(Box::new(r)),
@@ -845,7 +846,7 @@ mod tests {
             "n1".into(),
             Waker::new(null()),
             Llm::new(),
-            Some(AskKey::DEFAULT),
+            Hotkeys::default(),
         )
     }
 

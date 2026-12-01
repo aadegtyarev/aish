@@ -9,6 +9,12 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- Alt-Q over a running program (`keys: {compose: ...}`) opens a line with the model's suggestions; Enter
+  types it into the program.
+- `keys:` take `alt-<letter>` too.
+
 ## [0.4.23] - 2026-12-01
 
 ### Added

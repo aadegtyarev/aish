@@ -107,7 +107,7 @@ fn start_editor(
     modules: Option<&[String]>,
     nonce: String,
     llm: Arc<llm::Llm>,
-    ask_key: Option<editor::overlay::AskKey>,
+    hotkeys: editor::overlay::Hotkeys,
 ) -> Result<(editor::ctl::Shared, task::Waker)> {
     let (r, w) = nix::unistd::pipe()?;
     for fd in [&r, &w] {
@@ -123,7 +123,7 @@ fn start_editor(
         nonce,
         task::Waker::new(std::fs::File::from(w)),
         llm,
-        ask_key,
+        hotkeys,
     );
     Ok((ctl, task::Waker::new(std::fs::File::from(r))))
 }
@@ -162,12 +162,12 @@ pub fn run() -> Result<i32> {
     }
     let llm = llm::Llm::new();
     let cfg = llm.config();
-    let ask_key = match &cfg {
+    let hotkeys = match &cfg {
         Some(c) => {
             tracing::info!(providers = c.providers.len(), "config loaded");
-            editor::overlay::AskKey::from_config(&c.keys.ask)
+            editor::overlay::Hotkeys::from_config(&c.keys)
         }
-        None => Some(editor::overlay::AskKey::DEFAULT),
+        None => Default::default(),
     };
     let vars = watched_vars(cfg.as_deref());
     let ssh_alias = cfg.as_ref().is_some_and(|c| c.ssh.alias_on());
@@ -207,7 +207,7 @@ pub fn run() -> Result<i32> {
             enabled_modules.as_deref(),
             nonce,
             llm,
-            ask_key,
+            hotkeys,
         )?;
         (Some(ctl), Some(r))
     } else {
