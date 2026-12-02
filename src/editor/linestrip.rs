@@ -80,15 +80,46 @@ fn judge(h: &[u8], jobs: &[(u32, String)]) -> Verdict {
     }
 }
 
+/// The length of the escape sequence at the start of `b` (at least one byte).
+///
+/// An escape sequence does not move the cursor: the line it sits on is still the
+/// line bash may print its report on.
+fn esc_len(b: &[u8]) -> usize {
+    match b.get(1) {
+        // CSI: parameters and a final byte
+        Some(b'[') => b[2..]
+            .iter()
+            .position(|c| (0x40..=0x7e).contains(c))
+            .map_or(1, |p| p + 3),
+        // OSC: up to BEL or ST
+        Some(b']') => b[2..]
+            .iter()
+            .position(|c| *c == 0x07 || *c == 0x1b)
+            .map_or(1, |p| p + 3),
+        Some(_) => 2,
+        None => 1,
+    }
+}
+
 impl LineStripper {
     pub fn strip(&mut self, data: &[u8], jobs: &[(u32, String)]) -> Vec<u8> {
         let mut out = Vec::with_capacity(data.len());
-        for &b in data {
+        let mut i = 0;
+        while i < data.len() {
+            let b = data[i];
             if self.skipping {
                 if b == b'\n' {
                     self.skipping = false;
                     self.at_start = true;
                 }
+                i += 1;
+                continue;
+            }
+            if b == 0x1b && self.held.is_empty() {
+                // the escape sequence goes out as it is, but the line start stays
+                let n = esc_len(&data[i..]);
+                out.extend_from_slice(&data[i..i + n]);
+                i += n;
                 continue;
             }
             if !self.held.is_empty() || (self.at_start && b == b'[') {
@@ -108,10 +139,12 @@ impl LineStripper {
                     }
                     Verdict::Maybe => {}
                 }
+                i += 1;
                 continue;
             }
             self.at_start = matches!(b, b'\n' | b'\r');
             out.push(b);
+            i += 1;
         }
         out
     }
@@ -158,6 +191,15 @@ mod tests {
             got.extend(s.strip(&[b], &jobs()));
         }
         assert_eq!(got, b"E> [1] x\r\n");
+    }
+
+    #[test]
+    fn a_report_behind_an_escape_sequence_is_removed() {
+        // bash prints the cwd and then its report, both in one go
+        assert_eq!(
+            strip("\x1b]7;file://host/src\x07[1]+  Terminated   sleep 3\r\nok"),
+            "\x1b]7;file://host/src\x07ok".as_bytes()
+        );
     }
 
     #[test]

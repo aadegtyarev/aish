@@ -9,6 +9,13 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.37] - 2026-12-02
+
+### Fixed
+
+- Bash's own line about a finished background job does not leak into the screen any more: it
+  may come behind the escape sequence of the prompt, and the line was kept then.
+
 ## [0.4.36] - 2026-12-02
 
 ### Changed
@@ -629,7 +636,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.36...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.37...HEAD
+[0.4.37]: https://github.com/aadegtyarev/aish/compare/v0.4.36...v0.4.37
 [0.4.36]: https://github.com/aadegtyarev/aish/compare/v0.4.35...v0.4.36
 [0.4.35]: https://github.com/aadegtyarev/aish/compare/v0.4.34...v0.4.35
 [0.4.34]: https://github.com/aadegtyarev/aish/compare/v0.4.33...v0.4.34
