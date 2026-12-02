@@ -2932,6 +2932,16 @@ fn coach_on_completes_and_corrects_questions() {
     p.expect("✎ Better: how does").unwrap(); // ready first: before the answer
     p.expect("Sure thing.").unwrap();
     p.expect("E> ").unwrap();
+    // a check of the wording does not need thoughts
+    let requests = m.requests();
+    let check = requests
+        .iter()
+        .find(|r| r.body.contains("Correct the spelling"))
+        .unwrap();
+    assert!(
+        check.body.contains("\"reasoning_effort\":\"none\""),
+        "the check does not need thoughts"
+    );
     // a reply that does not start with the typed text: no ghost
     settle();
     p.send("? how bad").unwrap();

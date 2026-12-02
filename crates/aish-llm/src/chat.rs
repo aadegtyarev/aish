@@ -51,26 +51,32 @@ pub(crate) fn messages(req: &Request) -> Vec<Value> {
 }
 
 /// Is the model asked to think (`effort: none` asks it not to)?
-fn thinks(ep: &Endpoint) -> bool {
-    ep.effort.as_deref().is_some_and(|e| e != "none")
+fn thinks(effort: Option<&str>) -> bool {
+    effort.is_some_and(|e| e != "none")
 }
 
 /// Reasoning models (and OpenAI itself) take `max_completion_tokens` and reject
 /// `temperature`/`stop`; other servers keep the classic parameters.
-fn reasoning_style(ep: &Endpoint) -> bool {
-    thinks(ep) || ep.url.contains("api.openai.com")
+fn reasoning_style(ep: &Endpoint, effort: Option<&str>) -> bool {
+    thinks(effort) || ep.url.contains("api.openai.com")
 }
 
 pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
+    // A request that does not want reasoning asks for "none", whatever the endpoint says.
+    let effort = if req.no_reasoning {
+        Some("none")
+    } else {
+        ep.effort.as_deref()
+    };
     let mut b = json!({
         "model": ep.model,
         "messages": messages(req),
         "stream": true,
         "stream_options": {"include_usage": true},
     });
-    if reasoning_style(ep) {
+    if reasoning_style(ep, effort) {
         // Reasoning tokens count against the limit: leave room for them.
-        let n = if thinks(ep) {
+        let n = if thinks(effort) {
             req.max_tokens.max(crate::REASONING_MIN_TOKENS)
         } else {
             req.max_tokens
@@ -96,7 +102,7 @@ pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
     if let Some(g) = &req.grammar {
         b["grammar"] = json!(g);
     }
-    if let Some(e) = &ep.effort {
+    if let Some(e) = effort {
         b["reasoning_effort"] = json!(e);
     }
     b.to_string()

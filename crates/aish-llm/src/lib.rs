@@ -182,6 +182,8 @@ pub struct Request {
     pub native_search: bool,
     /// GBNF grammar that constrains the answer (llama.cpp style chat servers).
     pub grammar: Option<String>,
+    /// Do not spend tokens on reasoning: ask for "none", whatever the endpoint says.
+    pub no_reasoning: bool,
 }
 
 impl Request {
@@ -197,6 +199,7 @@ impl Request {
             deadline: None,
             native_search: false,
             grammar: None,
+            no_reasoning: false,
         }
     }
 }

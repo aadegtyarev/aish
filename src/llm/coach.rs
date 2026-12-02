@@ -107,11 +107,15 @@ impl Fix {
         };
         let q = t.outbound(q.trim());
         let tokens = tokens(llm.config().as_deref());
+        // A check of the wording does not need thoughts: a model that knows the language
+        // answers at once. A cloud model without an effort may not know `none`.
+        let no_reasoning = t.local || t.ep.effort.is_some();
         std::thread::spawn(move || {
             let req = Request {
                 max_tokens: tokens,
                 temperature: Some(0.2),
                 deadline: Some(Instant::now() + 8 * WAIT),
+                no_reasoning,
                 ..Request::chat(
                     format!(
                         "Correct the spelling and grammar of the user's {lang} request, usually about \

@@ -339,7 +339,8 @@ The coach is told that the text is usually about computers and to keep the comma
 technical terms as they are: it fixes the wording, not the subject.
 
 A correction may take 320 tokens (`coach_tokens:` in the config); raise it when a long question
-comes back cut (`✎ Not checked: …`), lower it when the model rambles.
+comes back cut (`✎ Not checked: …`), lower it when the model rambles. The check is asked without
+thoughts: the model knows the language, so the verdict comes at once.
 
 It is a small request to the `chat` model; the line appears before the answer or right after
 it, never inside it. A turn that is stopped or fails may have none. `on` also completes the question as grey

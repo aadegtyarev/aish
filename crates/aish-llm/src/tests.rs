@@ -500,6 +500,21 @@ fn keep_alive_server(per_conn: usize) -> (u16, Arc<std::sync::atomic::AtomicUsiz
 }
 
 #[test]
+fn a_request_without_reasoning_asks_for_none() {
+    let m = Mock::start(|_, c| chat_stream(c, &["hi"], Duration::ZERO));
+    let e = ep(Kind::Chat, &m);
+    // the endpoint thinks, the request does not want it
+    let mut r = req();
+    r.no_reasoning = true;
+    let b = crate::chat::body(&e, &r);
+    assert!(b.contains("\"reasoning_effort\":\"none\""));
+    assert!(b.contains("\"max_tokens\":99") && !b.contains("max_completion_tokens"));
+    // and the same for the responses API
+    let b = crate::responses::body(&e, &r);
+    assert!(b.contains("\"effort\":\"none\""));
+}
+
+#[test]
 fn connections_are_kept_and_a_dead_one_is_replaced() {
     for (per_conn, want) in [(100, 1), (1, 4)] {
         let (port, made) = keep_alive_server(per_conn);

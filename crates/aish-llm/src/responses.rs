@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use crate::{Endpoint, Error, Msg, Part, Request, Role, State, ToolCall, Usage};
 
 pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
+    // A request that does not want reasoning asks for "none", whatever the endpoint says.
+    let effort = if req.no_reasoning {
+        Some("none")
+    } else {
+        ep.effort.as_deref()
+    };
     let mut input: Vec<Value> = Vec::new();
     for m in &req.messages {
         let role = match m.role {
@@ -52,7 +58,7 @@ pub(crate) fn body(ep: &Endpoint, req: &Request) -> String {
     if !tools.is_empty() {
         b["tools"] = json!(tools);
     }
-    if let Some(e) = &ep.effort {
+    if let Some(e) = effort {
         b["reasoning"] = json!({"effort": e});
     }
     // Reasoning models reject `temperature`.
