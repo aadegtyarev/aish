@@ -9,6 +9,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- The language coach checks the line of the Alt-Q compose line: its verdict goes under the line.
+
 ## [0.4.30] - 2026-12-02
 
 ### Fixed

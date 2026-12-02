@@ -1363,6 +1363,32 @@ fn compose_line_suggests_and_types_the_text_into_the_program() {
     p.expect(Eof).unwrap();
 }
 
+/// The compose line shows the coach's verdict under the line.
+#[test]
+fn compose_line_shows_the_coach_verdict() {
+    let home = TempDir::new().unwrap();
+    let m = coach_mock();
+    write_config(
+        home.path(),
+        &format!("{}coach: on\n", mock_config(&m.url())),
+    );
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("cat\r").unwrap();
+    settle();
+    p.send("\x1bq").unwrap(); // Alt-Q while cat runs
+    p.expect("Enter insert · Esc").unwrap();
+    p.send("how do").unwrap();
+    p.expect("✎ Better: how does").unwrap(); // the coach's line under the input
+    p.send("\x1b").unwrap(); // Esc drops the line
+    settle();
+    p.send("\x04").unwrap();
+    p.expect("E> ").unwrap();
+    p.send_line("exit").unwrap();
+    p.expect(Eof).unwrap();
+}
+
 #[test]
 fn overlay_holds_back_output_until_it_closes() {
     let home = TempDir::new().unwrap();

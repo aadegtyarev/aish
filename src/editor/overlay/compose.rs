@@ -11,6 +11,7 @@ use aish_editor::{PASTE_OFF, PASTE_ON};
 
 use super::gate::{enter_bytes, nudge, restore_modes};
 use super::*;
+use crate::llm::coach::CoachCheck;
 use crate::llm::suggest::ModelSuggest;
 use crate::pty::wait_input;
 
@@ -213,6 +214,7 @@ fn editor(s: &Setup, wake: &Waker) -> Editor {
         .waker(move || wake.wake())
         .with(RightHint::new(hint))
         .with(model)
+        .with(CoachCheck::new(s.llm.clone()))
         .build()
 }
 

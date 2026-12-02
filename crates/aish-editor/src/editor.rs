@@ -543,6 +543,7 @@ impl Editor {
                     RowStyle::Matched => th.matched.clone(),
                     RowStyle::MatchedSelected => format!("{};{}", th.selection, th.matched),
                     RowStyle::Dim => th.dim.clone(),
+                    RowStyle::Good => th.good.clone(),
                 };
                 let _ = write!(self.deco_rows, "\x1b[0;{sgr}m");
                 for c in text.chars() {

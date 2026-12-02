@@ -26,6 +26,8 @@ pub struct Theme {
     pub matched: String,
     /// Secondary text, e.g. `… 5 more`.
     pub dim: String,
+    /// A good result, e.g. the coach's `✓ Correct`.
+    pub good: String,
 }
 
 impl Default for Theme {
@@ -41,6 +43,7 @@ impl Default for Theme {
             selection: "7".into(),
             matched: "1".into(),
             dim: "2".into(),
+            good: "32".into(),
         }
     }
 }

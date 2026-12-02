@@ -731,6 +731,67 @@ fn compose_line_leaves_the_screen_as_it_was() {
     }
 }
 
+/// The coach's line under the compose line: it comes with the verdict, wraps
+/// and goes with the line.
+fn coach_line_under_the_compose_line() {
+    let m = Mock::start(|r, c| {
+        if r.path.ends_with("/models") {
+            mock::json(c, 200, r#"{"data":[{"id":"test"}]}"#);
+        } else if r.body.contains("Correct the spelling") {
+            let fixed = if r.body.contains("list all") {
+                "How do I list all the files in this folder?"
+            } else {
+                "OK"
+            };
+            mock::chat_stream(c, &[fixed], Duration::ZERO);
+        } else {
+            mock::chat_stream(c, &[""], Duration::ZERO);
+        }
+    });
+    for filled in [4, 60] {
+        let home = TempDir::new().unwrap();
+        let ps1 = prompt(12);
+        write_config(
+            home.path(),
+            &format!("{}coach: on\n", mock_config(&m.url())),
+        );
+        let mut t = start_rows(&home, &ps1, "", 36, 40);
+        t.send(&format!("seq -f row-%g {filled}; cat\r"));
+        t.pump_for(Duration::from_millis(200));
+        let text = |t: &Term| t.scr.everything().replace('\n', " ");
+        let (cx, before) = (t.scr.cx, text(&t));
+        t.send("\x1bq");
+        t.send("sure");
+        t.send("\x1b[D"); // Left: the cursor moves, the line does not change
+        t.wait_for("✓ Correct");
+        let y = t.scr.find_row("✓ Correct").unwrap();
+        assert!(t.scr.row_text(y).starts_with("✎ "), "{}", t.scr.dump());
+        assert!(!t.scr.is_dim(2, y), "not green\n{}", t.scr.dump());
+        assert!(
+            String::from_utf8_lossy(&t.scr.raw).contains("\x1b[0;32m✎ ✓ Correct"),
+            "not green\n{}",
+            t.scr.dump()
+        );
+        // a long line: the verdict wraps under the input
+        t.send("\x15"); // Ctrl-U: the line is empty
+        t.send("how do i list all the files");
+        t.wait_for("Better: How do I list all the");
+        let y = t.scr.find_row("Better: How do I list all the").unwrap();
+        assert!(t.scr.row_text(y).starts_with("✎ "), "{}", t.scr.dump());
+        let next = t.scr.row_text(y + 1);
+        assert!(next.starts_with("  "), "{next:?}\n{}", t.scr.dump());
+        assert!(next.chars().count() <= 36, "{next:?}");
+        t.send("\x1b"); // Esc closes the line
+        t.pump_for(Duration::from_millis(300));
+        assert!(t.scr.find_row("✓ Correct").is_none(), "{}", t.scr.dump());
+        assert!(t.scr.find_row("Better").is_none(), "{}", t.scr.dump());
+        assert_eq!(text(&t).trim_end(), before.trim_end(), "{}", t.scr.dump());
+        assert_eq!(t.scr.cx, cx);
+        t.send("\x15\x04");
+        t.send("exit\r");
+    }
+}
+
 // ---- SIGWINCH -----------------------------------------------------------------
 
 fn resize_wide_to_narrow_and_back_while_editing_a_long_line() {
@@ -1631,6 +1692,7 @@ both!(
     question_answer_keeps_the_bar_and_fits_the_width,
     overlay_header_input_answer_and_footer_fit_and_the_screen_comes_back,
     compose_line_leaves_the_screen_as_it_was,
+    coach_line_under_the_compose_line,
     resize_wide_to_narrow_and_back_while_editing_a_long_line,
     two_line_prompt_keeps_its_first_line_under_notices,
     two_line_prompt_update_notice,

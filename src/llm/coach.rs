@@ -1,10 +1,13 @@
 //! The language coach: a correction of the user's question, asked from the
 //! `chat` model in parallel with the turn.
 
+use std::any::Any;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aish_editor::{Ctx, Decoration, Handle, Plugin, RowStyle};
 use aish_llm::{Message, Request};
 
 use super::render::Renderer;
@@ -15,6 +18,10 @@ use crate::task::Task;
 
 /// How long the end of a turn waits for a correction that is not ready.
 pub const WAIT: Duration = Duration::from_secs(2);
+/// The pause before the coach checks the line of the compose line.
+const PAUSE: Duration = Duration::from_millis(800);
+/// How long the compose line waits for a verdict.
+const SLOW: Duration = Duration::from_secs(8);
 
 /// Letters and digits, lowercase: what makes two questions "the same".
 fn norm(s: &str) -> String {
@@ -27,10 +34,23 @@ fn norm(s: &str) -> String {
 /// What the coach says about one question.
 #[derive(Debug, PartialEq)]
 enum Verdict {
+    /// A corrected version of the question.
     Better(String),
+    /// Nothing to correct.
     Correct,
     /// Not checked, and why.
     Skipped(String),
+}
+
+impl Verdict {
+    /// The text to show and whether it is good.
+    fn text(&self) -> (String, bool) {
+        match self {
+            Verdict::Better(t) => (format!("Better: {t}"), false),
+            Verdict::Correct => ("✓ Correct".into(), true),
+            Verdict::Skipped(why) => (format!("Not checked: {why}"), false),
+        }
+    }
 }
 
 /// The pending verdict on one question.
@@ -102,30 +122,173 @@ ONLY the corrected question, or exactly OK if it is already correct, or exactly 
         Fix(Some(rx))
     }
 
-    /// Draw the verdict if it is ready; once. With a `wait` it must come within
-    /// it, else the line says so.
-    pub fn show(&mut self, task: &Task, wait: Duration) {
-        let Some(rx) = &self.0 else { return };
+    /// The verdict, if it is ready. With a `wait` it must come within it, else
+    /// the verdict says that the model was slow.
+    fn take(&mut self, wait: Duration) -> Option<Verdict> {
+        let rx = self.0.as_ref()?;
         let v = match rx.recv_timeout(wait) {
             Ok(v) => v,
-            Err(RecvTimeoutError::Timeout) if wait.is_zero() => return,
+            Err(RecvTimeoutError::Timeout) if wait.is_zero() => return None,
             Err(_) => Verdict::Skipped("slow model".into()),
         };
         self.0 = None;
-        let (text, good) = match v {
-            Verdict::Better(t) => (format!("Better: {t}"), false),
-            Verdict::Correct => ("✓ Correct".into(), true),
-            Verdict::Skipped(why) => (format!("Not checked: {why}"), false),
-        };
+        Some(v)
+    }
+
+    /// Draw the verdict if it is ready; once. With a `wait` it must come within
+    /// it, else the line says so.
+    pub fn show(&mut self, task: &Task, wait: Duration) {
+        let Some(v) = self.take(wait) else { return };
+        let (text, good) = v.text();
         let mut out = Vec::new();
         Renderer::new(&task.theme, task.cols).coach(&text, good, &mut out);
         task.write(&out);
     }
 }
 
+/// The coach's check of the compose line: after a pause in typing the line is
+/// checked and the verdict goes under the input.
+pub struct CoachCheck {
+    tx: mpsc::Sender<Job>,
+    /// The verdict to show (about the current line).
+    shown: Option<Verdict>,
+    /// The line of the last check: a cursor move is not a new line.
+    last: String,
+}
+
+/// A line to check.
+struct Job {
+    text: String,
+    handle: Handle,
+}
+
+/// A verdict and the line it is about.
+struct Checked {
+    text: String,
+    verdict: Verdict,
+}
+
+impl CoachCheck {
+    /// The coach checks the line of the compose line (nothing to check when
+    /// the coach is off).
+    pub fn new(llm: Arc<Llm>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let l = llm.clone();
+        std::thread::spawn(move || worker(&l, &rx));
+        CoachCheck {
+            tx,
+            shown: None,
+            last: String::new(),
+        }
+    }
+}
+
+/// Check the newest line after a pause; one check at a time.
+fn worker(llm: &Llm, rx: &mpsc::Receiver<Job>) {
+    while let Ok(mut job) = rx.recv() {
+        // the pause: the newest line wins
+        loop {
+            match rx.recv_timeout(PAUSE) {
+                Ok(j) => job = j,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let mut fix = Fix::start(llm, &job.text);
+        if let Some(v) = fix.take(SLOW) {
+            job.handle.deliver_any(Box::new(Checked {
+                text: job.text,
+                verdict: v,
+            }));
+        }
+    }
+}
+
+impl Plugin for CoachCheck {
+    fn name(&self) -> &'static str {
+        "coach-check"
+    }
+    fn priority(&self) -> i32 {
+        -5
+    }
+    fn on_buffer_change(&mut self, ctx: &mut Ctx) {
+        let text = ctx.text().trim().to_owned();
+        if text == self.last {
+            return; // the cursor moved, the line did not change
+        }
+        self.last = text.clone();
+        self.shown = None; // the old verdict is about another line
+        if text.is_empty() {
+            return;
+        }
+        let _ = self.tx.send(Job {
+            text,
+            handle: ctx.handle(),
+        });
+    }
+    fn on_delivery(&mut self, _ctx: &mut Ctx, payload: Box<dyn Any + Send>) {
+        let Ok(c) = payload.downcast::<Checked>() else {
+            return;
+        };
+        if c.text != self.last {
+            return; // the line changed: the verdict is about another line
+        }
+        self.shown = Some(c.verdict);
+    }
+    fn decorate(&mut self, ctx: &mut Ctx, width: u16, out: &mut Decoration) {
+        let Some(v) = &self.shown else { return };
+        if matches!(v, Verdict::Skipped(_)) {
+            return; // nothing to say
+        }
+        let (text, good) = v.text();
+        let text = text.replace(['`', '*'], ""); // as in the chat
+        let style = if !ctx.theme().enabled {
+            RowStyle::Normal
+        } else if good {
+            RowStyle::Good
+        } else {
+            RowStyle::Dim
+        };
+        for (i, r) in wrap(&text, width).into_iter().enumerate() {
+            let mark = if i == 0 { "✎ " } else { "  " };
+            out.push_row(|row| row.push(style, &format!("{mark}{r}")));
+        }
+    }
+}
+
+/// The verdict in rows that fit the width (the editor cuts a row that is too long).
+fn wrap(text: &str, width: u16) -> Vec<String> {
+    let room = usize::from(width).saturating_sub(4).max(8);
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > room {
+            out.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_verdict_wraps_into_rows_that_fit() {
+        let rows = wrap("How do I list all the files in this folder?", 20);
+        assert_eq!(rows, ["How do I list", "all the files in", "this folder?"]);
+        for r in &rows {
+            assert!(r.chars().count() <= 16, "{r:?}");
+        }
+        assert_eq!(wrap("✓ Correct", 36), ["✓ Correct"]);
+    }
 
     #[test]
     fn same_question_modulo_case_and_punctuation() {

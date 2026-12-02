@@ -271,6 +271,9 @@ model's grey suggestions for the sentence you type:
 - → accepts the suggestion. **Enter** types the text into the program without pressing Enter. Esc, or
   Ctrl-C on an empty line, drops it. Alt-Enter starts a new line; a program without bracketed paste
   gets the lines joined with spaces.
+- With `coach:` on or fix the coach checks the line too: after a pause in typing its verdict goes
+  under it (`✎ Better: …`, `✎ ✓ Correct`; a long one wraps). A line the coach cannot check (a
+  command, another language) shows nothing. Nothing is left behind when the line closes.
 - Long text wraps and the line grows. The program's output is held meanwhile, as in the overlay.
 - The program's screen stays: on the main screen it may move up to make room, a full-screen program
   redraws itself when the line closes.
@@ -334,7 +337,7 @@ Off by default (`coach:`, or `aish coach on|fix|off [--save]`). You practise the
 
 It is a small request to the `chat` model; the line appears before the answer or right after
 it, never inside it. A turn that is stopped or fails may have none. `on` also completes the question as grey
-text while you type.
+text while you type. The Alt-Q line is checked as well: there the verdict goes under the line.
 
 ## The `aish` command
 
@@ -473,7 +476,7 @@ What the dim signs mean:
 | `◆ deploy` | a skill was loaded |
 | `memory (-1 +2 lines)` | the model changed its notes |
 | `↪ ds · mellum unavailable` | a model failed, the next one answers |
-| `✎ Better: …`, `✎ ✓ Correct`, `✎ Not checked: …` | the language coach |
+| `✎ Better: …`, `✎ ✓ Correct`, `✎ Not checked: …` | the language coach (also under the Alt-Q line) |
 | ` ↑ aish 0.5.0 — aish update` | a new release |
 
 - **Right-edge hint.** A dim marker at the right edge of the input row: `?` normally, `[N] ?` with

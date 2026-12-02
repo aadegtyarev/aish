@@ -49,6 +49,8 @@ pub enum RowStyle {
     MatchedSelected,
     /// Secondary text.
     Dim,
+    /// A good result (green).
+    Good,
 }
 
 /// One row of a [`Decoration`]: styled text segments. The editor strips
