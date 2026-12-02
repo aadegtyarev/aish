@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.31] - 2026-12-02
+
 ### Added
 
 - The language coach checks the line of the Alt-Q compose line: its verdict goes under the line.
@@ -590,7 +592,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.30...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.31...HEAD
+[0.4.31]: https://github.com/aadegtyarev/aish/compare/v0.4.30...v0.4.31
 [0.4.30]: https://github.com/aadegtyarev/aish/compare/v0.4.29...v0.4.30
 [0.4.29]: https://github.com/aadegtyarev/aish/compare/v0.4.28...v0.4.29
 [0.4.28]: https://github.com/aadegtyarev/aish/compare/v0.4.27...v0.4.28
