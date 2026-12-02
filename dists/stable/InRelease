@@ -5,7 +5,7 @@ Acquire-By-Hash: yes
 Architectures: amd64 arm64 armhf
 Codename: stable
 Components: main
-Date: Wed, 02 Dec 2026 06:01:59 +0000
+Date: Wed, 02 Dec 2026 06:21:57 +0000
 Label: aish
 Origin: aish
 Suite: stable
@@ -39,8 +39,8 @@ SHA512:
  c74d9388a69b6788d6971a6975a24ae9def27ef85b265249206a1f7ecf0628a257785327708eab3d1fdad6b043c784e296db6b7da25c208c3ea25ab8372ce51f             4093 main/binary-armhf/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYIAB0WIQQS+WUSdF0qWMxkpiZbQctdiKRN+gUCaw+0VwAKCRBbQctdiKRN
-+lLwAP0SDa96b2og70msp8IOiPSOjgWSjgUNVBbxWpNnVeGu4AEA5T2HSbNm14BS
-0LNfv4Ha8Oe2uVaRtCO7P1gKbxgpGgI=
-=Za9x
+iHUEARYIAB0WIQQS+WUSdF0qWMxkpiZbQctdiKRN+gUCaw+5BQAKCRBbQctdiKRN
++mLgAP4leCNBjuukMkVV3BQ11Hp7XR5n8dbPXtPTcuKVQTlxcwEAk2rtw249tMJj
+6zBGECTPCY7omUyR1/HsLtQB1XZmFgc=
+=v9hI
 -----END PGP SIGNATURE-----
