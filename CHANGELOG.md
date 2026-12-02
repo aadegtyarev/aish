@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.32] - 2026-12-02
+
 ### Fixed
 
 - The language coach keeps the commands, file names and technical terms as they are: it fixes the
@@ -597,7 +599,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.31...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.32...HEAD
+[0.4.32]: https://github.com/aadegtyarev/aish/compare/v0.4.31...v0.4.32
 [0.4.31]: https://github.com/aadegtyarev/aish/compare/v0.4.30...v0.4.31
 [0.4.30]: https://github.com/aadegtyarev/aish/compare/v0.4.29...v0.4.30
 [0.4.29]: https://github.com/aadegtyarev/aish/compare/v0.4.28...v0.4.29
