@@ -682,6 +682,50 @@ Description: bash wrapper with LLM assistance
 
 Package: aish
 Architecture: arm64
+Version: 0.4.32-1
+Priority: optional
+Section: shells
+Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
+Installed-Size: 5759
+Depends: bash (>= 4.4)
+Recommends: bash-completion
+Filename: pool/main/a/aish/aish_0.4.32_arm64.deb
+Size: 2043028
+MD5sum: 3bad10a65b150785946835b7aaaf202d
+SHA1: ed8da58421673bbb8fda10e32d49ded2e8d7cb15
+SHA256: afbf6cd30ccbfe6f47a5cc404721fcfd6754977fa4de35653687b84f7f482b7f
+SHA512: 99862363762ee4394b1effb3b0330944c0b8d9696e3242157568fc84be72653c9885e4bcb7593c3a4f9fe8af8a51590f12851c785ce9436212e1b100764f52a3
+Description: bash wrapper with LLM assistance
+ aish runs bash on a pty and adds LLM assistance on top: command blocks with
+ status lines, an inline editor, and an `ai` command for chat and agent actions
+ with any OpenAI-compatible backend. Without an LLM it behaves like plain bash.
+ Run `aish init` as your own user to set up your shell startup; the package
+ never edits user files.
+
+Package: aish
+Architecture: arm64
+Version: 0.4.33-1
+Priority: optional
+Section: shells
+Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
+Installed-Size: 5762
+Depends: bash (>= 4.4)
+Recommends: bash-completion
+Filename: pool/main/a/aish/aish_0.4.33_arm64.deb
+Size: 2044476
+MD5sum: b6ac83222d0f768f7c5bd9c1dcfab1a3
+SHA1: 7e916a92ea08221e7df60788e34fbf9c8da15bf6
+SHA256: 56bb7a93a90d98c1ec1408d727a1a55990b008bda4cddf7368c7867461529a66
+SHA512: 2e4b8849a1fcf31c455bafbcd3a02c3d6dd5ee0b3c09910c4325cb6ac34c5b4ee98949c998deff14fb873ca6ab7c50965d48bc6747234589deff3f75c8119f89
+Description: bash wrapper with LLM assistance
+ aish runs bash on a pty and adds LLM assistance on top: command blocks with
+ status lines, an inline editor, and an `ai` command for chat and agent actions
+ with any OpenAI-compatible backend. Without an LLM it behaves like plain bash.
+ Run `aish init` as your own user to set up your shell startup; the package
+ never edits user files.
+
+Package: aish
+Architecture: arm64
 Version: 0.4.3-1
 Priority: optional
 Section: shells
