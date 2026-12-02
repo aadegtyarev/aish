@@ -49,8 +49,8 @@ One line. Reply with nothing if unsure.";
 fn sentence_system(lang: &str) -> String {
     format!(
         "Complete the user's unfinished {lang} sentence (a question to a shell assistant). Reply \
-with ONLY the whole sentence, starting exactly with the given text, finishing the last word if it \
-is cut. One line. Reply with nothing if unsure."
+with ONLY the whole sentence, starting exactly with the given text and continuing it: never \
+reply with the given text alone. One line. Reply with nothing if unsure."
     )
 }
 
