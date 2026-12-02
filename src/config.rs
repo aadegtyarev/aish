@@ -853,7 +853,10 @@ impl Config {
                 let takes_none =
                     m.provider.kind == Kind::Chat && !m.provider.url.contains("api.openai.com");
                 if role == "complete" && r.effort == Setting::Unset && takes_none {
-                    m.effort = m.effort.map(|_| "none".to_owned());
+                    // a model that thinks, or a local server that can be told not to
+                    if m.effort.is_some() || crate::llm::is_local(&m.provider.url) {
+                        m.effort = Some("none".to_owned());
+                    }
                 }
                 Ok(m)
             })
@@ -975,7 +978,8 @@ mod tests {
         assert_eq!(chat.model.context_window, Setting::Value(400000));
         let complete = c.resolve("complete").unwrap();
         assert_eq!(complete.alias, "coder");
-        assert_eq!(complete.effort, None);
+        // a local server is told not to think: a suggestion is a few words
+        assert_eq!(complete.effort.as_deref(), Some("none"));
     }
 
     #[test]

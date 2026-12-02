@@ -32,7 +32,7 @@ providers:
       main:
         id: gpt-6
         effort: medium           # reasoning effort, if the model supports it (suggestions
-        #                        # do not think: `complete` sends `none` unless it sets one)
+        #                        # do not think: `complete` sends `none` unless the role sets one)
         context_window: 400000
         # web: native            # the provider searches the web itself (on by default for
         #                        # api.openai.com with type: responses)

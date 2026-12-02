@@ -338,6 +338,23 @@ fn the_suggestion_prompt_comes_from_the_config() {
 }
 
 #[test]
+fn the_suggestion_asks_for_no_reasoning() {
+    let home = TempDir::new().unwrap();
+    let m = suggest_mock();
+    write_config(home.path(), &mock_config(&m.url()));
+    let mut p = spawn(base(&home));
+    p.expect("E> ").unwrap();
+    settle();
+    p.send("echo fo").unwrap();
+    p.expect("o-bar").unwrap();
+    let sent = |s: &str| m.requests().iter().any(|r| r.body.contains(s));
+    assert!(
+        sent("\"reasoning_effort\":\"none\""),
+        "a suggestion is a few words: it must not spend tokens on thoughts"
+    );
+}
+
+#[test]
 fn suggestions_see_the_last_output_and_similar_commands() {
     let home = TempDir::new().unwrap();
     let m = suggest_mock();

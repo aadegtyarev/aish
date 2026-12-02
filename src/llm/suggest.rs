@@ -137,7 +137,16 @@ struct Suggestion {
 /// What a raw model reply (the whole line) adds to the typed text, if usable.
 pub fn clean(typed: &str, reply: &str) -> Option<String> {
     let first = reply.split('\n').next().unwrap_or("");
-    let t = first.trim_end_matches('\r').strip_prefix(typed)?;
+    let first = first.trim_end_matches('\r');
+    // The model may start the line with a capital: the same text in another case still
+    // continues the typed one, and the tail after it still fits.
+    let t = match first.strip_prefix(typed) {
+        Some(t) => t,
+        None => match first.get(..typed.len()) {
+            Some(head) if head.eq_ignore_ascii_case(typed) => &first[typed.len()..],
+            _ => return None,
+        },
+    };
     if t.trim().is_empty() || t.chars().any(char::is_control) || typed.len() + t.len() > MAX_LEN {
         return None;
     }
@@ -630,6 +639,17 @@ mod tests {
         assert_eq!(clean("ls", "ls"), None);
         assert_eq!(clean("ls ", "ls -la").as_deref(), Some("-la"));
         assert_eq!(clean("sudo apt install <x>", "sudo apt install htop"), None);
+        // the same text in another case still continues the typed one
+        assert_eq!(
+            clean("how do i", "How do i list the files").as_deref(),
+            Some(" list the files")
+        );
+        assert_eq!(clean("how do i", "How do u list the files"), None);
+        assert_eq!(
+            clean("how do i", "How do I list files").as_deref(),
+            Some(" list files")
+        );
+        assert_eq!(clean("how do i", "How"), None, "shorter than the text");
     }
 
     #[test]
