@@ -106,8 +106,10 @@ impl Fix {
                 deadline: Some(Instant::now() + 8 * WAIT),
                 ..Request::chat(
                     format!(
-                        "Correct the spelling and grammar of the user's {lang} question. Reply with \
-ONLY the corrected question, or exactly OK if it is already correct, or exactly SKIP if it is not in {lang}."
+                        "Correct the spelling and grammar of the user's {lang} request, usually about \
+computers: keep the commands, file names and technical terms as they are, and keep the topic as it \
+is. Reply with ONLY the corrected request, or exactly OK if it is already correct, or exactly SKIP \
+if it is not in {lang}."
                     ),
                     vec![Message::user(q.clone())],
                 )

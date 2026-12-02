@@ -335,6 +335,9 @@ Off by default (`coach:`, or `aish coach on|fix|off [--save]`). You practise the
 | `✎ ✓ Correct` (green) | nothing to correct (case and punctuation do not count) |
 | `✎ Not checked: …` (dim) | why: another language, a slow or unavailable model, an unusable reply |
 
+The coach is told that the text is usually about computers and to keep the commands, file names and
+technical terms as they are: it fixes the wording, not the subject.
+
 It is a small request to the `chat` model; the line appears before the answer or right after
 it, never inside it. A turn that is stopped or fails may have none. `on` also completes the question as grey
 text while you type. The Alt-Q line is checked as well: there the verdict goes under the line.

@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- The language coach keeps the commands, file names and technical terms as they are: it fixes the
+  wording, not the subject.
+
 ## [0.4.31] - 2026-12-02
 
 ### Added
