@@ -13,7 +13,7 @@ use aish_llm::{Message, Request};
 use super::render::Renderer;
 use super::reply_language;
 use super::Llm;
-use crate::config::Coach;
+use crate::config::{Coach, Config};
 use crate::task::Task;
 
 /// How long the end of a turn waits for a correction that is not ready.
@@ -22,6 +22,13 @@ pub const WAIT: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(800);
 /// How long the compose line waits for a verdict.
 const SLOW: Duration = Duration::from_secs(8);
+/// How many tokens the coach may use for one correction.
+const DEFAULT_TOKENS: u32 = 320;
+
+/// How many tokens the coach may use for one correction: `coach_tokens:` or the default.
+fn tokens(cfg: Option<&Config>) -> u32 {
+    cfg.and_then(|c| c.coach_tokens).unwrap_or(DEFAULT_TOKENS)
+}
 
 /// Letters and digits, lowercase: what makes two questions "the same".
 fn norm(s: &str) -> String {
@@ -99,9 +106,10 @@ impl Fix {
             return Fix(Some(rx));
         };
         let q = t.outbound(q.trim());
+        let tokens = tokens(llm.config().as_deref());
         std::thread::spawn(move || {
             let req = Request {
-                max_tokens: 120,
+                max_tokens: tokens,
                 temperature: Some(0.2),
                 deadline: Some(Instant::now() + 8 * WAIT),
                 ..Request::chat(
@@ -299,6 +307,13 @@ mod tests {
             norm("what does chmod 755 do?")
         );
         assert_ne!(norm("how to list file"), norm("how to list files"));
+    }
+
+    #[test]
+    fn the_token_limit_comes_from_the_config() {
+        assert_eq!(tokens(None), DEFAULT_TOKENS);
+        let cfg: Config = serde_norway::from_str("coach_tokens: 640").unwrap();
+        assert_eq!(tokens(Some(&cfg)), 640);
     }
 
     #[test]

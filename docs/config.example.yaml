@@ -149,6 +149,10 @@ roles:
 # question while you type). `aish coach on|fix|off --save`.
 # coach: off
 
+# How many tokens the coach may use for one correction (320 by default). Raise it when a long
+# question comes back cut ("Not checked"), lower it when the model rambles.
+# coach_tokens: 320
+
 # `aish ssh`: hosts that always get the laptop's models, memory.md kept off servers, aish's binary
 # left on servers on exit (on every one, or on `keep` hosts), and `ssh` meaning `aish ssh` in
 # aish's shells.

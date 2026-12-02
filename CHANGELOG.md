@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Added
+
+- `coach_tokens:` — how many tokens the language coach may use for one correction (320 by
+  default), to calibrate it for the model in use.
+
 ## [0.4.32] - 2026-12-02
 
 ### Fixed

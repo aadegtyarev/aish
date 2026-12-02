@@ -338,6 +338,9 @@ Off by default (`coach:`, or `aish coach on|fix|off [--save]`). You practise the
 The coach is told that the text is usually about computers and to keep the commands, file names and
 technical terms as they are: it fixes the wording, not the subject.
 
+A correction may take 320 tokens (`coach_tokens:` in the config); raise it when a long question
+comes back cut (`✎ Not checked: …`), lower it when the model rambles.
+
 It is a small request to the `chat` model; the line appears before the answer or right after
 it, never inside it. A turn that is stopped or fails may have none. `on` also completes the question as grey
 text while you type. The Alt-Q line is checked as well: there the verdict goes under the line.

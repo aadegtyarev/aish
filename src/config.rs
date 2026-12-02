@@ -263,6 +263,9 @@ pub struct Config {
     /// `coach: off|fix|on` — language coach (default off).
     #[serde(default)]
     pub coach: Option<Coach>,
+    /// `coach_tokens:` — how many tokens the coach may use for one correction.
+    #[serde(default)]
+    pub coach_tokens: Option<u32>,
     /// Conversation compaction (`compact:`).
     #[serde(default)]
     pub compact: Option<CompactCfg>,
