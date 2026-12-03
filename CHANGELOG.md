@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.41] - 2026-12-03
+
 ### Fixed
 
 - The process title follows the foreground program late under load: the follow stopped
@@ -665,7 +667,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.40...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.41...HEAD
+[0.4.41]: https://github.com/aadegtyarev/aish/compare/v0.4.40...v0.4.41
 [0.4.40]: https://github.com/aadegtyarev/aish/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/aadegtyarev/aish/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/aadegtyarev/aish/compare/v0.4.37...v0.4.38
