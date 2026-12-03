@@ -614,3 +614,25 @@ Description: bash wrapper with LLM assistance
  Run `aish init` as your own user to set up your shell startup; the package
  never edits user files.
 
+Package: aish
+Architecture: armhf
+Version: 0.4.41-1
+Priority: optional
+Section: shells
+Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
+Installed-Size: 5495
+Depends: bash (>= 4.4)
+Recommends: bash-completion
+Filename: pool/main/a/aish/aish_0.4.41_armhf.deb
+Size: 1876716
+MD5sum: 45d790f3b9a954b9fc86cbcd7e42b705
+SHA1: 0fd698e50f3ed30deaf3f98623623c97deeb633a
+SHA256: 334098b64ac0e9a447546daa700ad7f36caa6f58b8f24a35a0182302f3eb934c
+SHA512: 53581dc2ccbe71eb37ddac9b8a3f0ebf5c64b729585dc6392089a50f5f98dcadcc62c341fe052b2fc8c7c5aa91919e80240c97eda45e2496e391937f96cbe892
+Description: bash wrapper with LLM assistance
+ aish runs bash on a pty and adds LLM assistance on top: command blocks with
+ status lines, an inline editor, and an `ai` command for chat and agent actions
+ with any OpenAI-compatible backend. Without an LLM it behaves like plain bash.
+ Run `aish init` as your own user to set up your shell startup; the package
+ never edits user files.
+

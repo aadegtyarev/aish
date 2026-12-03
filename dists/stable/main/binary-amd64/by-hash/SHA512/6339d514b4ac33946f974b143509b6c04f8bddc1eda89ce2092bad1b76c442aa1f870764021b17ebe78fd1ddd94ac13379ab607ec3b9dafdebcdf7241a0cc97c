@@ -1,18 +1,18 @@
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.2.0-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4374
+Installed-Size: 4972
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.2.0_arm64.deb
-Size: 1672720
-MD5sum: d233c03bd08d92eb9f3d4de0dcead378
-SHA1: 979f257314a38e3bf62c0a9570e5382335679a71
-SHA256: 8201816c79013a588098ff872aaf1c3933b84f8dc9d51d903e8c432ce334fb9c
-SHA512: 8cc445ba73c6e614cae212327adfbce9a61619e3b9723fabe3f948146c5ba75fbc5ed0108e40cc4cf953b46e30cf1c241fa626c80edb0f221b4f8a4e5e6fc4c3
+Filename: pool/main/a/aish/aish_0.2.0_amd64.deb
+Size: 1895392
+MD5sum: 9a5641531b9e669525f2253fe5db4b5a
+SHA1: 0dee7256339314ecc77d69b9468035354d69a547
+SHA256: 23d06c2cf78fc85ece681f2fbe5fcd6c2866dedbdfa42c6f5dd76a093824e96f
+SHA512: a331b76a4b5fb35782a3981406181a0e96366f28739660f12ee6ff7bedb5810ca9d591178e6e5b9d151e66e2a2de52c7c105f301a15fea539a79687f1a432f2b
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -21,20 +21,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.2.1-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4384
+Installed-Size: 4982
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.2.1_arm64.deb
-Size: 1676236
-MD5sum: 0eea50f6d88e5559289b42dc258dc954
-SHA1: c79bb181c8610871420af66eda35d62cfb94f743
-SHA256: a0b4ce714f297da071e84d1db5b387f0288d08fc4521a79bd8c5e9a92d12c130
-SHA512: 996c24323c38beb5fd4f6644154adb7de24d314ac60c64a9b61e3c1ae3a92ff7f9e865f66acd2ecaccbbaf2f083fc96738857525e253d4df525c071e6513d885
+Filename: pool/main/a/aish/aish_0.2.1_amd64.deb
+Size: 1899564
+MD5sum: 41ac3af2bf0ccfb5758c02cbf073f1da
+SHA1: 223a9db1705c30bfcbc712e236da1d9f5c401eff
+SHA256: 699ba9bf96198b5defc6e55da3ce027af4ebe55b44c51b6d9bfc1fbe36acf9e8
+SHA512: ffdb94f53d1571fe732c2e043c25995183cdb6d0fbdd4c9601eb7a70a7483883fdc9a7962fb925c52d92f3983392181a06f04eff6a02e6f41616c6595ae6299a
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -43,20 +43,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.3.0-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4695
+Installed-Size: 5348
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.3.0_arm64.deb
-Size: 1786952
-MD5sum: 5cc3bd0c8fa1b51a862f69ce9545c1b2
-SHA1: 6cce713286b5a2a3d304d412d86f9e8af1d4ec4b
-SHA256: b4e0aa63041e46124b447029a3a315d7cd5e7ffe217ba08a5d1ae95a2d3c18be
-SHA512: aee3c95b9224c3a24650d5582d7b6eef73b6238de8466b316978eb491ed880c3af981e61997d1e98e583eee52bc62316eedeb9213999c9c49db56821c248adfb
+Filename: pool/main/a/aish/aish_0.3.0_amd64.deb
+Size: 2028664
+MD5sum: 80dd4df6ca7a5c9a1f8e0247ffa17d85
+SHA1: a380371e12bfaab284f99acc666808c644c1b8c6
+SHA256: 23e2c30718629d728af98b0f804eeeb00705789a82856ac63b62e9f90ed4a59a
+SHA512: b4fcf5e853146833f38f2b24910c6c4d591e626f23ab31b730ecc5a66a671aa033df6e3962d48f550876f37c68184a7b3542a233770b0c247017ed925e5f411a
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -65,20 +65,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.3.1-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4695
+Installed-Size: 5348
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.3.1_arm64.deb
-Size: 1786772
-MD5sum: c72ac35843d73f439dd9e89c87e32d5a
-SHA1: b0fe3c0e9bb74c17eeb982dce58b5781b73f284b
-SHA256: dae8ebb1a0207379e3a5120e83248ff5005a9acc02a1081c7c0c37927e7e5e08
-SHA512: 8bd678e39bb8f94c5dc9f78d40713903074c597a9ae18921d590fac6edc25f591e38a0d6c046884a06b1c0317ca84f92143300ff67ba23352f4833c881074648
+Filename: pool/main/a/aish/aish_0.3.1_amd64.deb
+Size: 2028704
+MD5sum: 3195998267408524d5ee6c9d22ee0466
+SHA1: 30197f2516bf330749a2699f4ce0842cac3995d6
+SHA256: 8a9f8bd09e82bf8a61361e2a0dc26dd7d2e88692cdf3219551ecc351184589c1
+SHA512: ef33430d3fc095f91671efc7308e8207add1a295af240c61452eb85d30a2d56a671167da523f246efabf8f7e1911675c41956b033272a3b5142d6d841918f160
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -87,20 +87,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.3.2-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4696
+Installed-Size: 5352
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.3.2_arm64.deb
-Size: 1787064
-MD5sum: 75a61be8cb9e8b0e4c349e01fdc63f36
-SHA1: f2f73ac3bf76de7512c893b1f62376f2655a1373
-SHA256: eb3b70a6277723d97efda353277fe216e0f2b01b701fc17a3cf14504bce48dd1
-SHA512: 28c2b7a90d0c79e7ad9e38cb6cb081470b4bdcf5557a13db271b9440301aa505df213524be4f3e579ca74a9cee195f3a4640134f64f458e4e57718178ddcd6f3
+Filename: pool/main/a/aish/aish_0.3.2_amd64.deb
+Size: 2029152
+MD5sum: ea251e85bba5ba0e31ef076e5adcfb28
+SHA1: c73fc572e4affabbadce769eb1a8cf63aaac2349
+SHA256: d18f31a190cc8b90ee532f60bfe2ab96bb5e8ee5009a5daaf41a6753f7a7993a
+SHA512: 9d3ab60e0bd35b0b8cfbab92792f09fcc9f573b70b525f3b265c88f97c3919d5500c672e6170fd0daeab1330763d7096ae7b2a8c5737ec246c057b53382c84f8
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -109,20 +109,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.3.3-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4695
+Installed-Size: 5352
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.3.3_arm64.deb
-Size: 1786680
-MD5sum: 0d9e61daac6f40cb98676c83b3514b2a
-SHA1: 0a905b4adf36ce125f45d542d00038ca375ae2a5
-SHA256: 62c5ddc6f0e0b71f33a2f73f2fbce13b7f30dc740f2b3bcf0d023dfd9436b850
-SHA512: 88fc8534f7896b9e5bcaf48e842f74fd828d25d7e2f449337c2457fd1499f1e21d4624fa16e971988c839a8ea654b32177efa9428e1816771b4b5186430b9ff9
+Filename: pool/main/a/aish/aish_0.3.3_amd64.deb
+Size: 2029008
+MD5sum: 1aa8230fd04afb2c0ab9cf151b8120bf
+SHA1: 526bdb340e2dc8a2caf0098319c148f214567ea7
+SHA256: b3ad1efe942098526ef82d95cc12e5ef541b01b0a76316a19c21170f20e57ed6
+SHA512: a417d7e18e0fcb09d8164f798aa9b2ac9ccc1698ffd10c044d92d567362dbbb975fc2783762e4b31cfa07a191ef24cceb9677ecd229f6fa1712380e484c7bcad
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -131,20 +131,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.0-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 3985
+Installed-Size: 4545
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.0_arm64.deb
-Size: 1559956
-MD5sum: 73a33dba9ce6d97a2ef4cce4df6a9876
-SHA1: 62257e33f6a3ea4b740cc0d92775117cae0de027
-SHA256: 205350b5b22c26a3b1fb9366e76f753bc95546ff474d550ae09c885f8f7b31cd
-SHA512: 2d07ead31be497bd4d4f0090c7b147bfff7250a4d34e52ad417580e58021e19d446f909c14893f4ff143e576856111c713dec31cf7c353b9b3f446efce13de03
+Filename: pool/main/a/aish/aish_0.4.0_amd64.deb
+Size: 1766768
+MD5sum: 8f17d4ff646de11269a49b4f9f8ae43e
+SHA1: 14b94c96dbc21851cdf40070cbe2f889430cb94c
+SHA256: 7777ec85c4ed00667ce6b9b7705aed790372dc9281e8c88247c13509b938d0b7
+SHA512: 4cfa6939095896b5e4c36915c6be53f8c1c2fd1c3235c26ecd90472b2474e11d754332916b5dba96600b2c046e3e8b15d945187d9ec3ec729090e9735cfb8679
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -153,20 +153,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.10-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5472
+Installed-Size: 6280
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.10_arm64.deb
-Size: 1980320
-MD5sum: a37103f3c54952079945a97a61760670
-SHA1: 2d5e437208bdb3bc1e64ef2cd793ba56233c583c
-SHA256: 11008050e3609901f961883f2a9ad8c8f3992410b729fc6eeea798d2a9874649
-SHA512: 65c67675678cdaeb25ef752921b253c586338d130d9760907b2a57075d1e67d9ad8e26858d8957da18d20a2b1b451f57861047d2893a9b332d214947bb83b076
+Filename: pool/main/a/aish/aish_0.4.10_amd64.deb
+Size: 2271212
+MD5sum: cb60e13485c3fcd1f92d17fc66917730
+SHA1: 1c010f4a7ff25deec723e2b5f33df9eb133cdef5
+SHA256: 62415d48a666416b4e4788f7765f128bd9f8103c942268e2e905d12ecaa2b3ef
+SHA512: b6a7dc4cc9f4520adcb951c0df9730b18bbf8f690d7c3ff68bc5f58609a05527c92a557e0f7362a539e800372e7bcc3a9f97a8edab0c7e07f1938f26df9328cf
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -175,20 +175,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.11-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5489
+Installed-Size: 6297
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.11_arm64.deb
-Size: 1987340
-MD5sum: 285b2ba259fc213af92e6ff4880deaf0
-SHA1: 8253c97bb43a8b398ffb7b8fbf2e11d315b7a452
-SHA256: ddf3891195151148249675cbfa30ae379778bb1986079ea904e894f1be6ab18c
-SHA512: fd434bb1ca0bf66b236ef0fa7b50493865dfdb31ee2b6aeb3a948ddee1b39d2856e7d0a6997e46adab802a76a0511527f28626fc57a5d3adfbc1661fad830203
+Filename: pool/main/a/aish/aish_0.4.11_amd64.deb
+Size: 2278976
+MD5sum: 5266e8712baacdea4fb872901be080ff
+SHA1: 5c9cf779b25e89705b5191393ac1fb9798d05dcb
+SHA256: d7e5c8a9e9aeb35c4728ff170ba1074125cca7fbfeeeaf6c2a018f94f1c96f32
+SHA512: b16c7fc8b654a726a76ac0918179f17dcef41d331003096a25e4d1d9f1613733b7dfb6428aefbd919b02bf4180bf02119a43eb72bcb2d6bae99316050f8fa5a8
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -197,20 +197,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.12-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5489
+Installed-Size: 6297
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.12_arm64.deb
-Size: 1988036
-MD5sum: d4c44984dfa743690ab351d2908d5bf9
-SHA1: 1a5b8648716aead09bb82dae8eeaf40a6e5bfbfb
-SHA256: 87cde63a584b0d3f0cd7c182ecc099b361428b69f0cf775479b302d8141a262e
-SHA512: b86e38786e60c7080f135360d2b40539a7476f01646104d9f71fe78baf20f7750f304c4a7c665766ecf7ad01fc9c400e08350fcd09b831eccfe82f32d0afcb63
+Filename: pool/main/a/aish/aish_0.4.12_amd64.deb
+Size: 2278300
+MD5sum: cdb25e6fbf739f1b6bc6115167a7ddf2
+SHA1: 573a5520d2e1f2243bc06a67de898774114cc973
+SHA256: e69302fce91a340834022628416fe0e0dfdc38fab55c8751692d551fa8e4059d
+SHA512: 6cbb4e8c3af8d1b56600b055837d7919fdc1bef981cb4c21dd53fa9b2d24859e1e912d60605ccda2aae0436a80b189963efb2d9fd6670bf5d284d7e984a1d614
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -219,20 +219,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.13-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5506
+Installed-Size: 6316
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.13_arm64.deb
-Size: 1992080
-MD5sum: 2aaec24da87ed98a2f3066c1c9388e11
-SHA1: 69270b08308b5fa1c7fc7b0314d053fd21e3f3c2
-SHA256: 170790c35a92565e5e58afd4473d575213844a89c4909bb223d3cb164c89473d
-SHA512: c2a4df0e92ef59c0cbd8e072dae06c88357a0b46f2e62f21e3dd2280ccfdc314fd239e8afa5c9e5d0959f4b36190715a8381d7d6566ef85f529ff568a7c51c2b
+Filename: pool/main/a/aish/aish_0.4.13_amd64.deb
+Size: 2284812
+MD5sum: e0b62c0d1e15a7cb7aa1825f1adff5c0
+SHA1: d8f5f725c8e8ac987258a322eaaeb713e0342519
+SHA256: 5c0f6894f1075a90a09cfa256b75ccc1d1569a5cfe1c2d721ce98ca456c30a70
+SHA512: 8392e5b5c7e79f3e387880b653a956cce9ca39fe9ee0d3ca7cce030ec331b3f2ec83d45cde0f4790ff0be42fcbf89229719d460069cdcf15908b205fb0c8c207
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -241,20 +241,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.14-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5454
+Installed-Size: 6258
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.14_arm64.deb
-Size: 1973436
-MD5sum: 24a3bf399a4268b5696703b0149b7f45
-SHA1: 8da3f75ef759f97a45f995a73f9ab563c87a3afa
-SHA256: ea9289776034d22d5cb7166f7ed15f3689614ad8997f29c8e4e426d0cf440f2d
-SHA512: 8ea51c1312b799201f112a20217be7177371447e530a2b90f3bf416fdadee4a577c725e52efb8d9aa3c1dd70bad05ab27c41e7c085ce42bf940ba6cf6de261ec
+Filename: pool/main/a/aish/aish_0.4.14_amd64.deb
+Size: 2262424
+MD5sum: 937ce193b0c92df63e78874706e81245
+SHA1: 07e853c0e631aa274c002f33e6556e3f7af6363d
+SHA256: 52871e0a14f0ecdc0e7840592c6c7a38c1a9d06edd1385e1c73dd2d6b1f18e29
+SHA512: e2809eee01589ddb5e6b13162a6a404a817a869ee8ba7e0788ee5d428bfd3fbcf1f5205f76dcdb3c87aefae4bfeebf6c795f79a3dbba2eba8642f315b2e920cb
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -263,20 +263,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.15-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5477
+Installed-Size: 6287
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.15_arm64.deb
-Size: 1979268
-MD5sum: f80ee06ea39b22d17e4529adb62e6521
-SHA1: 02fc19dccb61ceebfe24e9c39a5ca202bda94387
-SHA256: 84d23a043735928f7408d363dd76ae274ff213381f58be4cafa6e41ac7da0728
-SHA512: df77d55748827740aa7e39521356b1e694f88c5cf6a3edb48135332456f3805dff1db7d5bf3cb998c64694b3476b48572d48b7e1ac406e3a72cb473f6d4ab125
+Filename: pool/main/a/aish/aish_0.4.15_amd64.deb
+Size: 2268632
+MD5sum: 2378be69ce77af65ae8dea7d79ff26ec
+SHA1: 2f9ae41fbe62974fd42ea0e9efc319626007e166
+SHA256: 1fd4b8053887e5aef20a8bd003e97afba73e22fc04ce14df95fcf0b7660915f4
+SHA512: 52b4fab908ca75801cd7f260f98150bdd63cb58840b5c94c6d6f180e4fb4b9c65fb937efc5002be689b55cecee77e03d910d02f2120bbc9717fd1f469ab92e0c
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -285,20 +285,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.16-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5488
+Installed-Size: 6299
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.16_arm64.deb
-Size: 1982396
-MD5sum: 0d60a7f17a920641296c297bd2c3e017
-SHA1: 073478d510f98b7af3cd16e2433f5cedd010a4f1
-SHA256: d5cd822c0b8048f8a46a5e6a46d152ba65efae55f122bd2abd4afb0392b6b6b3
-SHA512: 981ea8ee4086aee4de7818996282186dc33d69de5ed877166c8cfa96e6025193cb28cde04f78df28f48ad3e82e60dcee855de65afac865f09abc3c7532609bc6
+Filename: pool/main/a/aish/aish_0.4.16_amd64.deb
+Size: 2272332
+MD5sum: 4540893e7cf41761a2717df6e5facfd5
+SHA1: f8d506043501d9b6c38bdec6e4e27631d8b577aa
+SHA256: 0fcd2705da4fc2a2e7d27e3b5b009a4c282e11e1ada5adb4c64264f8651ccc22
+SHA512: 44fc20b0d2431c1be8a3c50d3b7c2c69334430ffe8f5ba9e43baa8fea98cd8a3e9d841f1bed506c50e57cbf0442372d4b9295c97c52ecd1ab225addc761f30d1
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -307,20 +307,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.17-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5505
+Installed-Size: 6320
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.17_arm64.deb
-Size: 1987632
-MD5sum: 1f075206f988dfd150ba90429d0b8f8d
-SHA1: 2a7065886e0d20b004f87514083016c378e8f1ee
-SHA256: eafb04c3159fdbbb28c82eea538aa834b402ae5f281603bac8f392c8a640709c
-SHA512: 8fc4711f5ea9a0d53f2589ed130cc1604cc15937e5480cb38a04d33d653e47b78d5a44b8ad9b7135a119561476c617cd4a66a4a938fb5eddc1b24c5c2a13f880
+Filename: pool/main/a/aish/aish_0.4.17_amd64.deb
+Size: 2279040
+MD5sum: 229c7df4c9a46363392c9c8e23c77d6b
+SHA1: 96d0130c20f05f922d4ea6777982e89cd0806e95
+SHA256: 70883512b7ed773891175aa1fd01034357277ebfb17dcd30cea9207956877d29
+SHA512: 08c84953334b9e739c2bde72c2e1294feab30fd810d517b64b4b7ff3b3d16108f43c1d3353f986613416dba0be543931baab324fb29e07777807c7778e3def83
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -329,20 +329,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.18-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5512
+Installed-Size: 6328
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.18_arm64.deb
-Size: 1991604
-MD5sum: da3feba9ec08e714b009a3be65c260f0
-SHA1: 3f7f4c913707cb879de13e0e790791f1398636df
-SHA256: c8a8ea2f11a4f2a9f19052fa746128459c7e9c74d331f27ecb93ddae4571b43c
-SHA512: 8ad1c7e05ea34d24b6b3cc3210b3ede99c2d081be9565ef7c6638253c53f6b4360ebb774e65fa0e4efb1cd5a573e7f55e2c33e4e4026666eb054e0f77d01d86d
+Filename: pool/main/a/aish/aish_0.4.18_amd64.deb
+Size: 2282888
+MD5sum: 9e6c8751c4e1e1f3f174f4d2ab1cfd92
+SHA1: ff08320f75fce5d98c5047d3a17c7476c8eda7eb
+SHA256: 0a53e865a85d669f182a9a3ae3b33e3ed118ab394ff753e8cdb0409d8385bf48
+SHA512: 5d07e1ef51c452ec79acb7bef47d90d8132e5b1ce3d569033dfefa7836ce9e2eaf7eee048a65bca5d9af4d0dbf66503061fcbf5dbe16f55c9f400563e6cf542f
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -351,20 +351,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.19-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5509
+Installed-Size: 6323
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.19_arm64.deb
-Size: 1989568
-MD5sum: da23be453568748d4330251db4528ae1
-SHA1: e99574e0aaf2b65f01b8e3474a3e303161d428b9
-SHA256: c7dccac80d94a501f8b09c9b677c295f948f40b3fc4673316475e0cafeed876b
-SHA512: 8d0efc9d7d5af1f9ee8f599c1ec05d76ad6bc789a78a76598bb7318c991f95f8b93fe2f888c33a387e4d46c5bd370c2624138cf8dea564d9990c463745687e35
+Filename: pool/main/a/aish/aish_0.4.19_amd64.deb
+Size: 2280916
+MD5sum: 570e2573cb74982e189104d10ce6afeb
+SHA1: 7914ab54bd8c3ff9a12a8374fe8d50c6b01eb7e1
+SHA256: fabcbd60f4a7835824062e3348b7ce1dd5c1718225c8f9c19224950f7ba69b7a
+SHA512: f1692a940111bcd0fa7949afc4c56d26a7590390f4c55e64b29872e912e3d59f7c09304c9db45f6002aa87b79f9882c8636c6742a92024ac4cdde69ea3b0f035
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -373,20 +373,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.1-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 3984
+Installed-Size: 4543
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.1_arm64.deb
-Size: 1559856
-MD5sum: 5b36e386a94686553af8a37d1ffa9ab0
-SHA1: 5de8cab2f71ba814282c29893616453463de8925
-SHA256: 592053bbdb25e4fca069f5b723d2a273c256a9599aab46f5d98761f0b817ffd7
-SHA512: 961b173e33451244acda08564aa57354e9405fd303122ea01df00f456cc079274e2beddd70d942ea9a7c603fe5b4174021e7620eea5a95f3fe6f1584e6dbcc31
+Filename: pool/main/a/aish/aish_0.4.1_amd64.deb
+Size: 1766560
+MD5sum: 5922487f67e747932ff9039b36ff4bea
+SHA1: 4fe4626abd92ce575ca129ca68c41b4270376d02
+SHA256: a49cf3611d4f3cedb4fba55d5c8f321377eaadd04588f6e817b75e6fcb60c7d3
+SHA512: 57975636deef827eeb594bae433bbbe072dd0922de9598455d4e9554d770a1f55589a7d390b219d944239ec69663623f73555352d69d37f928babc16ce58bbc4
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -395,20 +395,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.20-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5516
+Installed-Size: 6332
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.20_arm64.deb
-Size: 1992336
-MD5sum: 035de01b99db75bc449d822cf2edca6d
-SHA1: 37cf0a24a2c94b959f786ea2a8a50abec5443ead
-SHA256: bdcca3b3488443ff9499d9753234fed41709f7e7a0aa30c7cd42481f5c378e62
-SHA512: 0a76a2101723a370aaf9d6aca97c84c7ea383ffb6cc283663db0ad8d880814d2f2431c052b4df746aae79f19bbc2bbaad21338123ba8d5f5250fcd0d57558676
+Filename: pool/main/a/aish/aish_0.4.20_amd64.deb
+Size: 2284052
+MD5sum: 2d9ef99ef1a8c626949a887cefa9eb95
+SHA1: 57da7a621edafc147d5857a6a939e1e82bdec0e9
+SHA256: 8ce623627a309dbe6914c6422ce7bcc99880e87458c013600767797e4d4bcca6
+SHA512: 74ceaa1466832701ef34145d15b8bc7b37c5676ccda01eb294574c0d889a52a08bab7e5a0b89b8e84cbcdcc9d617e62a0c1ce09fc9e15f62495290d4f33ba846
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -417,20 +417,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.21-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5517
+Installed-Size: 6335
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.21_arm64.deb
-Size: 1992380
-MD5sum: e2e072e281679df35da4e1393f2cebea
-SHA1: 916598e5f818ed73da61685a05c9e0dac333f6ca
-SHA256: 5bcd2ac82b33336e78652ee6dbaab0c580955886d763f3d9b7e40f598154a0a2
-SHA512: b3864a6bd70ec3b5dbd84d48835097927df9dc759e7a799a692830d66230df3995e904bd49af7de1e94a53e5cdb58e671b9b3e8494cc551dff59dbd6bc29ea24
+Filename: pool/main/a/aish/aish_0.4.21_amd64.deb
+Size: 2283936
+MD5sum: 990b23d967cbcb5e6312dd46a2605c44
+SHA1: ca316c5e498fe75bb9546af93757cee6360dd155
+SHA256: 9df08decd2f7b01572aeb0010affe15811c7f553a5b762bc750a4d19b2c01760
+SHA512: 0a2069237889d92a684b85b5a6eb8c77fa0980910f534c2441769b256ca2cc2573da2d11c51cd808f8ad6da6834ba8bfe5a35e40666d303f93c5fd1666e66a49
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -439,20 +439,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.22-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5520
+Installed-Size: 6338
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.22_arm64.deb
-Size: 1992000
-MD5sum: 1b0eec27e3e80f6ef563c37ba4d7641b
-SHA1: 55b10cb4f6e6ad4d4975f092db70a564b92bb4a9
-SHA256: c816eadc5250ef07fffb5c30d99a7a57a60aef79e8647a8aa06b9e179b3f4b24
-SHA512: caec7b364790585d589ac62480b4535dd58726adefcd193a88807ae97f9182866c30664a085bca5483f99956067e1fdf9250cc372c82b17873661c8f158aa285
+Filename: pool/main/a/aish/aish_0.4.22_amd64.deb
+Size: 2283748
+MD5sum: ea6ec33052b5c3716866eb7e2737671c
+SHA1: 4b200c0ae7e4d1617c45bfea19e788ab01a0e9c2
+SHA256: 8bcc6de40a85798fd6c4e53ec78a18dc1d6d47c0cda09972c8a5d4f2eb3a04f5
+SHA512: f006372b570b553011da269e7fd33c5a4f03332fb0fcef152b698f4f5fd19b4021bf669ab10bc0a8002e1766fb786d8ef7a897a52a865a0fd73205e12f033cfe
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -461,20 +461,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.23-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5558
+Installed-Size: 6381
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.23_arm64.deb
-Size: 2002684
-MD5sum: 649a3bcc89225721412cfd95e9a066a6
-SHA1: 40e7ad8591d1870c1046569b5817bd67e67caa1e
-SHA256: fae3fd382c3e3a14a7372bc5e0e368379c3a4a93adf5242fd28df90b72181e69
-SHA512: 210162effe3a212901dd5d15b1fd6d8be4a15526c3abf9b39d216fbb0e89e6213d3a362425fd9f43c06872491207dd3808742ffbd759743edcce7906f8512bd6
+Filename: pool/main/a/aish/aish_0.4.23_amd64.deb
+Size: 2296532
+MD5sum: 3b41c1047aa1f532e842454f6cc01f54
+SHA1: 13557a65b3af651cdf2e7106200f0d600f431995
+SHA256: a218f1f7036668325be2c28777eb36bd14f6bb8a54b167c9dd180b1588f7596b
+SHA512: 9d8788f0fc611593dc3f3da1399281805cf3f3ae0564c831b09bef7d05d1102cb28625c84aa0210fbd15af0e1f2328f1169aa3e4dd69d043e11ca0a773cfca9d
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -483,20 +483,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.24-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5574
+Installed-Size: 6399
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.24_arm64.deb
-Size: 2009036
-MD5sum: a042fad2b5a018e9fb6e51ac917399e3
-SHA1: c9df8517abb12f6364d0f7abd8d10cd9cca8c823
-SHA256: 47e3312fe67ba03347d17a28c0b38a853451ba16bf9adcb7effc4769107553d7
-SHA512: 472abe6f270855047c01f784e80f5d51e24dee9cabf36bd16601dee38848d7f1788f24c7657c205012c80a16bd1a0830b96ccfa32acfd4665b820e2b154b313a
+Filename: pool/main/a/aish/aish_0.4.24_amd64.deb
+Size: 2302844
+MD5sum: dc90c6338007b420707fe8d79ac4d174
+SHA1: 0a833da58f019e7aa5fd9f7b0dc79dd9f2b95c06
+SHA256: a8eb32dbe690c19db5b43ab44009dc4a3f832660cae5cc6712198810b441c949
+SHA512: 67bb16b7f56dac9f02faaadec41b013979a2cd7c21ba02989c90593ff2c82085cc613b1fa6c14206eb0c39a83ec8d5e38ea0339d878fc0795dd0b19bc4d3d0f7
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -505,20 +505,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.25-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5585
+Installed-Size: 6410
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.25_arm64.deb
-Size: 2013760
-MD5sum: 4273b5811eaa666002f3132ea69d0d27
-SHA1: 506481ffcbead3cfa0b903de19d7bcfffd70a093
-SHA256: 9310dc1e949b09aa2a2822b8c1dfcc77bc7cf9ead2d5bcfac2570d5f7e16666c
-SHA512: 09329e3c9b18de8e405f185d9ebd7cafe1ff86347225ffe62658853a18a435a3b2e338dab815271af2ba7a81217131d35aaf4387f1c09ac9c984b01fef6f84fd
+Filename: pool/main/a/aish/aish_0.4.25_amd64.deb
+Size: 2307564
+MD5sum: 9a609246345465685cf242d46c5ad8c9
+SHA1: 9e2f590b3c7e75f374b20e23686d6b8c7617a399
+SHA256: c650b71516c9c162920a05a35a7dce3874835d9a95b43e30bff8dbfec8339e71
+SHA512: 9b84258d22ac420213fbeb96475508c0a7e1ce3067b9f76a2fe6bdd0d5d9b06ad4e40e2e3a611d55eeaaec863bec0321c3d466b26759d1467677748a59cde94c
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -527,20 +527,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.26-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5592
+Installed-Size: 6417
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.26_arm64.deb
-Size: 2016256
-MD5sum: d182d4bfa80e9bc84e9afaab705adccd
-SHA1: f6cf00025a0ccdb8b314564e9005516462a8c8b9
-SHA256: 6623b321ff60768e1a9e9f95ce3799e71433aaab80b1afd9889d0552c209c756
-SHA512: 5a1af23607d76a9924523178ba1f4d4a565e13490754b85b21c8f1300a92a14e94a12a213d31542d9bfda40778f11236672c27b57766b90d1e849b2f5ef4b748
+Filename: pool/main/a/aish/aish_0.4.26_amd64.deb
+Size: 2311564
+MD5sum: 77f8e09500f346cd81f0da57af702b4e
+SHA1: 9453c35e227e8c585c819ab1e64e2ccf8c12971b
+SHA256: 404173138fde53b20242303b6ec39e376e511a1d4496c2e9fd63bf0bb634c62f
+SHA512: cd89cce886f22c4572c2ab934ca7ea9c09246edd5636bc0ec0564ac3cba909f435bac373578beef9e935872ab95bcd6bc2914b88b9908f25fb92104eeb61692b
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -549,20 +549,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.27-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5604
+Installed-Size: 6429
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.27_arm64.deb
-Size: 2020412
-MD5sum: 4d04d2efdf24abd94a829c07c538d486
-SHA1: 4feb74fb2d819e3087317373833e5e649c1eef56
-SHA256: 7b334e6b40bcd0699b9d8c851bcae1e516f6d26963bcb3ba23a04c868235f318
-SHA512: 4adf2f6a8e49921fd335161deda5aaaa12925ae1c395e895b12b9b53be7e7e0152070e0443a29d28e8f9744255968481b9687c0ed0b0c5c56d879d64b1296124
+Filename: pool/main/a/aish/aish_0.4.27_amd64.deb
+Size: 2315944
+MD5sum: 015142ef7c415f8ae5b05869cd835ebb
+SHA1: be03bc69a59216a04c6031ae20651bb3872ab176
+SHA256: cecc041e412cb5af856a376a9e4ded1094a6a999ad3b829d5147d37d9d8d8ce7
+SHA512: 9b9d57aac4df87a2439f6d83c909f46b11aded0fa48b6b267478108c5787fe67ca8f26ea1bc2536479f5b6df15594e7ba491b145030c9c4e0a58b1e88972b5e7
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -571,20 +571,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.28-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5624
+Installed-Size: 6452
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.28_arm64.deb
-Size: 2027480
-MD5sum: a6f1ddb9e4872d561b450ac020f33023
-SHA1: 30149f7a0be5197c2b342e6613862abacbe4a463
-SHA256: f6f8d3a23760e45d361f8e32a605f88c019fae0c39b74f2255e4af85b96a53eb
-SHA512: 5dddcdafb0e5d4d174d5fe173302ee37bdd234fa9e5bd5188a7855c6673cf70034cd6a89fef84f57fdbf07b9b723c956a396e1374ab25a221366aabf295c4add
+Filename: pool/main/a/aish/aish_0.4.28_amd64.deb
+Size: 2324540
+MD5sum: 4c4dc92043efed1cf55ab89fc8d0faff
+SHA1: 13c23fa3744bc34f2115c8ecb7ab511beb8a5f35
+SHA256: 20d572cb86354b0128f2fc5e68ce2ebc1a3082c3e412b79a4e1436bbb5f459e6
+SHA512: 4cd76985ee765c7fc35094e7b76ff7812ef1fa47437b9c6da023dc5eebc93cfedee5ba19e7f292c3b78ae63ad4fb049ccab0f34979aba376dbad42fdcc01f87f
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -593,20 +593,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.29-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5735
+Installed-Size: 6566
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.29_arm64.deb
-Size: 2037576
-MD5sum: c4e8cd5cadacea4eaa98b3b9fd952933
-SHA1: 4b1a251fc6e3d5bb5e9a426a641978e8f5045040
-SHA256: 73243746d4b64cc15096a8caa96d8c239192b039d048cbe4e3ff24e00495013d
-SHA512: be6e694cd44444813382c9eaef4f0addb70e01fda5c54ac329a278b49da60e1da50c947d5a3900659d202b4f96636e2e9ae62054b62984fe80c1ebbd8b0e6283
+Filename: pool/main/a/aish/aish_0.4.29_amd64.deb
+Size: 2335448
+MD5sum: 738b38a78ef5e739129606319e9ff300
+SHA1: 855e4f76c8e5452bfb70ea77e4624325034ee98c
+SHA256: 5f9527075b4baffec66e8c18f1e82273acccc542a63bad7750565d7f64b5a2c6
+SHA512: 7458dc300bf4bde2a66b1d4bf1bc929fe37064f23a6d8f9224b0a083174b70a5da61e1e032b3fc0921f3b1ac01da7b5344554416b98e62da537567b2daa7c8e9
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -615,20 +615,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.2-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 3995
+Installed-Size: 4558
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.2_arm64.deb
-Size: 1563808
-MD5sum: f625e3e19dd50f2d6a9449a4c400a589
-SHA1: 5b1d6e4d11557445a597bf40799155282242fedc
-SHA256: 899cd8cb8962cbad6392ef1261ffd7eeea6a1b480caff1063094d476224c3ac0
-SHA512: 6abeb5d5a022b326d3ca95c6a407d6b253916b9944b01500703c3b4d03e6fc76bbdbc9281119ac31e4b17bfd5fec94abec653f975a6b23faaa1be23f92ebdd0d
+Filename: pool/main/a/aish/aish_0.4.2_amd64.deb
+Size: 1770472
+MD5sum: 8b2c68931b6744868917dbff38962bd9
+SHA1: 433634e30137655687f2f5cc2b7f724ebafa332e
+SHA256: 9fd43d3884f677097bdb6c06ad23ae51d1d0e1b886cadf1eb1d95bd82ea5cc53
+SHA512: 78fd6dc1cbd6b135559d441799b897b6a9ac2a511c5837b0414a616d239b0c3486f7e29556b82646a1ee190e598341ecf430b88c1d9b4beff7cb79d6c8ef446d
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -637,20 +637,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.30-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5735
+Installed-Size: 6566
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.30_arm64.deb
-Size: 2037304
-MD5sum: 812c90044b2b491f2168b6ec1ba731eb
-SHA1: 5619793ee780b4f4353312b36795f351afcacfcb
-SHA256: 1f518989ec6f8791f0c45710a61ad31c47119f17ef75470b1980c9500465480d
-SHA512: e37461bbf10bf497cca7b09f11e61bf32055534131ec98934c86529ae80a5ae331f5b358103880ed55ff7647959afbf75fb3ac4f7e38e30b149210679920f2d3
+Filename: pool/main/a/aish/aish_0.4.30_amd64.deb
+Size: 2335040
+MD5sum: 581c0445912e83070e154edda1b277eb
+SHA1: 43462a2c59edf5843963a0c76a118ecfd59c2fe9
+SHA256: f19fea3324d571c516bcd4d7651206cd89fc00e3e4461e9c462913c775344ef8
+SHA512: b9d5f8625d9cd521f2305d7c4e7cc6106a84122d7f13379091c49cc6b5e64a68c2c67f11cd642fc3353f63c4e81d05859cdb6da99e020cc8541a2a3c4bbd7403
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -659,20 +659,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.31-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5759
+Installed-Size: 6595
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.31_arm64.deb
-Size: 2042432
-MD5sum: e736aacc53a16a02b6505a83adc1982d
-SHA1: 905aefdf0f3d94e4caad700d353f9365c5974647
-SHA256: 9e0b92c30344a1d02db19245f2a5d74ca549175febc6a6b53b06b592f0ef6d69
-SHA512: 6db171b2f5c7666a44f36ce5696a2185b8938b74c2f75ccffaefc253a2ed7370bbb77418283259895a2c79c976f589a2067c2d2b557d4393fd07c0a3c628a46a
+Filename: pool/main/a/aish/aish_0.4.31_amd64.deb
+Size: 2342300
+MD5sum: 5075ffcd9d4abc562a037db90337cca8
+SHA1: 8df140bcd5aa17e68b3a78cb2499643ef0792207
+SHA256: df2b17a1dcbb65112b9cb386a7c4865c45374bb97f55da6edaed2b5b73ab5cdc
+SHA512: bebe0a5557379d223b4be942eb53823627298e3a060f7321cb6854b1ce4288ac931d5c6eede703ce69cf54a3b15d85bd4c3c83a6e053dac9616549d0b400c898
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -681,20 +681,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.32-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5759
+Installed-Size: 6595
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.32_arm64.deb
-Size: 2043028
-MD5sum: 3bad10a65b150785946835b7aaaf202d
-SHA1: ed8da58421673bbb8fda10e32d49ded2e8d7cb15
-SHA256: afbf6cd30ccbfe6f47a5cc404721fcfd6754977fa4de35653687b84f7f482b7f
-SHA512: 99862363762ee4394b1effb3b0330944c0b8d9696e3242157568fc84be72653c9885e4bcb7593c3a4f9fe8af8a51590f12851c785ce9436212e1b100764f52a3
+Filename: pool/main/a/aish/aish_0.4.32_amd64.deb
+Size: 2341972
+MD5sum: d720b05f8a153feb325c75ce70cc13a4
+SHA1: add406baf9cea7248f5abba79144c1445c9f7f3f
+SHA256: 5c27e2b65c45344eb2dc5192f2c2abeb7e98c0c868c2593f8a755780fbf5c45b
+SHA512: 265c102e9b31985ab2f12ffa597462965aad468e5bbea77d4339a4001bf76c4d145c3e3e973ba9fcc12dd57122c930456056bb85880cdb15a81802912f5c25ec
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -703,20 +703,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.33-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5762
+Installed-Size: 6598
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.33_arm64.deb
-Size: 2044476
-MD5sum: b6ac83222d0f768f7c5bd9c1dcfab1a3
-SHA1: 7e916a92ea08221e7df60788e34fbf9c8da15bf6
-SHA256: 56bb7a93a90d98c1ec1408d727a1a55990b008bda4cddf7368c7867461529a66
-SHA512: 2e4b8849a1fcf31c455bafbcd3a02c3d6dd5ee0b3c09910c4325cb6ac34c5b4ee98949c998deff14fb873ca6ab7c50965d48bc6747234589deff3f75c8119f89
+Filename: pool/main/a/aish/aish_0.4.33_amd64.deb
+Size: 2342992
+MD5sum: f293c89022d25ebb392d7499ccd17874
+SHA1: d54956b9ee5b7877e5153e568c10c855752d7980
+SHA256: a26067cdec4262984a1573c12a69e4df607589a674d45ccccc423a0225313861
+SHA512: 2e4dde9a23d19c214438dc96b82648f7ba8ce89a70813ad07af8f7d4ebe7afb514a922773fc0a68743551259e75cc0a027f86c4220d1f0397b66332e7c2351b5
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -725,20 +725,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.34-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5762
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.34_arm64.deb
-Size: 2043544
-MD5sum: 75ec8e73ab676219d30083257e36cfc2
-SHA1: 806438977a0b3c3fc039d8d38ef939b83410217b
-SHA256: ce84248d40da5f1a2437a76fb865b7e00252d09604e90ec15a1094164e74a3af
-SHA512: be0a023c44388ac91569e7c215f7ffaca654a65f20a6b14b33abd86ad4773ebe5a39dd8cef11b46b10711d29a8a34cad43a7f9c27263005edb97018ff70f2085
+Filename: pool/main/a/aish/aish_0.4.34_amd64.deb
+Size: 2342556
+MD5sum: c203288fa0c54829998e0ec9b69aa41f
+SHA1: 09da9de173bc4aebe0936b12b1966f04688d73c3
+SHA256: b17c22e74456c872c9bacebbb6bb06106113f27ddfb6f4c05733bda8502a39dc
+SHA512: 6ed180df3cb296f450efaf0c79290c868d87828a0928556df4e0868490e8311e9fc7e3573363fcfb9bd828c77a432be57c6f8a8b1828dedf6f6690df2ec6d46b
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -747,20 +747,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.35-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.35_arm64.deb
-Size: 2044232
-MD5sum: 2b835e6bd6c98927170925cd158c0d1b
-SHA1: 7eed35eb84c07c1324919c8ac69fb3267b8ade33
-SHA256: 732b5cd6f2f84d851afd041a9c8a963e19478fb55ceeb012de21eb92a0b69ddb
-SHA512: 98af68e62ad7f9b4edc980d44aaa6f6ad9e59d8cef2a591b9ababcccf1ae9db9ac3087d097f816df8d2fc636c2f738ba19a2ad2ba7aadaac87895479bc261afb
+Filename: pool/main/a/aish/aish_0.4.35_amd64.deb
+Size: 2343148
+MD5sum: 6cc0b4b5005082df66e53b07a0375efe
+SHA1: e2e542bb85eee50427be644c0d9d438836e9c5b7
+SHA256: 7e528bffb3e6bf811f90a462f2f512f9eba97860eca7a3f1e9e204726228a4c7
+SHA512: f38561fb2bf839158cdf3b3a34eccf3632ced3356effa25c133dff46a4d8cbc16f38a4e740832b3e067f496dcb1b862659a3d97886974d76580986a344518a51
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -769,20 +769,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.36-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.36_arm64.deb
-Size: 2043532
-MD5sum: 0a64755f83d6c15f0995a84d49e3d111
-SHA1: d6a62e8ebf01ca3e360e6d02368fdc6f6226e166
-SHA256: 5f324ac0cb88abc6ea7369e1fe004bc3cf88c28c6eccd11bbdae8d5ee0a311db
-SHA512: a954107cde982251b1dae859eb32df9822bc568c7ab40bee5ad36ba64fb57723533cf2b3aa609d60387b7c4ebcece8f5881e104c8b725e3f8df5c843aa9f9f3e
+Filename: pool/main/a/aish/aish_0.4.36_amd64.deb
+Size: 2343444
+MD5sum: 2f6c9ba9a1efd7deee6f6fdbe0352aa6
+SHA1: 3dbb2444833d7cc4144b2a887bc7a800f8ea0eea
+SHA256: 607ef109a0bc81e06bfb38ab4d511926db8ee1342da36e17d8cb4d0a529d6813
+SHA512: cc456988376cb32cf29b5c8781de74b2fc9b7bc5d959bfb31b89c48d40fe292a93a657d95c3d0be567c028834d36ca37da7665af91a8ad5d6fe1658017c82736
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -791,20 +791,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.37-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.37_arm64.deb
-Size: 2043864
-MD5sum: 64e694dd6b39e966e25b18b1eba3b849
-SHA1: df9069640c104aeac39ec2282ae2546e85b06b33
-SHA256: 54de391a4161c3aefa93788face4361789e1c89dbf58b3df45ab2df62dc1eb01
-SHA512: 3659a07e1d7cb8ea348a6ad6e0c12083db6071b7a18efb0c346e806d377c1e92b32740d74f5b75d622403617019d5a932154385a30d22b47729cad5e20be31db
+Filename: pool/main/a/aish/aish_0.4.37_amd64.deb
+Size: 2343876
+MD5sum: 997c9ccd3b28e7340153d8f7777ebe08
+SHA1: 4b46bbf2f2ebc522a3aa700060c006366805dc4a
+SHA256: 0ec440eec30fdce365fe5ed0cbaac1a86eb708d35747bc5822fd2d10cb0ae07e
+SHA512: 5244a9a79d7d020255894cb7d71655dc28c353d08f2a81dc86c16d09593db0d10beb5fbf0ca704e1aec71354e8a857f7ad012c8e5265a8bc23c2cc415e3433a0
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -813,20 +813,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.38-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.38_arm64.deb
-Size: 2044188
-MD5sum: 998d74521dba91b8d79debffc743abf5
-SHA1: bddf6f71f399c2650a89fcebc602f9e6914fde22
-SHA256: 55e99bb1c5e01998e7a87f804ec7e2b5408251d580ff8953ce14e54cbc7393e6
-SHA512: 79e64eec674c68a27287b34847bedd0083605a4fae51fd97ac78d70648db83df11564cc689c8bdea96e0ff1b03e323aaaee189df2b37f3284e92b1c64ee9dcca
+Filename: pool/main/a/aish/aish_0.4.38_amd64.deb
+Size: 2343664
+MD5sum: d33e23689f9c7650d3d57aa21a648b4d
+SHA1: b717e9fb4f44015f25155d05693f5c1b821194d3
+SHA256: e4e82419f86b2c71019406ed515fa12cd1a14f6c118709e9a27ab1261a133cf8
+SHA512: c2ca5a70c6969d20bcd5a04071b2920eb5da6c2acb4d0071e2e79f387be8a1c205d9259af568f503afbeebaf0f65e9ca959658ab6a385699b30aae0e3f9be5db
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -835,20 +835,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.39-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.39_arm64.deb
-Size: 2043840
-MD5sum: a709d8565a06cb9b557cf830e042fece
-SHA1: 603c00540c323661748fd7e31af2c65cda8762a4
-SHA256: 2a8d3160256fa2092a359d01047abf82c7a1ec547ecc7fd643cc3f7d87639b86
-SHA512: 629bcb4a666743ee842505ef0435889cade27577b6244bb7131304bbf317fd1390791fc9bb59f3059c798dbd56c681c1c444c21d07b4e59d6bb97d55931ef074
+Filename: pool/main/a/aish/aish_0.4.39_amd64.deb
+Size: 2343928
+MD5sum: 34aabda0be691f7af305b3a28beb9dff
+SHA1: b28ff55a265548f78daee94e35ff6d05e914e8a7
+SHA256: 0b0a1bf9cb6c4d82c1814ca8d06b229096dd684d6052cd6e78819027b9c82e4c
+SHA512: 17fd95d7597e319498c3de3cbecc987c85cae5d26fd6e98c95e139a259c5b6507b8fcf873b251fecfb377f8235ac4ebee8e1cec7a11a29b2915fe0fd2633027f
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -857,20 +857,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.3-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 3997
+Installed-Size: 4560
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.3_arm64.deb
-Size: 1563852
-MD5sum: 1d3634a7a41bd53f4199d0f1610980f9
-SHA1: 96d78c8041dbf504e3531b53874f7d0751e4da72
-SHA256: 8d68438be0499c90eac9cdfde42028d6f809953c73583459b2fba35bc23f8472
-SHA512: 167a861196a09a046d5c0f95483608bf3b9c8374b75da71b62c1d88bc1528d81025093d3414e9e9ee3a9092fd1955fd2677f191dc2fa131b7e57f707b7b59581
+Filename: pool/main/a/aish/aish_0.4.3_amd64.deb
+Size: 1771124
+MD5sum: a7cf6638a657de8ece3b0681b19d045f
+SHA1: 0f1f4dd445f5c6a762332ec25b976a4fef0a0372
+SHA256: 8e9379615c82788590e00fd7cc457128551051907497f57f4aece1073e071682
+SHA512: e9668dd3d61359507c0bc13a08a4c00611127d1d27868d8aeb16a71d727bbace4fb8c8520e231f3488f09151cb03b463b6833e0c7575ad64808088b437693416
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -879,20 +879,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.40-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5763
+Installed-Size: 6599
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.40_arm64.deb
-Size: 2044344
-MD5sum: 6437ca6231bbc7bb7cdc67dd4d4508eb
-SHA1: 3e9270ad899e1676853976e0cbe4e95a734b6a3c
-SHA256: 06757fc7b2a409624402280e8f20dcbdeabb0c036bc5448bb2acab9e76918784
-SHA512: 69146ad16d94a291ad2832ccfd67f36cfca01f41a485ba458f70144f331b8c209d570e1162814c2f4bda85c85c0dbb3182ebf8385c5e56d9181751c241d1ebad
+Filename: pool/main/a/aish/aish_0.4.40_amd64.deb
+Size: 2343468
+MD5sum: 10df2dc5870ebf598d9e3126cb987fd9
+SHA1: 2d774a4c4320fb15de112531588e106c3f07a7a5
+SHA256: bce2f04b8673dcab8ff6f20a15b7d64a8c4b24dc6c50c0e39fc1a63982c9710d
+SHA512: 86393102acbcfdfde79581f42e468baa8c19f03facbd13b7b3b123a3a7dcfe934a6ff197e807b8d9b19b0422d6c0aaae7babec21082a4ff0280d874c41137da3
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -901,20 +901,42 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
+Version: 0.4.41-1
+Priority: optional
+Section: shells
+Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
+Installed-Size: 6599
+Depends: bash (>= 4.4)
+Recommends: bash-completion
+Filename: pool/main/a/aish/aish_0.4.41_amd64.deb
+Size: 2344660
+MD5sum: 35c1201cd6abbdbbb105fdc2c2a95a1f
+SHA1: 7bbbe06da2e8a00ab56f37ba33b8fcb12deaccc8
+SHA256: 9c720cdb2045083c8fb07070e18cfe7adc46ab825f803d988b45d7a693f215b1
+SHA512: 3f52c8acf23a1c96c0199c1b9fdc0e1b55bd8cd86745e9b2afa84f463b513620aa86559417fb4e4cec7afe9e03942664a4ebab95c35078ab90f20127f2ac917b
+Description: bash wrapper with LLM assistance
+ aish runs bash on a pty and adds LLM assistance on top: command blocks with
+ status lines, an inline editor, and an `ai` command for chat and agent actions
+ with any OpenAI-compatible backend. Without an LLM it behaves like plain bash.
+ Run `aish init` as your own user to set up your shell startup; the package
+ never edits user files.
+
+Package: aish
+Architecture: amd64
 Version: 0.4.4-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 4036
+Installed-Size: 4600
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.4_arm64.deb
-Size: 1574808
-MD5sum: 3dc3ab9b349051b35f99e734e6032776
-SHA1: 721cb36c5bdb6c2d31a12773580f4b36b3e72f16
-SHA256: 7608bc1c29e7cd51580678cc51a4dc6fb9584ae5c559f87426e345b71617a5a5
-SHA512: bc00746e6490a9d9cf6668de5ee25f26482706e4ac0995ba16f9359142d9c206e0d83c95af1d370b4d9289a7e782431e61d849d852da5b83957132709b6bedfc
+Filename: pool/main/a/aish/aish_0.4.4_amd64.deb
+Size: 1781920
+MD5sum: d6571b42be029ac50fb33474b33ecc55
+SHA1: 82d283768e23c2c9089b35046b6833373c76f7d6
+SHA256: fa105410b0eacdfc707edaef21b27eb7cd86f1050329cd247d592afa06509676
+SHA512: 5b9c4c4354d82ccdb11eefc3351ebbb95d3f83f53aa1e9c1bae26c03600f98ecd89a50654b930cefa47852bce91f6de3e24793fe0a2a364a9e3bb7bfb3319f0d
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -923,20 +945,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.5-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5151
+Installed-Size: 5889
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.5_arm64.deb
-Size: 1867088
-MD5sum: 2b68db29633b91d5b980847fc6858d7f
-SHA1: 7b44ea017452f25878640783a46ab24787e0ae56
-SHA256: 18e4d256535464ed0345d26b23b063d8118337d92068a6ac35504d77198608ba
-SHA512: dc6119f06cf3076627cb237667d7938e68887ed20a7c7e228c08cae70b9abd87aa2f4ab1c6947bb699ec76a5d23005786b341da4989385376f1318202a195369
+Filename: pool/main/a/aish/aish_0.4.5_amd64.deb
+Size: 2133012
+MD5sum: 49f98ea9b6b2af57e0b35f00aacea52a
+SHA1: 6fa92857102d8bad179b3537955e51437274d04d
+SHA256: e7878ccf00df81c2fed1af270a66612aaba4332079ccd7320c761af9736567a0
+SHA512: 50d7c23f1c0aeb248634fa1b0f7c3adf87795aa37d3d9fad395d964058d959d77c14c2ce9fe9916ed0e469bad9b05e4f5db2fd25a16be8bfef207b95a90c1787
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -945,20 +967,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.6-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5161
+Installed-Size: 5903
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.6_arm64.deb
-Size: 1870872
-MD5sum: 6fbb6bec226a1f4ee6dd060082e5be74
-SHA1: 572bee402316df82ad2d605aa0421a1023233008
-SHA256: f0b787bfe855b405e982d3aed88d78926cf290506f73f8dd451ef39b7341276d
-SHA512: d128753262b0cf035766da2ca3c6fd6c9f7b5b34268fd24b4e9a412a6baceb6df7ed10f0cf96113fcde773c840ec08e8bb3131c46151f833480398d9a77aaf63
+Filename: pool/main/a/aish/aish_0.4.6_amd64.deb
+Size: 2138276
+MD5sum: f3824c716ddbe76b369377a8fec4ffd6
+SHA1: b04823cc2f0beef91fd658ef89278f741cf29b63
+SHA256: 661c1d177a817190b341449afecbea74171a3e7d903213bc4536252ccc609760
+SHA512: 56882904c3453544bc7f5cde091adeccd4f09a5cf2cb735bc8e1aecaaee7ae27c3f7b2fe72b768a239a97b3535b68cc28512fa8553dc3975a8d2d1a83adf4696
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -967,20 +989,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.7-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5243
+Installed-Size: 6005
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.7_arm64.deb
-Size: 1898668
-MD5sum: 5a1a1347ad960ec8e2d0777c9e6f2c19
-SHA1: d5a2ceb3ffa0f5ef94233fdc1b212bf992bb6442
-SHA256: 58d2546f7bd4f2cf6b272559298cb25ef8e3744fcef505dc690f151288db5d7b
-SHA512: 498256fd425e9a05f8c1bc569b273f47347826ecb314cf809c32e87a4c89bacca41b1d05e976d027f09a56db9326a205cc339ea5c1d79f88f91afdddf7ab6275
+Filename: pool/main/a/aish/aish_0.4.7_amd64.deb
+Size: 2174376
+MD5sum: 245e9ec9ce7ad68248373b23bb3d33d0
+SHA1: 7873a19043e116359680a915569d48f2b020ad4e
+SHA256: da01015fc66b7143e01ef280dc61d83cf039767daac954aa00c32a6e99895906
+SHA512: 0733b947e3d7176dcfae7fa255c116938afb95559c1ee30bb01505d9a9b53a0c5661d244b4668fd2cef88b62983bcc46c566e12950f69977202e8e521a1617ca
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -989,20 +1011,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.8-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5259
+Installed-Size: 6025
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.8_arm64.deb
-Size: 1905192
-MD5sum: 388cbeda15f8c6d3047a682c970fc50d
-SHA1: a30572e14e2b9768fc87949f219cd098dcc99d74
-SHA256: 45207d5a6dd0dba1f8d89de0700876ca5744d010469dd22cb4127b627a2db79b
-SHA512: 59621fd3e9c82d0b8467279638126b970af2ee565fa2217b560bf074c86327f0116e8c6d883565fcaaf6f2021340c4de0ced34fe02530e12fe239a1af493c0d4
+Filename: pool/main/a/aish/aish_0.4.8_amd64.deb
+Size: 2181416
+MD5sum: 9a71c38188f6f163a150ca44346d84f6
+SHA1: 3b31375049c42f0be9af9d5489b35cd1f35c04a6
+SHA256: 409d1d25e7bf9e3c5027eab3b22d037fb6963259de03a083627f299f0a3d57d4
+SHA512: a179b81ecbc5eee493ee19fba94c11718569d1308270f3bb6fa3d0647a99e32fc090d920a72060f1a89d4fba361df6ae38329d79f11ef4bb16b36196fcc7001b
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
@@ -1011,20 +1033,20 @@ Description: bash wrapper with LLM assistance
  never edits user files.
 
 Package: aish
-Architecture: arm64
+Architecture: amd64
 Version: 0.4.9-1
 Priority: optional
 Section: shells
 Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
-Installed-Size: 5306
+Installed-Size: 6085
 Depends: bash (>= 4.4)
 Recommends: bash-completion
-Filename: pool/main/a/aish/aish_0.4.9_arm64.deb
-Size: 1921876
-MD5sum: 429378550ce8b5ed3d98e24653d13188
-SHA1: 0b2942685f796ed207713c6256ad9ba640b0811c
-SHA256: 5e14349f84fa925371cd5b715259d6b1b33e58e22a3729a488dffb8b344cce9a
-SHA512: 0a2865a6727ab78c0518b5b78584dfbe630555e542b2b92724000a413a59df1cd66c5df945923849b995cf9300be4b0e06facd8f40b8e0e176bf886546093d42
+Filename: pool/main/a/aish/aish_0.4.9_amd64.deb
+Size: 2201464
+MD5sum: 5e3f4fe43c60e9750045ef435e1c3754
+SHA1: f75bc078f3914f2211ef887ddd72b4e19c639124
+SHA256: d4a5da8885d8bd6305c292fc8847df962649e22cc9ec771ab204a1ff9839c11d
+SHA512: 3248b6eb85bb95eaac8d946ff2454283a81c7ae457c16d09f01dda1c1309ea4b1e977df4e9eb2847720d952e645a06661762312530126658b7ec52b49d88c2e8
 Description: bash wrapper with LLM assistance
  aish runs bash on a pty and adds LLM assistance on top: command blocks with
  status lines, an inline editor, and an `ai` command for chat and agent actions
