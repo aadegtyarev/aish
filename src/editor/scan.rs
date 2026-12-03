@@ -55,6 +55,10 @@ pub struct Scan {
     nonce: String,
     /// Prompt printed (133;B) and no command started since.
     pub b_seen: bool,
+    /// The last started command finished (133;D seen, no 133;C since): bash owns
+    /// the terminal, and its own lines about background jobs may come now — even
+    /// before the prompt marks of the redrawn prompt.
+    pub done: bool,
     /// Something printable was written after the last B: bash's line is not
     /// empty (type-ahead echoed by readline) or it is still drawing.
     pub printed_after_b: bool,
@@ -91,6 +95,7 @@ impl Scan {
             lf_rows: None,
             space_after_b: false,
             b_seen: false,
+            done: false,
             printed_after_b: false,
             bracketed: false,
             alt: false,
@@ -258,6 +263,7 @@ impl Perform for Scan {
                 self.b_seen = false;
                 self.marks.cd = true;
                 self.alt = false; // a new command starts on the main screen
+                self.done = *mark == b"D";
             }
             _ => {}
         }
@@ -325,6 +331,18 @@ mod tests {
         assert!(s.b_seen && m.a);
         let m = s.feed(b"\x1b]133;D;130;aish=abc\x07", 80);
         assert!(!s.b_seen && m.cd);
+    }
+
+    #[test]
+    fn done_flips_on_the_command_marks() {
+        let mut s = Scan::default();
+        assert!(!s.done, "no command yet");
+        s.feed(b"\x1b]133;D;0;aish=abc\x07", 80);
+        assert!(s.done);
+        s.feed(b"\x1b]133;C;aish=abc\x07", 80);
+        assert!(!s.done, "a command is running");
+        s.feed(b"\x1b]133;D;0;aish=abc\x07", 80);
+        assert!(s.done);
     }
 
     #[test]

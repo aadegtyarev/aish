@@ -288,8 +288,8 @@ pub fn pump_output(
                 None
             }
         });
-        if let (Some((live, ended, fin)), Some(c)) = (jobs_news, &ed) {
-            let ((), ob) = ctl::with(c, (), |g| g.on_jobs(live, ended, fin));
+        if let (Some((live, _ended, fin)), Some(c)) = (jobs_news, &ed) {
+            let ((), ob) = ctl::with(c, (), |g| g.on_jobs(live, fin));
             let _ = write_out(&mut master, &ob);
         }
         if let (Some(b), Some(c)) = (finished, &ed) {

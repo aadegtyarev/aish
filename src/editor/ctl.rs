@@ -46,8 +46,6 @@ const JOBS_KEY: &[u8] = b"\x1b[1338~";
 /// Tool result when the model's command cannot be typed in.
 const NOT_EMPTY: &str = "error: not run: the input line is not empty (the user is typing); \
 nothing was executed";
-/// How long after poking the shell its own job report lines are swallowed.
-const JOB_WINDOW: Duration = Duration::from_millis(1500);
 
 pub type Shared = Arc<Mutex<Controller>>;
 
@@ -114,8 +112,6 @@ pub struct Controller {
     task: Option<Arc<TaskShared>>,
     /// Text for the input line at the next prompt (a command from the model).
     pending_prefill: Option<String>,
-    /// We poked the shell about a finished job: swallow its own report line.
-    job_window: Option<Instant>,
     /// The job poller found a dead pid: poke the shell at the next quiet moment.
     job_poll: Arc<AtomicBool>,
     prefill_watch: bool,
@@ -206,7 +202,6 @@ impl Controller {
             tasks,
             task: None,
             pending_prefill: None,
-            job_window: None,
             job_poll,
             prefill_watch: false,
             job_lines: Default::default(),
@@ -312,10 +307,12 @@ impl Controller {
         crate::llm::agent::not_run(&self.llm);
     }
 
-    /// Every chunk of shell output, before it is shown: while we have asked
-    /// the shell about a finished job, its own `[1]+ Done ...` line goes.
+    /// Every chunk of shell output, before it is shown: once bash's last
+    /// command finished, its own `[1]+ Done ...` lines about jobs go (it prints
+    /// them right after the command, before the prompt marks — earlier than any
+    /// poke of ours could cover).
     pub fn job_filter(&mut self, out: &mut Vec<u8>) {
-        if self.job_window.is_some_and(|t| t.elapsed() < JOB_WINDOW) {
+        if self.scan.done {
             let jobs = self
                 .tracker
                 .lock()
@@ -333,12 +330,9 @@ impl Controller {
     }
 
     /// News about background jobs from the shell (output thread).
-    pub fn on_jobs(&mut self, live: usize, ended: bool, fin: Vec<Finished>) {
+    pub fn on_jobs(&mut self, live: usize, fin: Vec<Finished>) {
         if let Some(m) = &self.modules.model {
             m.set_jobs(live);
-        }
-        if ended {
-            self.job_window = None;
         }
         if !fin.is_empty() {
             self.llm.notices.locked().jobs.extend(fin);
@@ -502,7 +496,6 @@ impl Controller {
         // A pending cursor-position reply is still filtered from the input
         // (it must not leak to bash or the next program); `dsr` expires by TTL.
         if sent {
-            self.job_window = None; // left the prompt: bash's own lines stay
             self.scan.b_seen = false;
             let _ = self.stdout.write_all(b"\x1b[?2004l");
         }
@@ -627,7 +620,6 @@ impl Controller {
     /// A plugin delivered something (async completion...).
     pub fn poll_plugins(&mut self) {
         if self.job_poll.swap(false, Relaxed) && self.prompt && self.task.is_none() {
-            self.job_window = Some(Instant::now());
             self.send(JOBS_KEY);
         }
         if let Some(done) = self.task.as_ref().and_then(|t| t.take_done()) {

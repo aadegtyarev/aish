@@ -9,6 +9,12 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- Bash's own line about a finished background job leaked sometimes: it may come before
+  the prompt marks, earlier than the poke-covered window. Job report lines are now
+  swallowed from the moment bash's command finishes, not only while aish polls.
+
 ## [0.4.39] - 2026-12-02
 
 ### Changed
