@@ -257,8 +257,17 @@ fn command_line_names_the_foreground_program() {
     let cmdline = format!("/proc/{}/cmdline", p.get_process().pid());
     let own = std::fs::read(&cmdline).unwrap();
     p.send("sleep 3\r").unwrap();
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(std::fs::read(&cmdline).unwrap().starts_with(b"sleep\0"));
+    // The title follows the foreground group; under load the fork may lag, so poll
+    // (and stay within the 3s of the sleep itself).
+    let mut named = false;
+    for _ in 0..50 {
+        if std::fs::read(&cmdline).unwrap().starts_with(b"sleep\0") {
+            named = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(named, "the command line never named sleep");
     p.expect("E> ").unwrap();
     settle();
     assert_eq!(std::fs::read(&cmdline).unwrap(), own);

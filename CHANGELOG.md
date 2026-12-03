@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Fixed
+
+- The pty test of the foreground program name waited a fixed pause and could fail under
+  load; it polls now.
+
 ## [0.4.40] - 2026-12-03
 
 ### Fixed
