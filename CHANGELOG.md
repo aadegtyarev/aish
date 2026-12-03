@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- Ghost suggestions wait up to 5 seconds for the first token instead of 2.5, so the first
+  hint after the model went cold arrives instead of dying.
+
 ## [0.4.37] - 2026-12-02
 
 ### Fixed

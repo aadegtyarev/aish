@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 pub const FIRST_TOKEN_CHAT: Duration = Duration::from_secs(30);
-pub const FIRST_TOKEN_COMPLETE: Duration = Duration::from_millis(2500);
+pub const FIRST_TOKEN_COMPLETE: Duration = Duration::from_millis(5000);
 /// Silence after the first token before the stream is considered dead.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Output-token floor when reasoning effort is set (thinking uses the budget too).
