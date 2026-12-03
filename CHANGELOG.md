@@ -9,6 +9,8 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+## [0.4.39] - 2026-12-02
+
 ### Changed
 
 - The ghost suggestion is drawn with the terminal's bright black instead of the faint
@@ -648,7 +650,8 @@ First public release.
   (`crates/aish-editor`, not on crates.io yet).
 - Static musl binaries and deb packages for x86_64 and arm64.
 
-[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.38...HEAD
+[Unreleased]: https://github.com/aadegtyarev/aish/compare/v0.4.39...HEAD
+[0.4.39]: https://github.com/aadegtyarev/aish/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/aadegtyarev/aish/compare/v0.4.37...v0.4.38
 [0.4.37]: https://github.com/aadegtyarev/aish/compare/v0.4.36...v0.4.37
 [0.4.36]: https://github.com/aadegtyarev/aish/compare/v0.4.35...v0.4.36
