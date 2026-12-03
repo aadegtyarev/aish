@@ -21,7 +21,9 @@ use crate::task::Waker;
 
 /// How a just started command is waited for in the foreground.
 const STARTED_POLL: std::time::Duration = std::time::Duration::from_millis(50);
-const STARTED_POLLS: u32 = 20;
+/// The poll window: the fork of the foreground command may land seconds after
+/// the burst that started it, and there is no next chunk until its first output.
+const STARTED_POLLS: u32 = 200;
 
 /// Spawn `cmd` on a fresh pty as session leader with the pty as controlling
 /// terminal. Returns the child and the master side.

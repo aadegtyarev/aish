@@ -11,8 +11,10 @@ version and date, and the release notes on GitHub are taken from it.
 
 ### Fixed
 
-- The pty test of the foreground program name waited a fixed pause and could fail under
-  load; it polls now.
+- The process title follows the foreground program late under load: the follow stopped
+  one second after the command started, before a slow fork, and waited for the command's
+  first output. It polls while the command runs silent now. The pty test polls too,
+  instead of a fixed pause.
 
 ## [0.4.40] - 2026-12-03
 
