@@ -39,7 +39,7 @@ impl Default for Theme {
             variable: "36".into(),
             comment: "2".into(),
             accent: "36".into(),
-            ghost: "2".into(),
+            ghost: "90".into(),
             selection: "7".into(),
             matched: "1".into(),
             dim: "2".into(),

@@ -9,6 +9,11 @@ version and date, and the release notes on GitHub are taken from it.
 
 ## [Unreleased]
 
+### Changed
+
+- The ghost suggestion is drawn with the terminal's bright black instead of the faint
+  attribute, which old terminals (Konsole before 19.08) ignore and show plain white.
+
 ## [0.4.38] - 2026-12-02
 
 ### Changed
