@@ -880,6 +880,28 @@ Description: bash wrapper with LLM assistance
 
 Package: aish
 Architecture: arm64
+Version: 0.4.40-1
+Priority: optional
+Section: shells
+Maintainer: Degtyarev Aleksandr <adegtyarev.ap@gmail.com>
+Installed-Size: 5763
+Depends: bash (>= 4.4)
+Recommends: bash-completion
+Filename: pool/main/a/aish/aish_0.4.40_arm64.deb
+Size: 2044344
+MD5sum: 6437ca6231bbc7bb7cdc67dd4d4508eb
+SHA1: 3e9270ad899e1676853976e0cbe4e95a734b6a3c
+SHA256: 06757fc7b2a409624402280e8f20dcbdeabb0c036bc5448bb2acab9e76918784
+SHA512: 69146ad16d94a291ad2832ccfd67f36cfca01f41a485ba458f70144f331b8c209d570e1162814c2f4bda85c85c0dbb3182ebf8385c5e56d9181751c241d1ebad
+Description: bash wrapper with LLM assistance
+ aish runs bash on a pty and adds LLM assistance on top: command blocks with
+ status lines, an inline editor, and an `ai` command for chat and agent actions
+ with any OpenAI-compatible backend. Without an LLM it behaves like plain bash.
+ Run `aish init` as your own user to set up your shell startup; the package
+ never edits user files.
+
+Package: aish
+Architecture: arm64
 Version: 0.4.4-1
 Priority: optional
 Section: shells
